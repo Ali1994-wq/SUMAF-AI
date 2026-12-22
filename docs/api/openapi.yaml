@@ -37,6 +37,46 @@ paths:
         "400": { description: Invalid workspace }
         "401": { description: Authentication required }
         "409": { description: Workspace slug already exists }
+  /agents/plan:
+    post:
+      operationId: createAgentPlan
+      summary: Generate a bounded software plan and persist it as a task proposal
+      description: >
+        Requires project.read. Proposed file changes additionally require project.write
+        and are persisted in awaiting_approval with a digest-bound approval. The model
+        does not execute tools, commands, patches, or deployments. Context files supplied
+        by the caller are untrusted and are size/path bounded.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [workspaceId, goal, idempotencyKey]
+              properties:
+                workspaceId: { type: string, format: uuid }
+                projectId: { type: [string, "null"], format: uuid }
+                goal: { type: string, minLength: 3, maxLength: 4000 }
+                idempotencyKey: { type: string, minLength: 16, maxLength: 256 }
+                contextFiles:
+                  type: array
+                  maxItems: 20
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [path, content]
+                    properties:
+                      path: { type: string, minLength: 1, maxLength: 1024 }
+                      content: { type: string, maxLength: 100000 }
+      responses:
+        "202": { description: Plan and task proposal persisted; execution has not started }
+        "400": { description: Invalid goal, context, or model proposal }
+        "401": { description: Authentication required }
+        "403": { description: Workspace or capability not authorized }
+        "409": { description: Idempotency key conflict }
+        "502": { description: Agent planning failed }
+        "503": { description: Agent model provider is not configured }
   /tasks:
     post:
       operationId: createTask
