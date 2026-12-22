@@ -93,6 +93,8 @@ test("rejects replayed or revoked leases before creating a sandbox", async () =>
 test("destroys the sandbox when execution fails", async () => {
   const { provider, calls } = setup({
     sandboxFactory: async () => ({
+      sandboxId: "sbx-test",
+      signedAttestation: { sandbox: true },
       files: { write: async () => {} },
       commands: { run: async () => { throw new Error("execution failed"); } },
       kill: async () => { calls.kill += 1; }
