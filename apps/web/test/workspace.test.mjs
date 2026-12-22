@@ -24,7 +24,7 @@ test("workspace connects to existing SUMAF schema and provides integrated chat a
   assert.match(source, /imageMimeByType/);
   assert.match(source, /file.type\|\|""/);
   assert.match(source, /imageMimeByExt\[ext\]\|\|imageMimeByType/);
-  assert.match(source, /selectedFile\\?\\.language==="image"/);
+  assert.ok(source.includes('selectedFile?.language==="image"'));
   assert.match(source, /visual image analysis is not enabled/);
   assert.match(source, /fileInputRef\.current\?\.click\(\)/);
   assert.match(source, /Terminal غير متصل/);
