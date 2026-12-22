@@ -21,6 +21,8 @@ jobs:
         run: pnpm --filter @sumaf-ai/protocol test
       - name: Test policy engine
         run: pnpm --filter @sumaf-ai/policy test
+      - name: Test sandbox trust primitives
+        run: pnpm --filter @sumaf-ai/sandbox test
       - name: Test gateway
         run: pnpm --filter @sumaf-ai/gateway test
       - name: Typecheck and build web workspace
