@@ -11,8 +11,8 @@ test("SUMAF includes structured starter types for larger apps, 2D/3D games, Godo
   assert.match(source, /project\.godot/);
   assert.match(source, /pubspec\.yaml/);
   assert.match(source, /StarterFile/);
-  assert.match(source, /test\\/widget_test\\.dart/);
-  assert.match(source, /flutter create \. --platforms android/);
+  assert.ok(source.includes("test/widget_test.dart"));
+  assert.ok(source.includes("flutter create . --platforms android"));
   assert.match(source, /path:"tsconfig.json"/);
   assert.match(source, /path:"vite.config.ts"/);
   assert.match(source, /tests\/smoke.test.ts/);
