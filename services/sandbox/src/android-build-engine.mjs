@@ -4,7 +4,7 @@ const MAX_APK_BYTES = 180 * 1024 * 1024;
 const APK_MAGIC = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
 
 function readJson(files, path) {
-  try { return JSON.parse(files[path]); } catch { return null; }
+  try { return typeof files[path] === "string" ? JSON.parse(files[path]) : null; } catch { return null; }
 }
 function has(files, path) { return Object.hasOwn(files, path); }
 
@@ -21,8 +21,9 @@ function safeProjectFiles(files) {
         /(^|\/)(keystore|signing|secrets?)(\/|$)|\.(jks|keystore|p12|pfx|pem|key)$/i.test(path)) {
       throw new Error("ANDROID_SOURCE_PATH_REJECTED");
     }
-    if (typeof content !== "string") throw new Error("ANDROID_SOURCE_MUST_BE_TEXT");
-    total += Buffer.byteLength(content, "utf8");
+    if (typeof content !== "string" && !(content instanceof Uint8Array)) throw new Error("ANDROID_SOURCE_INVALID_FILE_DATA");
+    const bytes = typeof content === "string" ? Buffer.byteLength(content, "utf8") : content.byteLength;
+    total += bytes;
     if (total > MAX_SOURCE_BYTES) throw new Error("ANDROID_SOURCE_TOO_LARGE");
     normalized[path] = content;
   }
@@ -32,7 +33,7 @@ function safeProjectFiles(files) {
 export function inspectAndroidProject(inputFiles) {
   const files = safeProjectFiles(inputFiles);
   const pkg = readJson(files, "package.json");
-  const pubspec = files["pubspec.yaml"] || "";
+  const pubspec = typeof files["pubspec.yaml"] === "string" ? files["pubspec.yaml"] : "";
   const reactNative = Boolean(pkg?.dependencies?.["react-native"] || pkg?.devDependencies?.["react-native"]);
   const capacitor = Boolean(pkg?.dependencies?.["@capacitor/android"] || pkg?.devDependencies?.["@capacitor/android"] || has(files, "capacitor.config.ts") || has(files, "capacitor.config.json"));
   const flutter = /^name:\s*\S+/m.test(pubspec) && /(^|\n)\s*flutter:\s*(\n|$)/.test(pubspec);
@@ -47,7 +48,7 @@ export function inspectAndroidProject(inputFiles) {
   if (capacitor && has(files, "android/gradlew") && (has(files, "android/app/build.gradle") || has(files, "android/app/build.gradle.kts"))) {
     return Object.freeze({ platform: "android", framework: "capacitor", buildType: "debug", commandId: "android.capacitor.debug", outputPath: "android/app/build/outputs/apk/debug/app-debug.apk", sourceFileCount: Object.keys(files).length });
   }
-  if (gradle && has(files, "gradlew")) {
+  if (gradle) {
     return Object.freeze({ platform: "android", framework: "native-gradle", buildType: "debug", commandId: "android.gradle.debug", outputPath: "app/build/outputs/apk/debug/app-debug.apk", sourceFileCount: Object.keys(files).length });
   }
   if (pkg && !has(files, "android/gradlew")) {
