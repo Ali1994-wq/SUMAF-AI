@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import Editor from "@monaco-editor/react";
 import { ArrowUp, Bot, ChevronDown, CloudUpload, Code2, Download, Eye, FileCode2, Film, Folder, FolderOpen, GitBranch, Loader2, LogOut, MessageSquarePlus, Paperclip, PanelLeftClose, PanelRightClose, Plus, RefreshCw, Save, Sparkles, TerminalSquare } from "lucide-react";
-import { configurationReady, fetchPublicRepoSnapshot, gateway, loadProjectFiles, loadProjects, loadWorkspaces, supabase, type ChatMessage, type InferenceResponse, type Project, type ProjectFile, type Workspace, type AndroidBuildJob, createAndroidBuild, getAndroidBuild, loadLatestAndroidBuild, type VideoGenerationJob, type MegaConnection, createVideoGeneration, getVideoGeneration, prepareMegaConnection, getMegaConnection } from "./lib/api";
+import { configurationReady, fetchPublicRepoSnapshot, gateway, loadProjectFiles, loadProjects, loadWorkspaces, supabase, type ChatMessage, type InferenceResponse, type Project, type ProjectFile, type Workspace, type AndroidBuildJob, createAndroidBuild, getAndroidBuild, loadLatestAndroidBuild, type VideoGenerationJob, type MegaConnection, createVideoGeneration, getVideoGeneration, prepareMegaConnection, getMegaConnection, loadLatestVideoGeneration } from "./lib/api";
 
 import { PROJECT_TEMPLATE_OPTIONS, getProjectTemplate, type ProjectTemplateKind } from "./lib/project-templates";
 
@@ -58,6 +58,7 @@ export default function App() {
   }).catch(e=>setError(e.message)); },[client,workspaceId,projectId,projects]);
 
   useEffect(()=>{if(!client||!workspaceId||!projectId||!token)return;loadLatestAndroidBuild(client,workspaceId,projectId).then(async job=>{setBuildStatus(job);setApkDownloadUrl(null);if(job?.status==="succeeded"){const current=await getAndroidBuild(token,job.id);setApkDownloadUrl(current.downloadUrl);}}).catch(e=>setError(e.message));},[client,workspaceId,projectId,token]);
+  useEffect(()=>{if(!client||!workspaceId||!projectId||!token)return;loadLatestVideoGeneration(client,workspaceId,projectId).then(async job=>{setVideoJob(job);setVideoDownloadUrl(null);if(job&&["submitted","running"].includes(job.status)){const current=await getVideoGeneration(token,job.id);setVideoJob(current.job);setVideoDownloadUrl(current.downloadUrl);}else if(job?.status==="succeeded"){const current=await getVideoGeneration(token,job.id);setVideoDownloadUrl(current.downloadUrl);}}).catch(e=>setVideoError(e.message));},[client,workspaceId,projectId,token]);
   useEffect(()=>{if(!client||!workspaceId||!userId)return;client.schema("sumaf_ai").from("conversations").select("id").eq("workspace_id",workspaceId).eq("user_id",userId).order("updated_at",{ascending:false}).limit(1).maybeSingle().then(async(result:any)=>{const data=result.data;if(result.error||!data)return;const messageResult=await client.schema("sumaf_ai").from("conversation_messages").select("role,content").eq("conversation_id",data.id).order("created_at",{ascending:true}).limit(40);const rows=(messageResult.data||[]) as Array<{role:string;content:string}>;setConversationId(data.id);setMessages(rows.filter((m)=>m.role==="user"||m.role==="assistant").map((m)=>({role:m.role as "user"|"assistant",text:m.content})));});},[client,workspaceId,userId]);
 
   async function signIn(e:FormEvent){e.preventDefault();const auth=client;if(!auth)return;setBusy(true);setError("");const {data,error}=await auth.auth.signInWithPassword({email,password});setBusy(false);if(error)setError(error.message);else setSession(data.session);}
@@ -145,7 +146,7 @@ export default function App() {
   async function setupMega(){
     if(!token||!workspaceId)return;
     setMegaBusy(true);setMegaMessage("");
-    try{const result=await prepareMegaConnection(token,workspaceId);setMegaConnection(result.connection);setMegaMessage(result.nextStep);}
+    try{const result=await prepareMegaConnection(token,workspaceId);setMegaConnection(result.connection);setMegaMessage(result.nextStep);await refreshMegaStatus();}
     catch(e:any){setMegaMessage(e.message);}
     finally{setMegaBusy(false);}
   }
@@ -203,7 +204,7 @@ export default function App() {
   return <main className="ide-shell" dir="rtl">
     <header className="ide-topbar"><div className="ide-brand"><div className="brand-mark small">S</div><div><b>SUMAF AI</b><span>AI DEVELOPMENT WORKSPACE</span></div></div>
       <div className="ide-project"><Folder size={15}/><select value={projectId} onChange={e=>setProjectId(e.target.value)}><option value="">اختر المشروع</option>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select><ChevronDown size={13}/></div>
-      <div className="ide-actions"><span className="online-dot"/> متصل <button className="icon-button" title="توليد فيديو بالوصف" onClick={()=>{setVideoOpen(true);setVideoError("");}} disabled={!projectId}><Film size={16}/></button><button className="icon-button" title="إعداد تخزين MEGA" onClick={setupMega} disabled={!workspaceId||megaBusy}><CloudUpload size={16}/></button><button className="icon-button" title="محادثة جديدة" onClick={newChat}><MessageSquarePlus size={16}/></button><button className="icon-button" title="تسجيل الخروج" onClick={()=>{void client.auth.signOut();}}><LogOut size={16}/></button></div>
+      <div className="ide-actions"><span className="online-dot"/> متصل <button className="icon-button" title="توليد فيديو بالوصف" onClick={()=>{setVideoOpen(true);setVideoError("");}} disabled={!projectId}><Film size={16}/></button><button className="icon-button" title={megaConnection?.status==="connected"?"MEGA متصل":"إعداد اتصال MEGA"} onClick={setupMega} disabled={!workspaceId||megaBusy}><CloudUpload size={16}/></button><button className="icon-button" title="محادثة جديدة" onClick={newChat}><MessageSquarePlus size={16}/></button><button className="icon-button" title="تسجيل الخروج" onClick={()=>{void client.auth.signOut();}}><LogOut size={16}/></button></div>
     </header>
     <div className="ide-body">
       {leftOpen&&<aside className="ide-explorer"><div className="pane-title"><span>المستكشف</span><button className="icon-button tiny" onClick={()=>setLeftOpen(false)}><PanelLeftClose size={14}/></button></div>
