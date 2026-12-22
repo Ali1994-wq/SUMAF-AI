@@ -55,6 +55,10 @@ test("workspace connects to existing SUMAF schema and provides integrated chat a
   assert.doesNotMatch(source, /title="البحث عن الصور وتوليدها"/);
   assert.doesNotMatch(source, /title="توليد فيديو بالوصف"/);
   assert.doesNotMatch(source, /className="composer-tools"/);
+  assert.doesNotMatch(source, /className="composer-attach"/);
+  assert.doesNotMatch(source, /className="send-button"/);
+  assert.doesNotMatch(source, /className="chat-disclaimer"/);
+  assert.match(source, /e\.key==="Enter"&&!e\.shiftKey/);
   assert.match(styles, /\.sumaf-side-menu/);
   assert.match(styles, /\.menu-trigger/);
 
