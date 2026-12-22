@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sumaf-ai.dev/schemas/v1/approval-request.schema.json",
+  "title": "SUMAF AI Approval Request",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["approvalId", "taskId", "proposalDigest", "action", "scope", "policyVersion", "expiresAt"],
+  "properties": {
+    "approvalId": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "taskId": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "proposalDigest": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "action": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "scope": { "type": "object", "maxProperties": 50 },
+    "policyVersion": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "expiresAt": { "type": "string", "format": "date-time" }
+  }
+}
