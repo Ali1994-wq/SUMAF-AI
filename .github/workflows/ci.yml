@@ -83,7 +83,7 @@ jobs:
           create table sumaf_ai.projects (id uuid primary key);
           create table sumaf_ai.memberships (user_id uuid, status text, role text);
           create function sumaf_ai.is_active_member() returns boolean language sql stable as $function$ select false $function$;
-          create function sumaf_ai.is_admin() returns boolean language sql stable as $ select false $;
+          create function sumaf_ai.is_admin() returns boolean language sql stable as $function$ select false $function$;
           grant usage on schema sumaf_ai to authenticated, service_role;
           create schema storage;
           grant usage on schema storage to service_role;
