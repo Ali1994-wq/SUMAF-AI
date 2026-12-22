@@ -112,13 +112,9 @@ jobs:
             '00000000-0000-4000-8000-000000000001',
             'auto','queued','ci/source.zip',repeat('a',64)
           );
-          select id as claimed_android_job_id from sumaf_ai.claim_android_build_job('ci-runner-1') \gset
-          do $
-          begin
-            if (select status from sumaf_ai.android_build_jobs where id = :'claimed_android_job_id') <> 'building' then
-              raise exception 'Android build queue claim smoke test failed';
-            end if;
-          end $;
+          select id from sumaf_ai.claim_android_build_job('ci-runner-1');
+          select 1 / count(*) from sumaf_ai.android_build_jobs
+            where id = '00000000-0000-4000-8000-000000000004' and status = 'building';
           select public.sumaf_create_workspace(
             '00000000-0000-4000-8000-000000000001',
             'CI Workspace',
