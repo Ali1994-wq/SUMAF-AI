@@ -57,3 +57,25 @@
 .image-results-grid b{font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .image-results-grid small{font-size:8px;color:#93a5bf;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media(max-width:520px){.image-results-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+
+/* Project Terminal: local, read-only commands over authorized project files. */
+.work-terminal{display:flex;flex-direction:column;gap:10px}
+.work-terminal pre{flex:1;min-height:180px;max-height:420px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65}
+.terminal-input-row{display:flex;align-items:center;gap:8px;border-top:1px solid #29394e;padding-top:10px;direction:ltr}
+.terminal-input-row span{color:#d5b674;white-space:nowrap}
+.terminal-input-row input{flex:1;min-width:0;background:#101c2c;border:1px solid #34465e;border-radius:5px;padding:8px;color:#e5edf8;font:inherit}
+.terminal-input-row button{background:#c9a45f;color:#152033;border:0;border-radius:5px;padding:8px 12px}
+.auth-mode-actions,.oauth-actions{display:flex;gap:7px;flex-wrap:wrap}
+.auth-mode-actions button,.oauth-actions button{flex:1;background:#17263a;border:1px solid #344a67;color:#dce7f5;border-radius:6px;padding:8px;font-size:10px}
+.auth-divider{text-align:center;color:#8799b2;font-size:10px;margin:4px 0}
+.auth-hint{color:#8194ae;font-size:9px;line-height:1.6}
+.integration-modal{max-width:620px}
+.integration-note,.integration-foot{font-size:10px;line-height:1.7;color:#9fb0c7}
+.integration-item{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;border:1px solid #2c4059;border-radius:8px;background:#0c1727}
+.integration-item>div{display:flex;flex-direction:column;gap:5px;min-width:0}
+.integration-item b{display:flex;align-items:center;gap:7px;color:#e5edf8;font-size:12px}
+.integration-item small{font-size:9px;color:#91a4bd;line-height:1.5}
+.integration-item button{white-space:nowrap}
+.integration-state{font-size:9px;color:#d7b56e}
+@media(max-width:520px){.integration-item{align-items:flex-start;flex-direction:column}.integration-item button{width:100%}.terminal-input-row{flex-wrap:wrap}.terminal-input-row input{min-width:100%}}
