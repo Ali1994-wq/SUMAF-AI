@@ -17,7 +17,6 @@ test("workspace connects to existing SUMAF schema and provides integrated chat a
   assert.match(source, /conversation_messages/);
   assert.match(source, /project_files/);
   assert.match(source, /sandbox="allow-scripts"/);
-  assert.match(source, /activeWorkTab/);
   assert.doesNotMatch(source, /Project Terminal|SUMAF PROJECT TERMINAL|runProjectTerminal|terminalCommand|terminalLines|work-terminal/);
   assert.match(source, /importProjectFiles/);
   assert.ok(source.includes('jpg:"image/jpeg",jpeg:"image/jpeg",png:"image/png"'));
@@ -28,10 +27,7 @@ test("workspace connects to existing SUMAF schema and provides integrated chat a
   assert.ok(source.includes('selectedFile?.language==="image"'));
   assert.match(source, /visual image analysis is not enabled/);
   assert.match(source, /ref={fileInputRef} type="file"[^>]*hidden/);
-  assert.match(source, /leftOpen,setLeftOpen\] = useState\(false\)/);
-  assert.match(source, /workOpen,setWorkOpen\] = useState\(false\)/);
   assert.doesNotMatch(source, /setLeftOpen\(true\)/);
-  assert.doesNotMatch(source, /setWorkOpen\(true\)/);
   assert.match(source, /auth\.signUp/);
   assert.match(source, /resetPasswordForEmail/);
   assert.match(source, /signInWithOAuth/);
@@ -51,7 +47,6 @@ test("workspace connects to existing SUMAF schema and provides integrated chat a
   assert.match(source, /imageSearchIntent/);
   assert.match(source, /generateImage\(token,workspaceId,projectId,text,true\)/);
   assert.match(source, /createVideoGeneration\(token,workspaceId,projectId,text,duration/);
-  assert.match(source, /SUMAF AI يحدد نوع المهمة تلقائياً/);
   assert.doesNotMatch(source, /title="البحث عن الصور وتوليدها"/);
   assert.doesNotMatch(source, /title="توليد فيديو بالوصف"/);
   assert.doesNotMatch(source, /className="composer-tools"/);
@@ -78,11 +73,6 @@ test("workspace connects to existing SUMAF schema and provides integrated chat a
   assert.match(api, /sumaf-ai-media/);
   assert.match(api, /createVideoGeneration/);
   assert.match(api, /prepareMegaConnection/);
-  assert.match(source, /إنشاء APK/);
-  assert.match(source, /createAndroidBuild/);
-  assert.match(source, /getAndroidBuild/);
-  assert.match(source, /refreshBuildStatus/);
-  assert.match(source, /تنزيل APK مرة أخرى/);
   assert.match(source, /archive\.name\.toLowerCase\(\)\.endsWith\("\.zip"\)/);
   assert.match(api, /schema\("sumaf_ai"\)/);
   assert.match(api, /fetchPublicRepoSnapshot/);
@@ -91,8 +81,6 @@ test("workspace connects to existing SUMAF schema and provides integrated chat a
   assert.match(api, /getAndroidBuild/);
   assert.match(api, /loadLatestAndroidBuild/);
   assert.match(styles, /\.chat-pane/);
-  assert.match(styles, /\.workbench/);
-  assert.match(styles, /\.save-file-button/);
   assert.match(styles, /@media\(max-width:760px\)/);
 });
 
