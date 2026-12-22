@@ -25,6 +25,23 @@ async function validProject(workspaceId: string, projectId: string) {
   const { data } = await admin.schema("sumaf_ai").from("projects").select("id").eq("id", projectId).eq("workspace_id", workspaceId).maybeSingle();
   return Boolean(data);
 }
+async function searchWikimedia(query: string) {
+  const url = new URL("https://commons.wikimedia.org/w/api.php");
+  url.search = new URLSearchParams({ action: "query", generator: "search", gsrsearch: query, gsrnamespace: "6", gsrlimit: "12", prop: "imageinfo", iiprop: "url|extmetadata", iiurlwidth: "640", format: "json", origin: "*" }).toString();
+  const response = await fetch(url, { headers: { accept: "application/json", "user-agent": "SUMAF-AI/1.0 (image search)" }, signal: AbortSignal.timeout(15000) });
+  if (!response.ok) throw new Error("WIKIMEDIA_SEARCH_" + response.status);
+  const payload = await response.json();
+  const pages = Object.values(payload?.query?.pages || {}) as any[];
+  return pages.flatMap((page: any) => {
+    const info = page?.imageinfo?.[0]; if (!info?.thumburl || !info?.descriptionurl) return [];
+    try {
+      const imageUrl = new URL(info.thumburl), pageUrl = new URL(info.descriptionurl);
+      if (imageUrl.protocol !== "https:" || pageUrl.protocol !== "https:") return [];
+      const meta = info.extmetadata || {};
+      return [{ title: String(page.title || "Wikimedia image").replace(/^File:/, "").slice(0, 180), imageUrl: imageUrl.toString(), pageUrl: pageUrl.toString(), creator: String(meta.Artist?.value || "").replace(/<[^>]*>/g, "").slice(0, 120), license: String(meta.LicenseShortName?.value || "See source page").slice(0, 40), licenseUrl: String(meta.LicenseUrl?.value || "").slice(0, 300) }];
+    } catch { return []; }
+  });
+}
 async function searchImages(req: Request) {
   const user = await userFrom(req); if (!user) return error(401, "AUTH_REQUIRED", "A valid SUMAF AI session is required.");
   let body: any; try { body = await req.json(); } catch { return error(400, "INVALID_JSON", "A JSON request body is required."); }
@@ -32,18 +49,26 @@ async function searchImages(req: Request) {
   const query = typeof body?.query === "string" ? body.query.trim() : "";
   if (!uuid(workspaceId) || query.length < 2 || query.length > 200) return error(400, "INVALID_IMAGE_SEARCH", "A valid workspaceId and query (2–200 characters) are required.");
   if (!await isMember(user.id, workspaceId)) return error(403, "WORKSPACE_FORBIDDEN", "Active workspace membership is required.");
-  const response = await fetch("https://api.openverse.org/v1/images/?q=" + encodeURIComponent(query) + "&page_size=12", { headers: { accept: "application/json" }, signal: AbortSignal.timeout(15000) });
-  if (!response.ok) return error(502, "IMAGE_SEARCH_UPSTREAM_FAILED", "The image search provider is temporarily unavailable.");
-  const payload = await response.json();
-  const results = (Array.isArray(payload?.results) ? payload.results : []).flatMap((item: any) => {
-    try {
-      const imageUrl = new URL(item.thumbnail || item.url);
-      const pageUrl = new URL(item.foreign_landing_url);
-      if (imageUrl.protocol !== "https:" || pageUrl.protocol !== "https:") return [];
-      return [{ title: String(item.title || "Image").slice(0, 180), imageUrl: imageUrl.toString(), pageUrl: pageUrl.toString(), creator: String(item.creator || "").slice(0, 120), license: String(item.license || "").slice(0, 40), licenseUrl: String(item.license_url || "").slice(0, 300) }];
-    } catch { return []; }
-  });
-  return json({ provider: "Openverse", results });
+  try {
+    const response = await fetch("https://api.openverse.org/v1/images/?q=" + encodeURIComponent(query) + "&page_size=12", { headers: { accept: "application/json" }, signal: AbortSignal.timeout(12000) });
+    if (response.ok) {
+      const payload = await response.json();
+      const results = (Array.isArray(payload?.results) ? payload.results : []).flatMap((item: any) => {
+        try {
+          const imageUrl = new URL(item.thumbnail || item.url), pageUrl = new URL(item.foreign_landing_url);
+          if (imageUrl.protocol !== "https:" || pageUrl.protocol !== "https:") return [];
+          return [{ title: String(item.title || "Image").slice(0, 180), imageUrl: imageUrl.toString(), pageUrl: pageUrl.toString(), creator: String(item.creator || "").slice(0, 120), license: String(item.license || "").slice(0, 40), licenseUrl: String(item.license_url || "").slice(0, 300) }];
+        } catch { return []; }
+      });
+      if (results.length) return json({ provider: "Openverse", results });
+    }
+  } catch { /* Use Wikimedia Commons as the independent fallback. */ }
+  try {
+    const results = await searchWikimedia(query);
+    return json({ provider: "Wikimedia Commons", results });
+  } catch {
+    return error(502, "IMAGE_SEARCH_UPSTREAM_FAILED", "Openverse and Wikimedia image search are temporarily unavailable.");
+  }
 }
 async function generateImage(req: Request) {
   const user = await userFrom(req); if (!user) return error(401, "AUTH_REQUIRED", "A valid SUMAF AI session is required.");
