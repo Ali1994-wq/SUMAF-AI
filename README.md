@@ -2,7 +2,7 @@
 
 Open-source, self-hostable AI engineering workspace for understanding, planning, editing, testing, building, and shipping software.
 
-> Current status: protocol contracts, JSON Schema validation, a default-deny policy package, authenticated Gateway APIs, an approval-gated Agent Planner, read-only GitHub Project Intelligence, a React/Monaco Code Workspace, an approval queue, strict in-memory patch preparation, and fail-closed isolated-runtime admission policy, and Ed25519 runtime-attestation / execution-lease verification primitives are implemented. Approved diffs are checked against the latest bounded public-repository snapshot and produce source/result digests. Applying files to a persistent workspace, Git write-back, private-repository authorization, terminal execution, and production sandboxing remain in progress.
+> Current status: protocol contracts, JSON Schema validation, a default-deny policy package, authenticated Gateway APIs, an approval-gated Agent Planner, read-only GitHub Project Intelligence, a React/Monaco Code Workspace, an approval queue, strict in-memory patch preparation, and fail-closed isolated-runtime admission policy, Ed25519 runtime-attestation / execution-lease primitives, and a fail-closed E2B Embed provider adapter contract are implemented. Approved diffs are checked against the latest bounded public-repository snapshot and produce source/result digests. The E2B adapter requires verified attestations, a persistent atomic lease-consumption service, and a hardened private Embed host. No live sandbox host or dispatcher is active; terminal execution remains disabled.
 
 ## Principles
 - Self-hostable; no dependency on the maintainer's personal credentials or infrastructure.
@@ -21,7 +21,7 @@ Open-source, self-hostable AI engineering workspace for understanding, planning,
 - `packages/sdk` — typed client SDK (planned).
 - `services/agent` — planner and tool orchestration (planned).
 - `services/runtime-agent` — local machine connector (planned).
-- `services/sandbox` — isolated execution provider contract (implementation planned; no backend is active).
+- `services/sandbox` — Ed25519 trust primitives and fail-closed E2B Embed Firecracker provider adapter; production host and dispatcher are not active.
 
 ## Gateway local setup
 
@@ -52,7 +52,7 @@ pnpm --filter @sumaf-ai/web test
 
 ## Execution boundary
 
-**Accepting a task is not executing it.** The current Gateway can queue read-scoped tasks or hold elevated tasks for approval. Approval changes task state to queued but does not dispatch work. No shell, arbitrary code, or deployment is run by this service. The isolated-runtime admission package defines fail-closed requirements, but no runtime provider or execution dispatcher is active. Cryptographic trust primitives are library-tested but are not yet wired to live runtime provisioning. Termux/PRoot is not treated as a sandbox.
+**Accepting a task is not executing it.** The current Gateway can queue read-scoped tasks or hold elevated tasks for approval. Approval changes task state to queued but does not dispatch work. No shell, arbitrary code, or deployment is run by this service. The isolated-runtime admission package and E2B Embed adapter define fail-closed requirements. The adapter verifies signed attestations and leases, requires atomic one-time lease consumption, accepts only fixed Python/Node entrypoints, bounds files/output, and destroys sandboxes after execution. It is not connected to a live Embed host or Gateway dispatcher. E2B Embed requires a dedicated Linux host with KVM/TUN; Android/Termux and PRoot are not supported sandbox hosts. See [E2B Embed integration design](docs/architecture/e2b-embed-provider.md).
 
 The policy package returns authorization decisions; it does not enforce OS-level boundaries. A trusted runtime must independently enforce decisions, resolve filesystem symlinks, and verify sandbox claims. Untrusted project code must run only in a disposable, resource-limited isolation environment with no ambient credentials. See [SECURITY.md](SECURITY.md).
 
@@ -63,6 +63,7 @@ The policy package returns authorization decisions; it does not enforce OS-level
 - [Project intelligence and Git integration](docs/architecture/project-intelligence.md)
 - [Approval-gated patch preparation](docs/architecture/approval-gated-patch-preparation.md)
 - [Isolated runtime admission](docs/architecture/isolated-runtime-admission.md)
+- [E2B Embed provider integration](docs/architecture/e2b-embed-provider.md)
 - [Roadmap](ROADMAP.md)
 - [Contribution guide](CONTRIBUTING.md)
 
