@@ -77,12 +77,12 @@ jobs:
           create table auth.users (id uuid primary key);
           create function auth.uid() returns uuid
           language sql stable
-          as $ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $;
+          as $function$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $function$;
           create schema sumaf_ai;
           create table sumaf_ai.workspaces (id uuid primary key);
           create table sumaf_ai.projects (id uuid primary key);
           create table sumaf_ai.memberships (user_id uuid, status text, role text);
-          create function sumaf_ai.is_active_member() returns boolean language sql stable as $ select false $;
+          create function sumaf_ai.is_active_member() returns boolean language sql stable as $function$ select false $function$;
           create function sumaf_ai.is_admin() returns boolean language sql stable as $ select false $;
           create schema storage;
           create table storage.buckets (id text primary key, name text not null, public boolean not null default false, file_size_limit bigint, allowed_mime_types text[]);
