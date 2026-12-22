@@ -9,6 +9,7 @@ This is an implementation plan, not a claim that the features already exist.
 - [x] JSON Schemas for task, event, approval, runtime lease, and runtime result
 - [x] Automated schema validation tests
 - [x] Initial CI workflow
+- [x] Default-deny policy decision engine and unit tests
 
 ## Phase 1 — Control plane
 - [x] Initial API surface documented in OpenAPI
@@ -16,6 +17,7 @@ This is an implementation plan, not a claim that the features already exist.
 - [ ] Task persistence, idempotency, and lifecycle API
 - [ ] Durable ordered event log and event streaming
 - [ ] Approval decision endpoint bound to proposal digest
+- [ ] Integrate policy decisions with trusted Gateway and runtime enforcement
 
 ## Phase 2 — Web workspace and IDE
 - [ ] Conversation and project explorer
