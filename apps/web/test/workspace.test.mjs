@@ -19,6 +19,10 @@ test("workspace connects to existing SUMAF schema and provides integrated chat a
   assert.match(source, /sandbox="allow-scripts"/);
   assert.match(source, /activeWorkTab/);
   assert.match(source, /importProjectFiles/);
+  assert.match(source, /jpg:"image\\/jpeg",jpeg:"image\\/jpeg",png:"image\\/png"/);
+  assert.match(source, /حجم الصورة يتجاوز 1MB/);
+  assert.match(source, /selectedFile\\?\\.language==="image"/);
+  assert.match(source, /visual image analysis is not enabled/);
   assert.match(source, /fileInputRef\.current\?\.click\(\)/);
   assert.match(source, /Terminal غير متصل/);
   assert.match(source, /disabled title="يتطلب ربط Runtime آمن/);
