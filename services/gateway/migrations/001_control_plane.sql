@@ -199,7 +199,7 @@ begin
     p_task->>'taskId', p_workspace_id, nullif(p_task->>'projectId','')::uuid,
     p_user_id, p_task->>'kind', p_initial_state, coalesce(p_task->'input','{}'::jsonb),
     array(select jsonb_array_elements_text(coalesce(p_task->'requestedCapabilities','[]'::jsonb))),
-    p_trace_id, p_task->>'idempotencyKey', p_payload_digest, v_approval_id
+    p_trace_id, p_task->>'idempotencyKey', p_payload_digest, null
   )
   on conflict (workspace_id, idempotency_key) do nothing
   returning * into v_task;
@@ -223,6 +223,9 @@ begin
       jsonb_build_object('projectId', v_task.project_id, 'capabilities', v_task.requested_capabilities),
       p_user_id, now() + interval '24 hours'
     );
+    update public.sumaf_tasks set approval_id = v_approval_id
+    where id = v_task.id
+    returning * into v_task;
   end if;
 
   insert into public.sumaf_task_events(task_id, sequence, event_type, data, trace_id)
