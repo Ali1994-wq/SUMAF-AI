@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sumaf-ai.dev/schemas/v1/task-request.schema.json",
+  "title": "SUMAF AI Task Request",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["protocolVersion", "taskId", "workspaceId", "projectId", "kind", "input", "requestedCapabilities", "traceId", "idempotencyKey"],
+  "properties": {
+    "protocolVersion": { "const": "1.0" },
+    "taskId": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "projectId": { "type": ["string", "null"], "maxLength": 128 },
+    "kind": { "enum": ["question", "repository_analysis", "code_review", "code_change", "test", "build", "deployment"] },
+    "input": { "type": "object", "maxProperties": 100 },
+    "requestedCapabilities": {
+      "type": "array", "uniqueItems": true, "maxItems": 9,
+      "items": { "enum": ["project.read", "project.write", "terminal.execute", "git.read", "git.write", "network.access", "secret.read", "artifact.publish", "deployment.execute"] }
+    },
+    "traceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "idempotencyKey": { "type": "string", "minLength": 16, "maxLength": 256 }
+  }
+}
