@@ -45,7 +45,7 @@ function validatePlan(plan) {
     }
     const normalized = normalizeProjectPath(change.path);
     if (!normalized.ok || paths.has(normalized.path)) throw new Error("UNSAFE_MODEL_CHANGE_PATH");
-    const header = /^diff --git a\\/(.+) b\\/(.+)$/m.exec(change.unifiedDiff);
+    const header = change.unifiedDiff.split("\n", 1)[0].match(/^diff --git a\/(.+) b\/(.+)$/);
     if (!header) throw new Error("INVALID_MODEL_CHANGE");
     const diffOldPath = normalizeProjectPath(header[1]);
     const diffNewPath = normalizeProjectPath(header[2]);
