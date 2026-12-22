@@ -153,3 +153,12 @@ export async function getMegaConnection(token:string,workspaceId:string) {
   if(!response.ok)throw new Error(payload?.error?.message||payload?.error?.code||"تعذر قراءة حالة MEGA.");
   return payload as {connection:MegaConnection|null;connected:boolean};
 }
+
+export async function loadLatestVideoGeneration(client:any,workspaceId:string,projectId:string) {
+  const {data,error}=await client.schema("sumaf_ai").from("video_generation_jobs")
+    .select("id,workspace_id,project_id,model,prompt,duration_seconds,ratio,status,estimated_cost_usd,output_filename,diagnostics")
+    .eq("workspace_id",workspaceId).eq("project_id",projectId)
+    .order("created_at",{ascending:false}).limit(1).maybeSingle();
+  if(error)throw error;
+  return (data||null) as VideoGenerationJob|null;
+}
