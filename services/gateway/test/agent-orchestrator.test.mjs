@@ -48,3 +48,14 @@ test("agent planner rejects arbitrary command-shaped output", async () => {
     goal: "Review the application route"
   }), /INVALID_MODEL_CHANGE/);
 });
+
+test("agent planner rejects a diff that targets a different file", async () => {
+  const mismatched = { ...validPlan, changes: [{
+    ...validPlan.changes[0],
+    unifiedDiff: validPlan.changes[0].unifiedDiff.replaceAll("src/app.mjs", "src/other.mjs")
+  }] };
+  await assert.rejects(() => createAgentPlan({
+    model: { generatePlan: async () => mismatched },
+    goal: "Review the application route"
+  }), /DIFF_PATH_MISMATCH/);
+});
