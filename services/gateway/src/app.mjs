@@ -25,7 +25,7 @@ function safeError(error) {
   return typeof error?.message === "string" ? error.message : "Unexpected service error";
 }
 
-export function createGateway({ authClient, db, agentModel = null, gitProvider = null, clock = () => new Date(), eventPollMs = 1000 }) {
+export function createGateway({ authClient, db, agentModel = null, gitProvider = null, webSearchProvider = null, clock = () => new Date(), eventPollMs = 1000 }) {
   const app = new Hono();
 
   app.use("*", async (c, next) => {
@@ -102,6 +102,26 @@ export function createGateway({ authClient, db, agentModel = null, gitProvider =
     if (!data || data.status !== "active") return null;
     return data;
   }
+
+  app.post("/api/v1/search", async (c) => {
+    let body;
+    try { body = await c.req.json(); } catch { return responseError(c, 400, "INVALID_JSON", "Request body must be valid JSON."); }
+    if (!body || typeof body.workspaceId !== "string" || typeof body.query !== "string") {
+      return responseError(c, 400, "INVALID_SEARCH_REQUEST", "workspaceId and query are required.");
+    }
+    if (!webSearchProvider) return responseError(c, 503, "WEB_SEARCH_UNAVAILABLE", "Web search provider is not configured.");
+    try {
+      const member = await membership(c, body.workspaceId);
+      if (!member) return responseError(c, 403, "WORKSPACE_FORBIDDEN", "Active workspace membership is required.");
+      const result = await webSearchProvider.search({ query: body.query, limit: body.limit });
+      return c.json({ search: result, traceId: c.get("traceId") });
+    } catch (error) {
+      const code = error?.message || "";
+      if (code === "INVALID_SEARCH_QUERY") return responseError(c, 400, code, "Search query must contain 1–500 characters.");
+      console.error("web_search_failed", { traceId: c.get("traceId"), message: safeError(error) });
+      return responseError(c, 502, "WEB_SEARCH_FAILED", "External search is temporarily unavailable.");
+    }
+  });
 
   app.put("/api/v1/projects/:projectId/git-source", async (c) => {
     let body;
