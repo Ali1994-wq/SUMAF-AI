@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import Editor from "@monaco-editor/react";
-import { ArrowUp, Bot, ChevronDown, Code2, Download, Eye, FileCode2, Folder, FolderOpen, GitBranch, Loader2, LogOut, MessageSquarePlus, Paperclip, PanelLeftClose, PanelRightClose, Plus, RefreshCw, Save, Sparkles, TerminalSquare } from "lucide-react";
-import { configurationReady, fetchPublicRepoSnapshot, gateway, loadProjectFiles, loadProjects, loadWorkspaces, supabase, type ChatMessage, type InferenceResponse, type Project, type ProjectFile, type Workspace, type AndroidBuildJob, createAndroidBuild, getAndroidBuild, loadLatestAndroidBuild } from "./lib/api";
+import { ArrowUp, Bot, ChevronDown, CloudUpload, Code2, Download, Eye, FileCode2, Film, Folder, FolderOpen, GitBranch, Loader2, LogOut, MessageSquarePlus, Paperclip, PanelLeftClose, PanelRightClose, Plus, RefreshCw, Save, Sparkles, TerminalSquare } from "lucide-react";
+import { configurationReady, fetchPublicRepoSnapshot, gateway, loadProjectFiles, loadProjects, loadWorkspaces, supabase, type ChatMessage, type InferenceResponse, type Project, type ProjectFile, type Workspace, type AndroidBuildJob, createAndroidBuild, getAndroidBuild, loadLatestAndroidBuild, type VideoGenerationJob, type MegaConnection, createVideoGeneration, getVideoGeneration, prepareMegaConnection, getMegaConnection } from "./lib/api";
+
+import { PROJECT_TEMPLATE_OPTIONS, getProjectTemplate, type ProjectTemplateKind } from "./lib/project-templates";
 
 function languageFor(path: string) { const ext = path.split(".").pop()?.toLowerCase(); return ({ ts:"typescript",tsx:"typescript",js:"javascript",jsx:"javascript",json:"json",py:"python",md:"markdown",css:"css",html:"html",sql:"sql",yml:"yaml",yaml:"yaml",sh:"shell",rs:"rust",go:"go",toml:"toml" } as Record<string,string>)[ext || ""] || "plaintext"; }
 
@@ -12,6 +14,7 @@ export default function App() {
   const [workspaces,setWorkspaces] = useState<Workspace[]>([]); const [workspaceId,setWorkspaceId] = useState("");
   const [projects,setProjects] = useState<Project[]>([]); const [projectId,setProjectId] = useState("");
   const [newProjectName,setNewProjectName] = useState("");
+  const [newProjectType,setNewProjectType] = useState<ProjectTemplateKind>("web_app");
   const [owner,setOwner] = useState(""); const [repository,setRepository] = useState(""); const [branch,setBranch] = useState("");
   const [files,setFiles] = useState<ProjectFile[]>([]); const [selectedPath,setSelectedPath] = useState("");
   const [prompt,setPrompt] = useState(""); const [messages,setMessages] = useState<ChatMessage[]>([]);
@@ -20,6 +23,18 @@ export default function App() {
   const [buildStatus,setBuildStatus] = useState<AndroidBuildJob|null>(null);
   const [buildBusy,setBuildBusy] = useState(false);
   const [apkDownloadUrl,setApkDownloadUrl] = useState<string|null>(null);
+  const [videoOpen,setVideoOpen] = useState(false);
+  const [videoPrompt,setVideoPrompt] = useState("");
+  const [videoDuration,setVideoDuration] = useState(5);
+  const [videoRatio,setVideoRatio] = useState("1280:720");
+  const [videoCostConfirmed,setVideoCostConfirmed] = useState(false);
+  const [videoBusy,setVideoBusy] = useState(false);
+  const [videoJob,setVideoJob] = useState<VideoGenerationJob|null>(null);
+  const [videoDownloadUrl,setVideoDownloadUrl] = useState<string|null>(null);
+  const [videoError,setVideoError] = useState("");
+  const [megaConnection,setMegaConnection] = useState<MegaConnection|null>(null);
+  const [megaBusy,setMegaBusy] = useState(false);
+  const [megaMessage,setMegaMessage] = useState("");
   const [conversationId,setConversationId] = useState<string|null>(null);
   const [lastInference,setLastInference] = useState<InferenceResponse|null>(null);
   const [leftOpen,setLeftOpen] = useState(true); const [workOpen,setWorkOpen] = useState(true);
@@ -46,7 +61,21 @@ export default function App() {
   useEffect(()=>{if(!client||!workspaceId||!userId)return;client.schema("sumaf_ai").from("conversations").select("id").eq("workspace_id",workspaceId).eq("user_id",userId).order("updated_at",{ascending:false}).limit(1).maybeSingle().then(async(result:any)=>{const data=result.data;if(result.error||!data)return;const messageResult=await client.schema("sumaf_ai").from("conversation_messages").select("role,content").eq("conversation_id",data.id).order("created_at",{ascending:true}).limit(40);const rows=(messageResult.data||[]) as Array<{role:string;content:string}>;setConversationId(data.id);setMessages(rows.filter((m)=>m.role==="user"||m.role==="assistant").map((m)=>({role:m.role as "user"|"assistant",text:m.content})));});},[client,workspaceId,userId]);
 
   async function signIn(e:FormEvent){e.preventDefault();const auth=client;if(!auth)return;setBusy(true);setError("");const {data,error}=await auth.auth.signInWithPassword({email,password});setBusy(false);if(error)setError(error.message);else setSession(data.session);}
-  async function createProject(e:FormEvent){e.preventDefault();if(!client||!workspaceId||!userId||!newProjectName.trim())return;setBusy(true);setError("");try{const {data,error}=await client.schema("sumaf_ai").from("projects").insert({workspace_id:workspaceId,name:newProjectName.trim(),created_by:userId}).select("id,workspace_id,name,repository_url,default_branch").single();if(error)throw error;setProjects(v=>[...v,data as Project]);setProjectId(data.id);setNewProjectName("");setMessages([]);setConversationId(null);}catch(e:any){setError(e.message);}finally{setBusy(false);}}
+  async function createProject(e:FormEvent){
+    e.preventDefault();if(!client||!workspaceId||!userId||!newProjectName.trim())return;
+    setBusy(true);setError("");
+    try{
+      const {data,error}=await client.schema("sumaf_ai").from("projects").insert({workspace_id:workspaceId,name:newProjectName.trim(),project_type:newProjectType,created_by:userId}).select("id,workspace_id,name,project_type,repository_url,default_branch").single();
+      if(error)throw error;
+      const template=getProjectTemplate(newProjectType);
+      const rows=template.map(file=>({workspace_id:workspaceId,project_id:data.id,path:file.path,content:file.content,language:file.language,created_by:userId,updated_by:userId}));
+      const seeded=await client.schema("sumaf_ai").from("project_files").insert(rows);
+      if(seeded.error)throw new Error("تم إنشاء المشروع، لكن تعذر حفظ ملفات القالب: "+seeded.error.message);
+      const savedFiles=await loadProjectFiles(client,workspaceId,data.id);
+      setProjects(v=>[...v,data as Project]);setProjectId(data.id);setFiles(savedFiles);setSelectedPath(savedFiles[0]?.path||"");
+      setNewProjectName("");setNewProjectType("web_app");setMessages([]);setConversationId(null);setActiveWorkTab("editor");
+    }catch(e:any){setError(e.message);}finally{setBusy(false);}
+  }
   async function connectRepo(e:FormEvent){e.preventDefault();if(!client||!projectId||!owner.trim()||!repository.trim())return;setBusy(true);setError("");try{const snapshot=await fetchPublicRepoSnapshot(owner.trim(),repository.trim(),branch);const repoUrl="https://github.com/"+owner.trim()+"/"+repository.trim();const {error}=await client.schema("sumaf_ai").from("projects").update({repository_url:repoUrl,default_branch:snapshot.branch}).eq("id",projectId).eq("workspace_id",workspaceId);if(error)throw error;const imported=snapshot.files.map(f=>({...f,workspace_id:workspaceId,project_id:projectId}));setFiles(imported);setSelectedPath(imported[0]?.path||"");setProjects(v=>v.map(p=>p.id===projectId?{...p,repository_url:repoUrl,default_branch:snapshot.branch}:p));}catch(e:any){setError(e.message);}finally{setBusy(false);}}
   async function refreshRepo(){const project=projects.find(p=>p.id===projectId);if(!project?.repository_url)return;setBusy(true);try{const u=new URL(project.repository_url);const parts=u.pathname.split("/").filter(Boolean);const repoOwner=parts.at(0)||"";const repoName=parts.at(1)||"";if(!repoOwner||!repoName)throw new Error("INVALID_GITHUB_REPOSITORY_URL");const snapshot=await fetchPublicRepoSnapshot(repoOwner,repoName,project.default_branch||"");const localFiles=await loadProjectFiles(client!,workspaceId,projectId);const merged=new Map<string,ProjectFile>(snapshot.files.map(f=>[f.path,{...f,workspace_id:workspaceId,project_id:projectId}] as [string,ProjectFile]));for(const local of localFiles)merged.set(local.path,local);const combined=[...merged.values()];setFiles(combined);setSelectedPath(v=>combined.some(f=>f.path===v)?v:(combined[0]?.path||""));}catch(e:any){setError(e.message);}finally{setBusy(false);}}
   async function saveFile(){if(!client||!workspaceId||!projectId||!selectedFile||!userId)return;setBusy(true);setError("");try{const base={workspace_id:workspaceId,project_id:projectId,path:selectedFile.path,content:selectedFile.content,language:selectedFile.language||languageFor(selectedFile.path),updated_by:userId};let result;if(selectedFile.id){result=await client.schema("sumaf_ai").from("project_files").update(base).eq("id",selectedFile.id).select("id").single();}else{result=await client.schema("sumaf_ai").from("project_files").insert({...base,created_by:userId}).select("id").single();}if(result.error)throw result.error;setFiles(v=>v.map(f=>f.path===selectedFile.path?{...f,id:result.data.id}:f));}catch(e:any){setError(e.message);}finally{setBusy(false);}}
@@ -82,6 +111,43 @@ export default function App() {
       setActiveWorkTab("editor");
     }catch(error:any){setError(error.message||"تعذر استيراد الملفات.");}
     finally{setBusy(false);}
+  }
+  async function downloadVideo(url:string){
+    const response=await fetch(url);if(!response.ok)throw new Error("تعذر تنزيل الفيديو.");
+    const blob=await response.blob();const objectUrl=URL.createObjectURL(blob);
+    const anchor=document.createElement("a");anchor.href=objectUrl;anchor.download="sumaf-generated-video.mp4";document.body.appendChild(anchor);anchor.click();anchor.remove();
+    window.setTimeout(()=>URL.revokeObjectURL(objectUrl),30000);
+  }
+  async function generateVideo(){
+    if(!token||!workspaceId||!projectId){setVideoError("اختر مساحة العمل والمشروع أولاً.");return;}
+    if(!videoCostConfirmed){setVideoError("يجب تأكيد التكلفة التقديرية قبل إرسال الطلب.");return;}
+    setVideoBusy(true);setVideoError("");setVideoJob(null);setVideoDownloadUrl(null);
+    try{
+      const created=await createVideoGeneration(token,workspaceId,projectId,videoPrompt,videoDuration,videoRatio,true);
+      setVideoJob(created.job);
+      for(let attempt=0;attempt<36;attempt++){
+        await new Promise(resolve=>window.setTimeout(resolve,5000));
+        const current=await getVideoGeneration(token,created.job.id);
+        setVideoJob(current.job);setVideoDownloadUrl(current.downloadUrl);
+        if(current.job.status==="succeeded"){if(current.downloadUrl)await downloadVideo(current.downloadUrl);break;}
+        if(current.job.status==="failed"||current.job.status==="cancelled")break;
+      }
+    }catch(e:any){setVideoError(e.message||"تعذر توليد الفيديو.");}
+    finally{setVideoBusy(false);}
+  }
+  async function refreshMegaStatus(){
+    if(!token||!workspaceId)return;
+    setMegaBusy(true);setMegaMessage("");
+    try{const result=await getMegaConnection(token,workspaceId);setMegaConnection(result.connection);}
+    catch(e:any){setMegaMessage(e.message);}
+    finally{setMegaBusy(false);}
+  }
+  async function setupMega(){
+    if(!token||!workspaceId)return;
+    setMegaBusy(true);setMegaMessage("");
+    try{const result=await prepareMegaConnection(token,workspaceId);setMegaConnection(result.connection);setMegaMessage(result.nextStep);}
+    catch(e:any){setMegaMessage(e.message);}
+    finally{setMegaBusy(false);}
   }
   async function refreshBuildStatus(){
     if(!token||!buildStatus)return;
@@ -137,11 +203,11 @@ export default function App() {
   return <main className="ide-shell" dir="rtl">
     <header className="ide-topbar"><div className="ide-brand"><div className="brand-mark small">S</div><div><b>SUMAF AI</b><span>AI DEVELOPMENT WORKSPACE</span></div></div>
       <div className="ide-project"><Folder size={15}/><select value={projectId} onChange={e=>setProjectId(e.target.value)}><option value="">اختر المشروع</option>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select><ChevronDown size={13}/></div>
-      <div className="ide-actions"><span className="online-dot"/> متصل <button className="icon-button" title="محادثة جديدة" onClick={newChat}><MessageSquarePlus size={16}/></button><button className="icon-button" title="تسجيل الخروج" onClick={()=>{void client.auth.signOut();}}><LogOut size={16}/></button></div>
+      <div className="ide-actions"><span className="online-dot"/> متصل <button className="icon-button" title="توليد فيديو بالوصف" onClick={()=>{setVideoOpen(true);setVideoError("");}} disabled={!projectId}><Film size={16}/></button><button className="icon-button" title="إعداد تخزين MEGA" onClick={setupMega} disabled={!workspaceId||megaBusy}><CloudUpload size={16}/></button><button className="icon-button" title="محادثة جديدة" onClick={newChat}><MessageSquarePlus size={16}/></button><button className="icon-button" title="تسجيل الخروج" onClick={()=>{void client.auth.signOut();}}><LogOut size={16}/></button></div>
     </header>
     <div className="ide-body">
       {leftOpen&&<aside className="ide-explorer"><div className="pane-title"><span>المستكشف</span><button className="icon-button tiny" onClick={()=>setLeftOpen(false)}><PanelLeftClose size={14}/></button></div>
-        <div className="repo-connect"><div className="eyebrow">مشروع جديد</div><form onSubmit={createProject}><input placeholder="اسم المشروع" value={newProjectName} onChange={e=>setNewProjectName(e.target.value)} required/><button className="secondary full" disabled={busy||!workspaceId}><Plus size={14}/> إنشاء مشروع</button></form></div>
+        <div className="repo-connect"><div className="eyebrow">مشروع جديد</div><form onSubmit={createProject}><input placeholder="اسم المشروع" value={newProjectName} onChange={e=>setNewProjectName(e.target.value)} required/><select value={newProjectType} onChange={e=>setNewProjectType(e.target.value as ProjectTemplateKind)}>{PROJECT_TEMPLATE_OPTIONS.map(option=><option key={option.value} value={option.value}>{option.label} — {option.description}</option>)}</select><button className="secondary full" disabled={busy||!workspaceId}><Plus size={14}/> إنشاء مشروع بهيكل جاهز</button></form></div>
         <div className="repo-connect"><div className="eyebrow">GITHUB · مستودع عام</div><form onSubmit={connectRepo}><div className="repo-fields"><input placeholder="Owner" value={owner} onChange={e=>setOwner(e.target.value)} required/><span>/</span><input placeholder="Repository" value={repository} onChange={e=>setRepository(e.target.value)} required/></div><input placeholder="Branch (اختياري)" value={branch} onChange={e=>setBranch(e.target.value)}/><button className="secondary full" disabled={busy||!projectId}><GitBranch size={14}/> ربط المستودع</button></form></div>
         <div className="pane-subtitle"><FolderOpen size={14}/> ملفات المشروع <button className="icon-button tiny" onClick={refreshRepo} disabled={busy}><RefreshCw size={13}/></button></div>
         <div className="tree-list">{files.map(f=><button key={f.path} className={selectedFile?.path===f.path?"tree-file active":"tree-file"} onClick={()=>setSelectedPath(f.path)}><FileCode2 size={14}/><span>{f.path}</span></button>)}</div>
@@ -163,5 +229,18 @@ export default function App() {
         <div className="work-status"><span><i/> اتصال قاعدة البيانات</span><span>{files.length} ملفات</span></div>
       </section>}
     </div>
+    {videoOpen&&<div className="sumaf-modal-backdrop" role="presentation" onClick={()=>!videoBusy&&setVideoOpen(false)}>
+      <section className="sumaf-modal" role="dialog" aria-modal="true" aria-label="توليد فيديو" onClick={e=>e.stopPropagation()}>
+        <div className="modal-heading"><div><small>SUMAF MEDIA STUDIO</small><h2>توليد فيديو بالوصف</h2></div><button className="icon-button" onClick={()=>setVideoOpen(false)} disabled={videoBusy}>×</button></div>
+        <label>وصف المشهد<textarea value={videoPrompt} onChange={e=>setVideoPrompt(e.target.value)} rows={4} maxLength={25000} placeholder="صف المشهد والحركة والإضاءة وزاوية الكاميرا والصوت المطلوب..."/></label>
+        <div className="modal-grid"><label>المدة<select value={videoDuration} onChange={e=>setVideoDuration(Number(e.target.value))}>{[5,10,15,20].map(v=><option key={v} value={v}>{v} ثوانٍ</option>)}</select></label><label>الاتجاه<select value={videoRatio} onChange={e=>setVideoRatio(e.target.value)}><option value="1280:720">أفقي 16:9</option><option value="720:1280">عمودي 9:16</option><option value="960:960">مربع 1:1</option><option value="1464:628">عريض 21:9</option></select></label></div>
+        <div className="video-cost"><span>النموذج: Kling 4 Flash · 720p</span><b>{"التكلفة التقديرية: $" + (videoDuration*0.094).toFixed(2) + " USD"}</b><small>تعتمد على تسعيرة Runway الحالية، وتُخصم من رصيد حساب Runway المرتبط، وليس من SUMAF AI.</small></div>
+        <label className="confirm-cost"><input type="checkbox" checked={videoCostConfirmed} onChange={e=>setVideoCostConfirmed(e.target.checked)}/> أوافق على التكلفة التقديرية لهذه العملية.</label>
+        {videoError&&<div className="notice error">{videoError}</div>}
+        {videoJob&&<div className={"apk-build-status "+videoJob.status}><b>{videoJob.status==="submitted"?"تم إرسال الطلب":videoJob.status==="running"?"جارٍ التوليد":videoJob.status==="succeeded"?"اكتمل الفيديو":"فشل التوليد"}</b><span>{videoJob.id.slice(0,8)}</span>{videoJob.diagnostics&&<small>{videoJob.diagnostics}</small>}{videoDownloadUrl&&<button className="apk-download-link" onClick={()=>downloadVideo(videoDownloadUrl)}><Download size={12}/> تنزيل الفيديو مرة أخرى</button>}</div>}
+        <div className="modal-actions"><button className="secondary" onClick={()=>setVideoOpen(false)} disabled={videoBusy}>إغلاق</button><button className="primary" onClick={generateVideo} disabled={videoBusy||!videoPrompt.trim()||!videoCostConfirmed||!projectId}>{videoBusy?"جارٍ التوليد…":"إنشاء الفيديو"}</button></div>
+      </section>
+    </div>}
+    {megaMessage&&<div className="mega-status-banner"><CloudUpload size={15}/><span>{megaMessage}</span><button onClick={()=>setMegaMessage("")}>×</button></div>}
   </main>;
 }
