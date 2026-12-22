@@ -220,6 +220,22 @@ paths:
         "403": { description: Owner or admin required }
         "404": { description: Approval not found }
         "409": { description: Digest changed, expired, or already decided }
+  /approvals/{approvalId}/prepare-patch:
+    post:
+      operationId: prepareApprovedPatch
+      summary: Validate an approved proposal against the latest bounded GitHub snapshot
+      description: This operation only prepares changed file contents in memory. It does not write to GitHub or a runtime workspace and does not execute code.
+      parameters:
+        - in: path
+          name: approvalId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Patch prepared with source and result digests; no writes performed }
+        "403": { description: Owner or admin required }
+        "404": { description: Approval not found }
+        "409": { description: Approval not granted or patch context no longer matches }
+        "503": { description: GitHub source unavailable }
 components:
   securitySchemes:
     bearerAuth:
