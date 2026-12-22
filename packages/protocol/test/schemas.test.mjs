@@ -25,7 +25,7 @@ test("task request accepts a scoped, versioned request", () => {
   assert.equal(validate({
     protocolVersion: "1.0",
     taskId: "task_123",
-    workspaceId: "ws_123",
+    workspaceId: "00000000-0000-4000-8000-000000000001",
     projectId: null,
     kind: "code_review",
     input: { repository: "project-a" },
@@ -38,7 +38,7 @@ test("task request accepts a scoped, versioned request", () => {
 test("task request rejects unknown fields and arbitrary task kinds", () => {
   const validate = validator("task-request.schema.json");
   const base = {
-    protocolVersion: "1.0", taskId: "t", workspaceId: "w", projectId: null,
+    protocolVersion: "1.0", taskId: "t", workspaceId: "00000000-0000-4000-8000-000000000001", projectId: null,
     kind: "code_review", input: {}, requestedCapabilities: ["project.read"],
     traceId: "trace", idempotencyKey: "idempotency-key-123456"
   };
