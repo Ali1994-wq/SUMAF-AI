@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
-import { createAttestationVerifier, createLeaseIssuer } from "../src/trust.mjs";
+import { createAttestationVerifier, createExecutionLeaseVerifier, createLeaseIssuer } from "../src/trust.mjs";
 
 const { publicKey, privateKey } = generateKeyPairSync("ed25519");
 const now = Date.parse("2026-12-22T12:00:00.000Z");
@@ -44,6 +44,15 @@ test("issues short-lived digest-bound execution lease with Ed25519 signature", (
   const { signature, ...payload } = lease;
   assert.equal(cryptoModule.verify(null, Buffer.from(canonicalForTest(payload)), publicKey, Buffer.from(signature, "base64url")), true);
   assert.equal(Date.parse(lease.expiresAt) - Date.parse(lease.issuedAt), 120000);
+});
+
+
+test("verifies signed task-bound execution lease and rejects tampering", () => {
+  const issue = createLeaseIssuer({ keyId, privateKey, clock, ttlMs: 120000 });
+  const lease = issue({ taskId: "task-1", workspaceId: "workspace-1", payloadDigest: "a".repeat(64), capabilities: ["terminal.execute"] });
+  const verifyLease = createExecutionLeaseVerifier({ publicKeys: { [keyId]: publicKey }, clock });
+  assert.equal(verifyLease(lease).verified, true);
+  assert.throws(() => verifyLease({ ...lease, taskId: "task-other" }), /LEASE_SIGNATURE_INVALID/);
 });
 
 test("refuses lease requests without execution capability or valid digest", () => {
