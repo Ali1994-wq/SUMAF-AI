@@ -50,6 +50,52 @@ export interface RuntimeLease {
   traceId: string;
 }
 
+export type IsolationBackend = "gvisor" | "firecracker";
+
+export interface ExecutionLimits {
+  cpuMillis: number;
+  memoryMiB: number;
+  timeoutSeconds: number;
+  pids: number;
+  diskMiB: number;
+}
+
+export interface ExecutionSpec {
+  taskId: string;
+  workspaceId: string;
+  projectId: string | null;
+  payloadDigest: string;
+  commandId: string;
+  args: string[];
+  limits: ExecutionLimits;
+  networkHosts: string[];
+  requestedCapabilities: Capability[];
+}
+
+export interface RuntimeAttestation {
+  runtimeId: string;
+  backend: IsolationBackend;
+  hostOS: "linux";
+  issuedAt: string;
+  expiresAt: string;
+  noAmbientSecrets: true;
+  ephemeralWorkspace: true;
+  readOnlyHostRoot: true;
+  networkDefaultDeny: true;
+  signature: string;
+  keyId: string;
+}
+
+export interface RuntimeLease {
+  leaseId: string;
+  taskId: string;
+  workspaceId: string;
+  payloadDigest: string;
+  capabilities: Capability[];
+  issuedAt: string;
+  expiresAt: string;
+}
+
 export interface RuntimeResult {
   taskId: string;
   executionId: string;
