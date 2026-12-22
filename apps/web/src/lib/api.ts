@@ -90,7 +90,7 @@ export type AndroidBuildJob = {
   error_code?: string | null;
   artifact_filename?: string | null;
 };
-const androidBuildUrl = supabaseUrl ? supabaseUrl.replace(/\\/$/, "") + "/functions/v1/sumaf-ai-android-builds" : "";
+const androidBuildUrl = supabaseUrl ? (supabaseUrl.endsWith("/") ? supabaseUrl.slice(0, -1) : supabaseUrl) + "/functions/v1/sumaf-ai-android-builds" : "";
 export async function createAndroidBuild(token: string, workspaceId: string, projectId: string, archive: File) {
   const form = new FormData();
   form.append("workspaceId", workspaceId);
