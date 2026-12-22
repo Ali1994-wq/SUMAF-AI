@@ -37,6 +37,55 @@ paths:
         "400": { description: Invalid workspace }
         "401": { description: Authentication required }
         "409": { description: Workspace slug already exists }
+  /projects/{projectId}/git-source:
+    put:
+      operationId: connectGitHubRepository
+      summary: Connect a public GitHub repository to a workspace project
+      description: Requires git.read. This integration is read-only and does not create commits or push changes.
+      parameters:
+        - in: path
+          name: projectId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [workspaceId, owner, repository]
+              properties:
+                workspaceId: { type: string, format: uuid }
+                owner: { type: string, pattern: "^[A-Za-z0-9_.-]{1,100}$" }
+                repository: { type: string, pattern: "^[A-Za-z0-9_.-]{1,100}$" }
+                branch: { type: string, maxLength: 200 }
+      responses:
+        "201": { description: Public GitHub repository connected }
+        "400": { description: Invalid repository settings or unsupported private repository }
+        "401": { description: Authentication required }
+        "403": { description: Workspace or git.read capability denied }
+        "404": { description: Project or repository not found }
+        "429": { description: GitHub rate limit reached }
+  /projects/{projectId}/intelligence:
+    get:
+      operationId: getProjectIntelligence
+      summary: Inspect connected repository structure, manifests, entry points and dependencies
+      parameters:
+        - in: path
+          name: projectId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: query
+          name: workspaceId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Bounded project intelligence snapshot }
+        "401": { description: Authentication required }
+        "403": { description: Workspace or git.read capability denied }
+        "404": { description: No active Git source }
+        "429": { description: GitHub rate limit reached }
   /agents/plan:
     post:
       operationId: createAgentPlan
