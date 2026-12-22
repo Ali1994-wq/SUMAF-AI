@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import Ajv from "ajv";
@@ -25,7 +26,7 @@ export function createGateway({ authClient, db, clock = () => new Date(), eventP
   const app = new Hono();
 
   app.use("*", async (c, next) => {
-    c.set("traceId", c.req.header("x-trace-id") || crypto.randomUUID());
+    c.set("traceId", c.req.header("x-trace-id") || randomUUID());
     c.header("x-trace-id", c.get("traceId"));
     await next();
   });
@@ -173,7 +174,7 @@ export function createGateway({ authClient, db, clock = () => new Date(), eventP
 
   app.get("/api/v1/tasks/:taskId/events", async (c) => {
     const taskId = c.req.param("taskId");
-    const after = Number(c.req.query("afterSequence") || 0);
+    const after = Number(c.req.query("afterSequence") || c.req.header("last-event-id") || 0);
     if (!Number.isSafeInteger(after) || after < 0) return responseError(c, 400, "INVALID_SEQUENCE", "afterSequence must be a non-negative integer.");
     try {
       const { data: task, error: taskError } = await db.from("sumaf_tasks").select("id,workspace_id").eq("id", taskId).maybeSingle();
