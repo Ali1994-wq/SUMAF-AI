@@ -30,7 +30,7 @@ export async function loadProjects(client: any, workspaceId: string) {
   if (error) throw error;
   return (data || []) as Project[];
 }
-export async function loadProjectFiles(client: SupabaseClient, workspaceId: string, projectId: string) {
+export async function loadProjectFiles(client: any, workspaceId: string, projectId: string) {
   const { data, error } = await client.schema("sumaf_ai").from("project_files").select("id,workspace_id,project_id,path,content,language").eq("workspace_id", workspaceId).eq("project_id", projectId).order("path", { ascending: true });
   if (error) throw error;
   return (data || []) as ProjectFile[];
