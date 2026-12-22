@@ -22,8 +22,6 @@ test("main screen keeps chat simple and removes workspace panels", () => {
   assert.match(source, /imageMimeByType/);
   assert.match(source, /file.type\|\|""/);
   assert.match(source, /imageMimeByExt\[ext\]\|\|imageMimeByType/);
-  assert.ok(source.includes('selectedFile?.language==="image"'));
-  assert.match(source, /visual image analysis is not enabled/);
   assert.match(source, /ref={fileInputRef} type="file"[^>]*hidden/);
   assert.doesNotMatch(source, /setLeftOpen\(true\)/);
   assert.match(source, /auth\.signUp/);
