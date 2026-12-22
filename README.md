@@ -2,7 +2,7 @@
 
 Open-source, self-hostable AI engineering workspace for understanding, planning, editing, testing, building, and shipping software.
 
-> Current status: protocol contracts, JSON Schema validation, a default-deny policy package, authenticated Gateway APIs, an approval-gated Agent Planner, and read-only GitHub Project Intelligence are implemented. The planner can consume bounded repository context and propose digest-bound multi-file diffs. Runtime execution, Git write-back, private-repository authorization, IDE integration, and production sandboxing remain in progress.
+> Current status: protocol contracts, JSON Schema validation, a default-deny policy package, authenticated Gateway APIs, an approval-gated Agent Planner, read-only GitHub Project Intelligence, a React/Monaco Code Workspace, an approval queue, and strict in-memory patch preparation are implemented. Approved diffs are checked against the latest bounded public-repository snapshot and produce source/result digests. Applying files to a persistent workspace, Git write-back, private-repository authorization, terminal execution, and production sandboxing remain in progress.
 
 ## Principles
 - Self-hostable; no dependency on the maintainer's personal credentials or infrastructure.
@@ -37,7 +37,7 @@ pnpm --filter @sumaf-ai/gateway test
 pnpm --filter @sumaf-ai/gateway start
 ```
 
-The Gateway validates Supabase access tokens with Auth, checks workspace membership and explicit capability grants, persists task creation atomically, and streams ordered events. It can connect public GitHub repositories in read-only mode and generate bounded project intelligence. The GitHub adapter rejects private repositories until a per-user or GitHub App installation-token flow is implemented. It uses a service-role database client only on the server and performs membership checks before privileged queries.
+The Gateway validates Supabase access tokens with Auth, checks workspace membership and explicit capability grants, persists task creation atomically, and streams ordered events. It can connect public GitHub repositories in read-only mode, generate bounded project intelligence, list digest-bound approvals, and prepare approved unified diffs in memory against a fresh repository snapshot. Patch preparation rejects unsafe paths, unsupported file operations, oversized content, and context drift. The GitHub adapter rejects private repositories until a per-user or GitHub App installation-token flow is implemented. It uses a service-role database client only on the server and performs membership checks before privileged queries.
 
 ## Validation
 
@@ -46,6 +46,8 @@ pnpm --filter @sumaf-ai/protocol typecheck
 pnpm --filter @sumaf-ai/protocol test
 pnpm --filter @sumaf-ai/policy test
 pnpm --filter @sumaf-ai/gateway test
+pnpm --filter @sumaf-ai/web build
+pnpm --filter @sumaf-ai/web test
 ```
 
 ## Execution boundary
@@ -59,6 +61,7 @@ The policy package returns authorization decisions; it does not enforce OS-level
 - [Contracts](docs/architecture/contracts.md)
 - [Security boundaries](docs/architecture/security-boundaries.md)
 - [Project intelligence and Git integration](docs/architecture/project-intelligence.md)
+- [Approval-gated patch preparation](docs/architecture/approval-gated-patch-preparation.md)
 - [Roadmap](ROADMAP.md)
 - [Contribution guide](CONTRIBUTING.md)
 
