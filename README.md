@@ -2,7 +2,7 @@
 
 Open-source, self-hostable AI engineering workspace for understanding, planning, editing, testing, building, and shipping software.
 
-> Current status: protocol contracts, JSON Schema validation, a default-deny policy package, authenticated Gateway APIs, an approval-gated Agent Planner, read-only GitHub Project Intelligence, a React/Monaco Code Workspace, an approval queue, strict in-memory patch preparation, and fail-closed isolated-runtime admission policy are implemented. Approved diffs are checked against the latest bounded public-repository snapshot and produce source/result digests. Applying files to a persistent workspace, Git write-back, private-repository authorization, terminal execution, and production sandboxing remain in progress.
+> Current status: protocol contracts, JSON Schema validation, a default-deny policy package, authenticated Gateway APIs, an approval-gated Agent Planner, read-only GitHub Project Intelligence, a React/Monaco Code Workspace, an approval queue, strict in-memory patch preparation, and fail-closed isolated-runtime admission policy, and Ed25519 runtime-attestation / execution-lease verification primitives are implemented. Approved diffs are checked against the latest bounded public-repository snapshot and produce source/result digests. Applying files to a persistent workspace, Git write-back, private-repository authorization, terminal execution, and production sandboxing remain in progress.
 
 ## Principles
 - Self-hostable; no dependency on the maintainer's personal credentials or infrastructure.
@@ -52,7 +52,7 @@ pnpm --filter @sumaf-ai/web test
 
 ## Execution boundary
 
-**Accepting a task is not executing it.** The current Gateway can queue read-scoped tasks or hold elevated tasks for approval. Approval changes task state to queued but does not dispatch work. No shell, arbitrary code, or deployment is run by this service. The isolated-runtime admission package defines fail-closed requirements, but no runtime provider or execution dispatcher is active. Termux/PRoot is not treated as a sandbox.
+**Accepting a task is not executing it.** The current Gateway can queue read-scoped tasks or hold elevated tasks for approval. Approval changes task state to queued but does not dispatch work. No shell, arbitrary code, or deployment is run by this service. The isolated-runtime admission package defines fail-closed requirements, but no runtime provider or execution dispatcher is active. Cryptographic trust primitives are library-tested but are not yet wired to live runtime provisioning. Termux/PRoot is not treated as a sandbox.
 
 The policy package returns authorization decisions; it does not enforce OS-level boundaries. A trusted runtime must independently enforce decisions, resolve filesystem symlinks, and verify sandbox claims. Untrusted project code must run only in a disposable, resource-limited isolation environment with no ambient credentials. See [SECURITY.md](SECURITY.md).
 
