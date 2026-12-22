@@ -179,6 +179,17 @@ async function prepareMega(req: Request) {
   const workspaceId = String(body?.workspaceId || "");
   if (!validUuid(workspaceId)) return error(400, "INVALID_WORKSPACE_ID", "A valid workspaceId is required.");
   if (!await member(user.id, workspaceId)) return error(403, "WORKSPACE_FORBIDDEN", "Active workspace membership is required.");
+  const { data: existing, error: existingError } = await admin.schema("sumaf_ai").from("storage_connections")
+    .select("id,provider,status,connection_mode,remote_root,created_at")
+    .eq("workspace_id", workspaceId).eq("provider", "mega").eq("created_by", user.id).maybeSingle();
+  if (existingError) return error(500, "MEGA_CONNECTION_READ_FAILED", "Existing MEGA connection could not be read.");
+  if (existing) return json({
+    connection: existing,
+    connected: existing.status === "connected",
+    nextStep: existing.status === "connected"
+      ? "MEGA is already connected to this workspace."
+      : "Install official MEGAcmd on a trusted Linux/desktop runtime and sign in there. SUMAF AI does not collect or store the MEGA password or session token."
+  }, 200);
   const { data, error: upsertError } = await admin.schema("sumaf_ai").from("storage_connections").upsert({
     workspace_id: workspaceId, provider: "mega", connection_mode: "megacmd_local",
     status: "pending_local_auth", remote_root: "/SUMAF-AI", created_by: user.id,
