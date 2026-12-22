@@ -303,3 +303,42 @@ revoke all on function public.sumaf_decide_approval(uuid,uuid,text,text,text) fr
 grant execute on function public.sumaf_create_task(uuid,uuid,jsonb,text,text,boolean,text) to service_role;
 grant execute on function public.sumaf_decide_approval(uuid,uuid,text,text,text) to service_role;
 grant execute on function public.sumaf_is_active_member(uuid) to authenticated, service_role;
+
+
+create or replace function public.sumaf_create_workspace(
+  p_user_id uuid,
+  p_name text,
+  p_slug text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+  v_workspace public.sumaf_workspaces%rowtype;
+begin
+  if length(trim(p_name)) not between 1 and 120
+     or p_slug !~ '^[a-z0-9][a-z0-9-]{1,62}$' then
+    raise exception 'INVALID_WORKSPACE_INPUT';
+  end if;
+
+  insert into public.sumaf_workspaces(name, slug, created_by)
+  values (trim(p_name), p_slug, p_user_id)
+  returning * into v_workspace;
+
+  insert into public.sumaf_memberships(workspace_id, user_id, role, status, capabilities)
+  values (
+    v_workspace.id, p_user_id, 'owner', 'active',
+    array['project.read','project.write','git.read','git.write','terminal.execute','network.access','secret.read','artifact.publish','deployment.execute']::text[]
+  );
+
+  insert into public.sumaf_audit_events(workspace_id, actor_id, action, resource_type, resource_id, trace_id, metadata)
+  values (v_workspace.id, p_user_id, 'workspace.created', 'workspace', v_workspace.id::text, 'workspace-bootstrap', '{}'::jsonb);
+
+  return to_jsonb(v_workspace);
+end;
+$$;
+
+revoke all on function public.sumaf_create_workspace(uuid,text,text) from public, anon, authenticated;
+grant execute on function public.sumaf_create_workspace(uuid,text,text) to service_role;
