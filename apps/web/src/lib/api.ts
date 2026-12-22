@@ -107,3 +107,12 @@ export async function getAndroidBuild(token: string, jobId: string) {
   if (!response.ok) throw new Error(payload?.error?.message || payload?.error?.code || "تعذر جلب حالة البناء.");
   return payload as { job: AndroidBuildJob; downloadUrl: string | null };
 }
+
+export async function loadLatestAndroidBuild(client: any, workspaceId: string, projectId: string) {
+  const { data, error } = await client.schema("sumaf_ai").from("android_build_jobs")
+    .select("id,workspace_id,project_id,framework,build_type,status,created_at,diagnostics,error_code,artifact_filename")
+    .eq("workspace_id", workspaceId).eq("project_id", projectId)
+    .order("created_at", { ascending: false }).limit(1).maybeSingle();
+  if (error) throw error;
+  return (data || null) as AndroidBuildJob | null;
+}
