@@ -7,6 +7,12 @@ on:
 jobs:
   repository-checks:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VITE_SUPABASE_URL: https://bafggqlzhykdjejvbcko.supabase.co
+      VITE_SUPABASE_ANON_KEY: sb_publishable_9NhKWNi1h7O3r1pVhiGgCw_-6pl44j1
+      VITE_GATEWAY_URL: https://bafggqlzhykdjejvbcko.supabase.co/functions/v1/sumaf-ai-gateway
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -29,6 +35,14 @@ jobs:
         run: pnpm --filter @sumaf-ai/web build
       - name: Test web workspace
         run: pnpm --filter @sumaf-ai/web test
+      - name: Publish web app to gh-pages
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: apps/web/dist
+          publish_branch: gh-pages
+          force_orphan: true
 
   database-migration-check:
     runs-on: ubuntu-latest
