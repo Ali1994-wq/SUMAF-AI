@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import Editor from "@monaco-editor/react";
-import { ArrowUp, Bot, ChevronDown, CloudUpload, Code2, Download, Eye, FileCode2, Film, Folder, FolderOpen, GitBranch, Loader2, LogOut, MessageSquarePlus, Paperclip, PanelLeftClose, PanelRightClose, Plus, RefreshCw, Save, Sparkles, TerminalSquare } from "lucide-react";
-import { configurationReady, fetchPublicRepoSnapshot, gateway, loadProjectFiles, loadProjects, loadWorkspaces, supabase, type ChatMessage, type InferenceResponse, type Project, type ProjectFile, type Workspace, type AndroidBuildJob, createAndroidBuild, getAndroidBuild, loadLatestAndroidBuild, type VideoGenerationJob, type MegaConnection, createVideoGeneration, getVideoGeneration, prepareMegaConnection, getMegaConnection, loadLatestVideoGeneration, searchWeb } from "./lib/api";
+import { ArrowUp, Bot, ChevronDown, CloudUpload, Code2, Download, Eye, FileCode2, Film, Image as ImageIcon, Folder, FolderOpen, GitBranch, Loader2, LogOut, MessageSquarePlus, Paperclip, PanelLeftClose, PanelRightClose, Plus, RefreshCw, Save, Sparkles, TerminalSquare } from "lucide-react";
+import { configurationReady, fetchPublicRepoSnapshot, gateway, loadProjectFiles, loadProjects, loadWorkspaces, supabase, type ChatMessage, type InferenceResponse, type Project, type ProjectFile, type Workspace, type AndroidBuildJob, createAndroidBuild, getAndroidBuild, loadLatestAndroidBuild, type VideoGenerationJob, type MegaConnection, createVideoGeneration, getVideoGeneration, prepareMegaConnection, getMegaConnection, loadLatestVideoGeneration, searchWeb, searchImages, generateImage, type ImageSearchResult } from "./lib/api";
 
 import { PROJECT_TEMPLATE_OPTIONS, getProjectTemplate, type ProjectTemplateKind } from "./lib/project-templates";
 import { parseGeneratedProjectFiles } from "./lib/project-generator";
@@ -33,6 +33,14 @@ export default function App() {
   const [videoJob,setVideoJob] = useState<VideoGenerationJob|null>(null);
   const [videoDownloadUrl,setVideoDownloadUrl] = useState<string|null>(null);
   const [videoError,setVideoError] = useState("");
+  const [imageOpen,setImageOpen] = useState(false);
+  const [imageMode,setImageMode] = useState<"generate"|"search">("generate");
+  const [imagePrompt,setImagePrompt] = useState("");
+  const [imageBusy,setImageBusy] = useState(false);
+  const [imageError,setImageError] = useState("");
+  const [imageCostConfirmed,setImageCostConfirmed] = useState(false);
+  const [generatedImageUrl,setGeneratedImageUrl] = useState<string|null>(null);
+  const [imageResults,setImageResults] = useState<ImageSearchResult[]>([]);
   const [megaConnection,setMegaConnection] = useState<MegaConnection|null>(null);
   const [megaBusy,setMegaBusy] = useState(false);
   const [megaMessage,setMegaMessage] = useState("");
@@ -91,15 +99,15 @@ export default function App() {
     try{
       const imported:ProjectFile[]=[];
       const allowed=new Set(["ts","tsx","js","jsx","json","py","md","css","html","sql","yml","yaml","sh","rs","go","toml","txt","xml","svg"]);
-      const imageMimeByExt:Record<string,string>={jpg:"image/jpeg",jpeg:"image/jpeg",png:"image/png",webp:"image/webp",gif:"image/gif",avif:"image/avif"};
+      const imageMimeByExt:Record<string,string>={jpg:"image/jpeg",jpeg:"image/jpeg",png:"image/png",webp:"image/webp",gif:"image/gif",avif:"image/avif"};\n      const imageMimeByType:Record<string,string>={"image/jpeg":"image/jpeg","image/png":"image/png","image/webp":"image/webp","image/gif":"image/gif","image/avif":"image/avif"};
       for(const file of picked){
         const path=file.name;
         const ext=path.split(".").pop()?.toLowerCase()||"";
         const lowerPath=path.toLowerCase();
-        const imageMime=imageMimeByExt[ext];
+        const imageMime=imageMimeByExt[ext]||imageMimeByType[(file.type||"").toLowerCase()];
         if(!path||lowerPath.startsWith(".env")||/secret|credential|\.pem$|\.key$|\.p12$|\.pfx$/.test(lowerPath)||(!allowed.has(ext)&&!imageMime))throw new Error("نوع ملف غير مسموح: "+path);
         const isImage=Boolean(imageMime);
-        if(isImage&&file.size>1024*1024)throw new Error("حجم الصورة يتجاوز 1MB: "+path);
+        if(isImage&&file.size>5*1024*1024)throw new Error("حجم الصورة يتجاوز 5MB: "+path);
         if(!isImage&&file.size>200*1024)throw new Error("حجم الملف يتجاوز 200KB: "+path);
         let content:string;
         if(isImage){
@@ -154,6 +162,21 @@ export default function App() {
       }
     }catch(e:any){setVideoError(e.message||"تعذر توليد الفيديو.");}
     finally{setVideoBusy(false);}
+  }
+  async function runImageSearch(){
+    if(!token||!workspaceId||!imagePrompt.trim())return;
+    setImageBusy(true);setImageError("");setImageResults([]);setGeneratedImageUrl(null);
+    try{const result=await searchImages(token,workspaceId,imagePrompt.trim());setImageResults(result.results);if(!result.results.length)setImageError("لم يعثر مصدر الصور المفتوح على نتائج مطابقة.");}
+    catch(e:any){setImageError(e.message||"تعذر البحث عن الصور.");}
+    finally{setImageBusy(false);}
+  }
+  async function runImageGeneration(){
+    if(!token||!workspaceId||!projectId||!imagePrompt.trim())return;
+    if(!imageCostConfirmed){setImageError("أكد احتمال وجود تكلفة على رصيد OpenRouter قبل التوليد.");return;}
+    setImageBusy(true);setImageError("");setGeneratedImageUrl(null);
+    try{const result=await generateImage(token,workspaceId,projectId,imagePrompt.trim(),true);setGeneratedImageUrl(result.imageUrl);}
+    catch(e:any){setImageError(e.message||"تعذر توليد الصورة.");}
+    finally{setImageBusy(false);}
   }
   async function refreshMegaStatus(){
     if(!token||!workspaceId)return;
@@ -263,7 +286,7 @@ export default function App() {
   return <main className="ide-shell" dir="rtl">
     <header className="ide-topbar"><div className="ide-brand"><div className="brand-mark small">S</div><div><b>SUMAF AI</b><span>AI DEVELOPMENT WORKSPACE</span></div></div>
       <div className="ide-project"><Folder size={15}/><select value={projectId} onChange={e=>setProjectId(e.target.value)}><option value="">اختر المشروع</option>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select><ChevronDown size={13}/></div>
-      <div className="ide-actions"><span className="online-dot"/> متصل <button className="icon-button" title="توليد فيديو بالوصف" onClick={()=>{setVideoOpen(true);setVideoError("");}} disabled={!projectId}><Film size={16}/></button><button className="icon-button" title={megaConnection?.status==="connected"?"MEGA متصل":"إعداد اتصال MEGA"} onClick={setupMega} disabled={!workspaceId||megaBusy}><CloudUpload size={16}/></button><button className="icon-button" title="محادثة جديدة" onClick={newChat}><MessageSquarePlus size={16}/></button><button className="icon-button" title="تسجيل الخروج" onClick={()=>{void client.auth.signOut();}}><LogOut size={16}/></button></div>
+      <div className="ide-actions"><span className="online-dot"/> متصل <button className="icon-button" title="البحث عن الصور وتوليدها" onClick={()=>{setImageOpen(true);setImageError("");}} disabled={!projectId}><ImageIcon size={16}/></button><button className="icon-button" title="توليد فيديو بالوصف" onClick={()=>{setVideoOpen(true);setVideoError("");}} disabled={!projectId}><Film size={16}/></button><button className="icon-button" title={megaConnection?.status==="connected"?"MEGA متصل":"إعداد اتصال MEGA"} onClick={setupMega} disabled={!workspaceId||megaBusy}><CloudUpload size={16}/></button><button className="icon-button" title="محادثة جديدة" onClick={newChat}><MessageSquarePlus size={16}/></button><button className="icon-button" title="تسجيل الخروج" onClick={()=>{void client.auth.signOut();}}><LogOut size={16}/></button></div>
     </header>
     <div className="ide-body">
       {leftOpen&&<aside className="ide-explorer"><div className="pane-title"><span>المستكشف</span><button className="icon-button tiny" onClick={()=>setLeftOpen(false)}><PanelLeftClose size={14}/></button></div>
@@ -289,6 +312,19 @@ export default function App() {
         <div className="work-status"><span><i/> اتصال قاعدة البيانات</span><span>{files.length} ملفات</span></div>
       </section>}
     </div>
+    {imageOpen&&<div className="sumaf-modal-backdrop" role="presentation" onClick={()=>!imageBusy&&setImageOpen(false)}>
+      <section className="sumaf-modal image-studio" role="dialog" aria-modal="true" aria-label="استوديو الصور" onClick={e=>e.stopPropagation()}>
+        <div className="modal-heading"><div><small>SUMAF IMAGE STUDIO</small><h2>البحث عن الصور وتوليدها</h2></div><button className="icon-button" onClick={()=>setImageOpen(false)} disabled={imageBusy}>×</button></div>
+        <div className="image-mode-tabs"><button className={imageMode==="generate"?"selected":""} onClick={()=>{setImageMode("generate");setImageError("");}}>توليد صورة بالذكاء الاصطناعي</button><button className={imageMode==="search"?"selected":""} onClick={()=>{setImageMode("search");setImageError("");}}>جلب صور من المواقع</button></div>
+        <label>{imageMode==="generate"?"وصف الصورة المطلوبة":"موضوع البحث عن الصور"}<textarea value={imagePrompt} onChange={e=>setImagePrompt(e.target.value)} rows={3} maxLength={4000} placeholder={imageMode==="generate"?"صف الصورة والأسلوب والألوان والتكوين...":"مثال: خريطة السودان الولايات أو صور الطاقة الشمسية..."}/></label>
+        {imageMode==="generate"&&<><div className="video-cost"><span>المزوّد: OpenRouter · النموذج: Seedream 4.5</span><small>قد تُخصم تكلفة التوليد من رصيد OpenRouter وفق السعر الفعلي الذي يحدده المزوّد. لا يبدأ الطلب قبل التأكيد.</small></div><label className="confirm-cost"><input type="checkbox" checked={imageCostConfirmed} onChange={e=>setImageCostConfirmed(e.target.checked)}/> أوافق على إرسال طلب قد يترتب عليه خصم من رصيد OpenRouter.</label></>}
+        {imageError&&<div className="notice error">{imageError}</div>}
+        {imageBusy&&<div className="apk-build-status"><b>{imageMode==="generate"?"جارٍ توليد الصورة…":"جارٍ البحث عن الصور…"}</b></div>}
+        {generatedImageUrl&&<div className="generated-image-result"><img src={generatedImageUrl} alt="الصورة المولدة بواسطة SUMAF AI"/><a href={generatedImageUrl} target="_blank" rel="noreferrer">فتح الصورة بالحجم الكامل</a></div>}
+        {imageResults.length>0&&<div className="image-results-grid">{imageResults.map((item,i)=><article key={item.imageUrl+i}><a href={item.pageUrl} target="_blank" rel="noreferrer"><img src={item.imageUrl} alt={item.title} loading="lazy"/></a><b>{item.title||"صورة"}</b><small>{item.creator} · {item.license}</small><a href={item.pageUrl} target="_blank" rel="noreferrer">صفحة المصدر</a></article>)}</div>}
+        <div className="modal-actions"><button className="secondary" onClick={()=>setImageOpen(false)} disabled={imageBusy}>إغلاق</button><button className="primary" onClick={imageMode==="generate"?runImageGeneration:runImageSearch} disabled={imageBusy||imagePrompt.trim().length<2||!projectId||(imageMode==="generate"&&!imageCostConfirmed)}>{imageBusy?"جارٍ التنفيذ…":imageMode==="generate"?"توليد الصورة":"البحث عن الصور"}</button></div>
+      </section>
+    </div>}
     {videoOpen&&<div className="sumaf-modal-backdrop" role="presentation" onClick={()=>!videoBusy&&setVideoOpen(false)}>
       <section className="sumaf-modal" role="dialog" aria-modal="true" aria-label="توليد فيديو" onClick={e=>e.stopPropagation()}>
         <div className="modal-heading"><div><small>SUMAF MEDIA STUDIO</small><h2>توليد فيديو بالوصف</h2></div><button className="icon-button" onClick={()=>setVideoOpen(false)} disabled={videoBusy}>×</button></div>
