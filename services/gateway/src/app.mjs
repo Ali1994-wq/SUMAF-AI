@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
-import Ajv from "ajv";
+import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -10,7 +10,7 @@ import { isWorkspaceAdmin, needsHumanApproval, parseBearer, taskPayloadDigest } 
 
 const schemaPath = new URL("../../../packages/protocol/schemas/task-request.schema.json", import.meta.url);
 const taskSchema = JSON.parse(readFileSync(fileURLToPath(schemaPath), "utf8"));
-const ajv = new Ajv({ allErrors: true, strict: false });
+const ajv = new Ajv2020({ allErrors: true, strict: false });
 addFormats(ajv);
 const validateTask = ajv.compile(taskSchema);
 
