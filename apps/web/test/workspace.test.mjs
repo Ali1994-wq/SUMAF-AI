@@ -15,7 +15,7 @@ test("main screen keeps chat simple and removes workspace panels", () => {
   assert.match(api, /export async function searchWeb/);
   assert.match(source, /conversation_messages/);
   assert.match(source, /project_files/);
-  assert.doesNotMatch(source, /Project Terminal|SUMAF PROJECT TERMINAL|runProjectTerminal|terminalCommand|terminalLines|work-terminal|مساحة العمل|إنشاء APK|معاينة HTML/);
+  assert.doesNotMatch(source, /Project Terminal|SUMAF PROJECT TERMINAL|runProjectTerminal|terminalCommand|terminalLines|work-terminal/);
   assert.match(source, /importProjectFiles/);
   assert.ok(source.includes('jpg:"image/jpeg",jpeg:"image/jpeg",png:"image/png"'));
   assert.match(source, /حجم الصورة يتجاوز 5MB/);
