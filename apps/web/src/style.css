@@ -79,3 +79,46 @@
 .integration-item button{white-space:nowrap}
 .integration-state{font-size:9px;color:#d7b56e}
 @media(max-width:520px){.integration-item{align-items:flex-start;flex-direction:column}.integration-item button{width:100%}.terminal-input-row{flex-wrap:wrap}.terminal-input-row input{min-width:100%}}
+
+
+/* Prompt-first experience and compact left navigation drawer. */
+.ide-topbar{position:relative;padding-left:54px}
+.menu-trigger{position:absolute;left:12px;top:50%;transform:translateY(-50%);width:34px;height:34px;display:grid;place-items:center;border:1px solid #34465f;border-radius:7px;background:#14243a;color:#e2c17c;z-index:5}
+.ide-actions{margin-right:auto}
+.chat-composer{position:relative;display:flex;align-items:flex-end;gap:8px;padding:9px 10px}
+.chat-composer textarea{flex:1;min-width:0;min-height:54px;max-height:180px;margin:0}
+.chat-composer>.send-button{flex-shrink:0;margin:0 2px 2px 0}
+.chat-composer input[type=file]{display:none}
+.composer-tools{display:none!important}
+.sumaf-menu-backdrop{position:fixed;inset:0;z-index:1500;background:rgba(1,6,14,.62);backdrop-filter:blur(3px);display:flex;justify-content:flex-start}
+.sumaf-side-menu{width:min(330px,88vw);height:100%;overflow:auto;display:flex;flex-direction:column;gap:7px;padding:16px;background:#0d192a;border-right:1px solid #34465e;box-shadow:16px 0 50px #0008;direction:rtl;color:#e7eef8}
+.side-menu-head{display:flex;align-items:center;justify-content:space-between;padding-bottom:15px;margin-bottom:8px;border-bottom:1px solid #293b53}
+.side-menu-brand{display:flex;align-items:center;gap:10px}
+.side-menu-brand>div:last-child{display:flex;flex-direction:column;gap:4px}
+.side-menu-brand b{font-size:13px;letter-spacing:.08em}
+.side-menu-brand small{font-size:9px;color:#8da1bb}
+.side-menu-item{display:flex;align-items:center;gap:12px;width:100%;padding:13px 12px;border:1px solid transparent;border-radius:8px;background:transparent;color:#d4dfed;text-align:right;font-size:12px}
+.side-menu-item svg{color:#d3b16d;flex-shrink:0}
+.side-menu-item:hover,.history-entry:hover{background:#192b42;border-color:#30445f}
+.side-menu-spacer{flex:1;min-height:25px}
+.side-menu-account{display:flex;align-items:center;gap:11px;width:100%;padding:12px;border:1px solid #344760;border-radius:9px;background:#14243a;color:#e1eaf5;text-align:right}
+.side-menu-account svg{color:#d6b570}
+.side-menu-account span{display:flex;flex-direction:column;gap:4px;min-width:0}
+.side-menu-account b{font-size:10px;overflow-wrap:anywhere}
+.side-menu-account small{font-size:9px;color:#8fa3bd}
+.signout-menu{color:#e59aa6}
+.side-menu-subhead{display:flex;align-items:center;gap:10px;padding:5px 0 13px;border-bottom:1px solid #293b53;margin-bottom:5px}
+.side-menu-subhead b{font-size:12px}
+.history-entry{display:flex;flex-direction:column;gap:5px;width:100%;padding:11px;border:1px solid transparent;border-radius:7px;background:transparent;color:#dce6f3;text-align:right;font-size:11px;line-height:1.5;overflow-wrap:anywhere}
+.history-entry small{font-size:8px;color:#8297b2}
+.history-entry.active{background:#1b304a;border-color:#536987}
+.side-menu-empty{font-size:10px;color:#8fa2ba;line-height:1.8;padding:8px}
+.settings-account{display:flex;align-items:center;gap:12px;padding:14px;background:#14243a;border:1px solid #30445f;border-radius:8px}
+.settings-account div{display:flex;flex-direction:column;gap:5px;min-width:0}
+.settings-account b{font-size:10px;overflow-wrap:anywhere}
+.settings-account small{font-size:9px;color:#91a5be}
+.side-menu-feature{padding:15px;border:1px solid #344a67;background:#14243a;border-radius:9px}
+.side-menu-feature b{font-size:12px}
+.side-menu-feature p{font-size:10px;line-height:1.8;color:#9aadc4}
+.side-menu-feature span{display:inline-block;padding:5px 8px;border-radius:5px;background:#302a1d;color:#e4c67e;font-size:9px}
+@media(max-width:760px){.ide-topbar{padding-left:52px;padding-right:8px}.menu-trigger{left:8px}.ide-brand{margin-left:auto}.ide-actions{display:none}.chat-composer{margin:0 9px}.chat-composer textarea{font-size:12px}}
