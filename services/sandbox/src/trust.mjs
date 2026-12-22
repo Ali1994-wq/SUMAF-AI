@@ -57,6 +57,30 @@ export function createAttestationVerifier({ publicKeys, clock = () => Date.now()
   };
 }
 
+/** Verify a signed lease against trusted control-plane public keys. */
+export function createExecutionLeaseVerifier({ publicKeys, clock = () => Date.now() }) {
+  const keys = new Map(Object.entries(publicKeys || {}));
+  return function verifyExecutionLease(document) {
+    if (!document || typeof document !== "object" || typeof document.keyId !== "string" ||
+        typeof document.signature !== "string") throw new Error("LEASE_MALFORMED");
+    const publicKey = keys.get(document.keyId);
+    if (!publicKey) throw new Error("LEASE_KEY_UNKNOWN");
+    if (!validWindow(document.issuedAt, document.expiresAt, clock(), MAX_LEASE_TTL_MS)) {
+      throw new Error("LEASE_EXPIRED_OR_INVALID");
+    }
+    const payload = payloadWithoutSignature(document);
+    let valid = false;
+    try {
+      valid = verify(null, Buffer.from(canonical(payload)), publicKey, Buffer.from(document.signature, "base64url"));
+    } catch {
+      valid = false;
+    }
+    if (!valid) throw new Error("LEASE_SIGNATURE_INVALID");
+    const { signature, ...verified } = document;
+    return Object.freeze({ ...verified, verified: true, leaseDigest: digestCanonical(payload) });
+  };
+}
+
 /**
  * Lease signing is a control-plane operation. Keep privateKey in a secret manager;
  * never expose it to a runtime provider, browser, or model.
