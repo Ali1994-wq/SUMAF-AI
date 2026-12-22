@@ -55,6 +55,7 @@ export default function App() {
     const result=await gateway<InferenceResponse>("/inference",token,{method:"POST",body:JSON.stringify({messages:history,max_tokens:2048,temperature:0.2})});
     if(!result.reply)throw new Error("EMPTY_MODEL_REPLY");setLastInference(result);
     const {error:assistantMessageError}=await client.schema("sumaf_ai").from("conversation_messages").insert({conversation_id:currentConversation,workspace_id:workspaceId,user_id:userId,role:"assistant",content:result.reply,model_name:"sumaf-core",trace_id:result.trace_id,usage:result.usage||{}});if(assistantMessageError)throw assistantMessageError;
+    await client.schema("sumaf_ai").from("conversations").update({updated_at:new Date().toISOString()}).eq("id",currentConversation);
     setMessages(v=>[...v,{role:"assistant",text:result.reply}]);
   }catch(e:any){setError(e.message);setMessages(v=>[...v,{role:"assistant",text:"تعذر إكمال الطلب: "+e.message}]);}finally{setBusy(false);}}
 
