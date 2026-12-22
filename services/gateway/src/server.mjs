@@ -2,6 +2,7 @@ import { serve } from "@hono/node-server";
 import { createClient } from "@supabase/supabase-js";
 import { createGateway } from "./app.mjs";
 import { createOpenRouterAgentModel } from "./openrouter.mjs";
+import { createGitHubReadProvider } from "./github-read-provider.mjs";
 
 const required = ["SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY"];
 for (const name of required) {
@@ -18,7 +19,8 @@ const port = Number(process.env.PORT || 8787);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("PORT must be a valid TCP port.");
 
 const agentModel = createOpenRouterAgentModel({ apiKey: process.env.OPENROUTER_API_KEY, model: process.env.OPENROUTER_MODEL || "openai/gpt-4o-mini" });
-const app = createGateway({ authClient, db, agentModel });
+const gitProvider = createGitHubReadProvider();
+const app = createGateway({ authClient, db, agentModel, gitProvider });
 serve({ fetch: app.fetch, port, hostname: process.env.HOST || "0.0.0.0" }, (info) => {
   console.log("SUMAF AI Gateway listening on " + info.address + ":" + info.port);
 });
