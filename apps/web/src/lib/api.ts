@@ -163,6 +163,20 @@ export async function loadLatestVideoGeneration(client:any,workspaceId:string,pr
   return (data||null) as VideoGenerationJob|null;
 }
 
+export type ImageSearchResult = { title: string; imageUrl: string; pageUrl: string; creator: string; license: string; licenseUrl: string };
+const imageApiUrl = supabaseUrl ? (supabaseUrl.endsWith("/") ? supabaseUrl.slice(0,-1) : supabaseUrl) + "/functions/v1/sumaf-ai-images" : "";
+export async function searchImages(token:string,workspaceId:string,query:string) {
+  const response=await fetch(imageApiUrl+"/search",{method:"POST",headers:{authorization:"Bearer "+token,"content-type":"application/json"},body:JSON.stringify({workspaceId,query})});
+  const payload=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(payload?.error?.message||payload?.error?.code||"تعذر البحث عن الصور.");
+  return payload as {provider:string;results:ImageSearchResult[]};
+}
+export async function generateImage(token:string,workspaceId:string,projectId:string,prompt:string,confirmCost:boolean) {
+  const response=await fetch(imageApiUrl+"/generate",{method:"POST",headers:{authorization:"Bearer "+token,"content-type":"application/json"},body:JSON.stringify({workspaceId,projectId,prompt,confirmCost})});
+  const payload=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(payload?.error?.message||payload?.error?.code||"تعذر توليد الصورة.");
+  return payload as {imageUrl:string;storagePath:string;mediaType:string;model:string;costUsd:number|null};
+}
 export type WebSearchResult = { title: string; url: string; snippet: string };
 export async function searchWeb(token: string, workspaceId: string, query: string, limit = 5) {
   return gateway<{ search: { query: string; provider: string; results: WebSearchResult[] }; traceId: string }>(
