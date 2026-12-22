@@ -126,6 +126,29 @@ paths:
         "409": { description: Idempotency key conflict }
         "502": { description: Agent planning failed }
         "503": { description: Agent model provider is not configured }
+  /search:
+    post:
+      operationId: searchWeb
+      summary: Search external web sources for an active workspace member
+      description: Returns bounded HTTPS source links and excerpts. Search snippets are references, not verified facts.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [workspaceId, query]
+              properties:
+                workspaceId: { type: string, format: uuid }
+                query: { type: string, minLength: 1, maxLength: 500 }
+                limit: { type: integer, minimum: 1, maximum: 8, default: 5 }
+      responses:
+        "200": { description: Search results with source URLs and excerpts }
+        "400": { description: Invalid search request }
+        "401": { description: Authentication required }
+        "403": { description: Active workspace membership required }
+        "502": { description: External search provider unavailable }
   /tasks:
     post:
       operationId: createTask
