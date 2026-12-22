@@ -12,12 +12,16 @@ This is an implementation plan, not a claim that the features already exist.
 - [x] Default-deny policy decision engine and unit tests
 
 ## Phase 1 — Control plane
-- [x] Initial API surface documented in OpenAPI
-- [ ] Authentication and workspace authorization implementation
-- [ ] Task persistence, idempotency, and lifecycle API
-- [ ] Durable ordered event log and event streaming
-- [ ] Approval decision endpoint bound to proposal digest
-- [ ] Integrate policy decisions with trusted Gateway and runtime enforcement
+- [x] Workspace creation and owner membership bootstrap
+- [x] Supabase access-token validation
+- [x] Workspace membership and capability checks
+- [x] Atomic task persistence and idempotency conflict detection
+- [x] Ordered task event persistence and SSE streaming
+- [x] Digest-bound, expiring approval decisions
+- [x] Audit records for workspace, task, and approval actions
+- [ ] Workspace invitations and membership administration
+- [ ] Automated integration tests against disposable PostgreSQL/Supabase
+- [ ] Gateway deployment and operational monitoring
 
 ## Phase 2 — Web workspace and IDE
 - [ ] Conversation and project explorer
