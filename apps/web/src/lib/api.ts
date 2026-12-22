@@ -1,10 +1,10 @@
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { createClient } from "@supabase/supabase-js";
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
 const gatewayUrl = (import.meta.env.VITE_GATEWAY_URL as string | undefined)?.replace(/\/$/, "");
 export const configurationReady = Boolean(supabaseUrl && supabaseAnonKey && gatewayUrl);
-export const supabase: SupabaseClient | null = configurationReady ? createClient(supabaseUrl!, supabaseAnonKey!, { auth: { persistSession: true, autoRefreshToken: true }, db: { schema: "sumaf_ai" } }) : null;
+export const supabase: any = configurationReady ? createClient(supabaseUrl!, supabaseAnonKey!, { auth: { persistSession: true, autoRefreshToken: true }, db: { schema: "sumaf_ai" } }) : null;
 
 export type Workspace = { id: string; name: string; slug: string };
 export type Project = { id: string; workspace_id: string; name: string; repository_url?: string | null; default_branch?: string };
@@ -20,7 +20,7 @@ export async function gateway<T>(path: string, token: string, init: RequestInit 
   return payload as T;
 }
 
-export async function loadWorkspaces(client: SupabaseClient) {
+export async function loadWorkspaces(client: any) {
   const { data, error } = await client.schema("sumaf_ai").from("workspaces").select("id,name,slug").order("created_at", { ascending: true });
   if (error) throw error;
   return (data || []) as Workspace[];
