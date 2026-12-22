@@ -11,4 +11,7 @@ test("SUMAF includes structured starter types for larger apps, 2D/3D games, Godo
   assert.match(source, /project\.godot/);
   assert.match(source, /pubspec\.yaml/);
   assert.match(source, /StarterFile/);
+  assert.match(source, /path:"tsconfig.json"/);
+  assert.match(source, /path:"vite.config.ts"/);
+  assert.match(source, /tests\/smoke.test.ts/);
 });
