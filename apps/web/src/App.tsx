@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import Editor from "@monaco-editor/react";
 import { ArrowUp, Bot, ChevronDown, Code2, Download, Eye, FileCode2, Folder, FolderOpen, GitBranch, Loader2, LogOut, MessageSquarePlus, Paperclip, PanelLeftClose, PanelRightClose, Plus, RefreshCw, Save, Sparkles, TerminalSquare } from "lucide-react";
-import { configurationReady, fetchPublicRepoSnapshot, gateway, loadProjectFiles, loadProjects, loadWorkspaces, supabase, type ChatMessage, type InferenceResponse, type Project, type ProjectFile, type Workspace, type AndroidBuildJob, createAndroidBuild, getAndroidBuild } from "./lib/api";
+import { configurationReady, fetchPublicRepoSnapshot, gateway, loadProjectFiles, loadProjects, loadWorkspaces, supabase, type ChatMessage, type InferenceResponse, type Project, type ProjectFile, type Workspace, type AndroidBuildJob, createAndroidBuild, getAndroidBuild, loadLatestAndroidBuild } from "./lib/api";
 
 function languageFor(path: string) { const ext = path.split(".").pop()?.toLowerCase(); return ({ ts:"typescript",tsx:"typescript",js:"javascript",jsx:"javascript",json:"json",py:"python",md:"markdown",css:"css",html:"html",sql:"sql",yml:"yaml",yaml:"yaml",sh:"shell",rs:"rust",go:"go",toml:"toml" } as Record<string,string>)[ext || ""] || "plaintext"; }
 
@@ -19,6 +19,7 @@ export default function App() {
   const apkInputRef = useRef<HTMLInputElement|null>(null);
   const [buildStatus,setBuildStatus] = useState<AndroidBuildJob|null>(null);
   const [buildBusy,setBuildBusy] = useState(false);
+  const [apkDownloadUrl,setApkDownloadUrl] = useState<string|null>(null);
   const [conversationId,setConversationId] = useState<string|null>(null);
   const [lastInference,setLastInference] = useState<InferenceResponse|null>(null);
   const [leftOpen,setLeftOpen] = useState(true); const [workOpen,setWorkOpen] = useState(true);
@@ -41,6 +42,7 @@ export default function App() {
     setFiles(localFiles);setSelectedPath(v=>localFiles.some(f=>f.path===v)?v:(localFiles[0]?.path||""));
   }).catch(e=>setError(e.message)); },[client,workspaceId,projectId,projects]);
 
+  useEffect(()=>{if(!client||!workspaceId||!projectId||!token)return;loadLatestAndroidBuild(client,workspaceId,projectId).then(async job=>{setBuildStatus(job);setApkDownloadUrl(null);if(job?.status==="succeeded"){const current=await getAndroidBuild(token,job.id);setApkDownloadUrl(current.downloadUrl);}}).catch(e=>setError(e.message));},[client,workspaceId,projectId,token]);
   useEffect(()=>{if(!client||!workspaceId||!userId)return;client.schema("sumaf_ai").from("conversations").select("id").eq("workspace_id",workspaceId).eq("user_id",userId).order("updated_at",{ascending:false}).limit(1).maybeSingle().then(async(result:any)=>{const data=result.data;if(result.error||!data)return;const messageResult=await client.schema("sumaf_ai").from("conversation_messages").select("role,content").eq("conversation_id",data.id).order("created_at",{ascending:true}).limit(40);const rows=(messageResult.data||[]) as Array<{role:string;content:string}>;setConversationId(data.id);setMessages(rows.filter((m)=>m.role==="user"||m.role==="assistant").map((m)=>({role:m.role as "user"|"assistant",text:m.content})));});},[client,workspaceId,userId]);
 
   async function signIn(e:FormEvent){e.preventDefault();const auth=client;if(!auth)return;setBusy(true);setError("");const {data,error}=await auth.auth.signInWithPassword({email,password});setBusy(false);if(error)setError(error.message);else setSession(data.session);}
@@ -81,12 +83,18 @@ export default function App() {
     }catch(error:any){setError(error.message||"تعذر استيراد الملفات.");}
     finally{setBusy(false);}
   }
+  async function downloadApk(url:string){
+    const response=await fetch(url);if(!response.ok)throw new Error("تعذر تنزيل ملف APK.");
+    const blob=await response.blob();const objectUrl=URL.createObjectURL(blob);
+    const anchor=document.createElement("a");anchor.href=objectUrl;anchor.download="app-debug.apk";document.body.appendChild(anchor);anchor.click();anchor.remove();
+    window.setTimeout(()=>URL.revokeObjectURL(objectUrl),30000);
+  }
   async function buildApk(e:ChangeEvent<HTMLInputElement>){
     const archive=e.target.files?.[0];e.target.value="";
     if(!archive)return;
     if(!token||!workspaceId||!projectId){setError("اختر مساحة العمل والمشروع أولاً.");return;}
     if(!archive.name.toLowerCase().endsWith(".zip")||archive.size===0||archive.size>48*1024*1024){setError("اختر ملف ZIP صالحاً لا يتجاوز 48MB.");return;}
-    setBuildBusy(true);setError("");setBuildStatus(null);
+    setBuildBusy(true);setError("");setBuildStatus(null);setApkDownloadUrl(null);
     try{
       const created=await createAndroidBuild(token,workspaceId,projectId,archive);
       setBuildStatus(created.job);
@@ -96,12 +104,8 @@ export default function App() {
         setBuildStatus(current.job);
         if(current.job.status==="succeeded"){
           if(!current.downloadUrl)throw new Error("نجح البناء لكن رابط التنزيل غير متاح.");
-          const response=await fetch(current.downloadUrl);
-          if(!response.ok)throw new Error("تعذر تنزيل ملف APK.");
-          const blob=await response.blob();
-          const objectUrl=URL.createObjectURL(blob);
-          const anchor=document.createElement("a");anchor.href=objectUrl;anchor.download=current.job.artifact_filename||"app-debug.apk";document.body.appendChild(anchor);anchor.click();anchor.remove();
-          window.setTimeout(()=>URL.revokeObjectURL(objectUrl),30000);
+          setApkDownloadUrl(current.downloadUrl);
+          await downloadApk(current.downloadUrl);
           break;
         }
         if(current.job.status==="failed"||current.job.status==="cancelled")break;
@@ -146,7 +150,7 @@ export default function App() {
         <div className="chat-disclaimer">التنفيذ البرمجي وTerminal يحتاجان إلى Sandbox معزول متصل.</div>
       </section>
       {workOpen&&<section className="workbench"><div className="pane-title"><span>مساحة العمل</span><div className="work-tabs"><button className="tab-button apk-build-button" onClick={()=>apkInputRef.current?.click()} disabled={!projectId||buildBusy} title="ارفع أرشيف ZIP للمشروع لإنشاء APK تجريبي"><Download size={13}/> {buildBusy?"جارٍ البناء":"إنشاء APK"}</button><input ref={apkInputRef} type="file" accept=".zip,application/zip,application/x-zip-compressed" hidden onChange={buildApk}/><button className={activeWorkTab==="editor"?"selected":"tab-button"} onClick={()=>setActiveWorkTab("editor")}><Code2 size={13}/> المحرر</button><button className={activeWorkTab==="preview"?"selected":"tab-button"} onClick={()=>setActiveWorkTab("preview")} disabled={!selectedFile?.path.toLowerCase().endsWith(".html")} title="المعاينة الحالية تدعم ملفات HTML فقط"><Eye size={13}/> معاينة HTML</button><button className="tab-button" disabled title="يتطلب ربط Runtime آمن؛ التنفيذ غير متاح حالياً"><TerminalSquare size={13}/> Terminal غير متصل</button><button className="icon-button tiny" onClick={()=>setWorkOpen(false)}><PanelRightClose size={14}/></button></div></div>
-        {buildStatus&&<div className={"apk-build-status "+buildStatus.status}><b>{buildStatus.status==="queued"?"في انتظار عامل البناء":buildStatus.status==="building"?"جارٍ إنشاء APK":buildStatus.status==="succeeded"?"اكتمل بناء APK":buildStatus.status==="failed"?"فشل البناء":"أُلغي البناء"}</b><span>{buildStatus.framework==="auto"?"سيتم اكتشاف نوع المشروع تلقائياً":buildStatus.framework} · {buildStatus.id.slice(0,8)}</span>{buildStatus.status==="queued"&&<small>الطلب محفوظ في قاعدة البيانات، لكن Runner المعزول غير متصل حالياً.</small>}{buildStatus.diagnostics&&<small>{buildStatus.diagnostics}</small>}</div>}
+        {buildStatus&&<div className={"apk-build-status "+buildStatus.status}><b>{buildStatus.status==="queued"?"في انتظار عامل البناء":buildStatus.status==="building"?"جارٍ إنشاء APK":buildStatus.status==="succeeded"?"اكتمل بناء APK":buildStatus.status==="failed"?"فشل البناء":"أُلغي البناء"}</b><span>{buildStatus.framework==="auto"?"سيتم اكتشاف نوع المشروع تلقائياً":buildStatus.framework} · {buildStatus.id.slice(0,8)}</span>{buildStatus.status==="queued"&&<small>الطلب محفوظ في قاعدة البيانات، لكن Runner المعزول غير متصل حالياً.</small>}{buildStatus.diagnostics&&<small>{buildStatus.diagnostics}</small>}{buildStatus.status==="succeeded"&&apkDownloadUrl&&<button className="apk-download-link" onClick={()=>downloadApk(apkDownloadUrl)}><Download size={12}/> تنزيل APK مرة أخرى</button>}</div>}
         {activeWorkTab==="editor"&&<><div className="editor-tab"><span>{selectedFile?.path||"لم يتم اختيار ملف"}</span><button className="save-file-button" onClick={saveFile} disabled={!selectedFile||busy}><Save size={13}/> حفظ</button></div><div className="work-editor"><Editor height="100%" theme="vs-dark" language={languageFor(selectedFile?.path||"")} value={selectedFile?.content||"// أنشئ مشروعاً أو اربط مستودع GitHub لعرض الملفات هنا."} onChange={value=>updateSelectedContent(value||"")} options={{readOnly:!selectedFile,minimap:{enabled:false},fontSize:13,automaticLayout:true,wordWrap:"on",scrollBeyondLastLine:false}}/></div></>}
         {activeWorkTab==="preview"&&<div className="work-preview"><iframe title="معاينة آمنة للمشروع" sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={previewDocument}/></div>}
         {activeWorkTab==="terminal"&&<div className="work-terminal"><div className="terminal-caption">SUMAF TERMINAL · غير متصل</div><pre>~/workspace $ {selectedFile?"ملف "+selectedFile.path:"لا يوجد مشروع محدد"}{"\n"}تشغيل الأوامر معطل حتى توصيل Sandbox معزول والتحقق من سياسة التنفيذ.</pre></div>}
