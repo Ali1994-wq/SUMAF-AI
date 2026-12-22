@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { createGateway } from "./app.mjs";
 import { createOpenRouterAgentModel } from "./openrouter.mjs";
 import { createGitHubReadProvider } from "./github-read-provider.mjs";
+import { createWebSearchProvider } from "./web-search-provider.mjs";
 
 const required = ["SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY"];
 for (const name of required) {
@@ -20,7 +21,8 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("PORT m
 
 const agentModel = createOpenRouterAgentModel({ apiKey: process.env.OPENROUTER_API_KEY, model: process.env.OPENROUTER_MODEL || "openai/gpt-4o-mini" });
 const gitProvider = createGitHubReadProvider();
-const app = createGateway({ authClient, db, agentModel, gitProvider });
+const webSearchProvider = createWebSearchProvider();
+const app = createGateway({ authClient, db, agentModel, gitProvider, webSearchProvider });
 serve({ fetch: app.fetch, port, hostname: process.env.HOST || "0.0.0.0" }, (info) => {
   console.log("SUMAF AI Gateway listening on " + info.address + ":" + info.port);
 });
