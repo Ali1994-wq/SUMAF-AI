@@ -32,6 +32,53 @@ export function createGateway({ authClient, db, clock = () => new Date(), eventP
 
   app.get("/health", (c) => c.json({ status: "ok", service: "sumaf-ai-gateway", apiVersion: "v1" }));
 
+  app.post("/api/v1/workspaces", async (c) => {
+    let body;
+    try { body = await c.req.json(); } catch { return responseError(c, 400, "INVALID_JSON", "Request body must be valid JSON."); }
+    if (!body || typeof body.name !== "string" || typeof body.slug !== "string" ||
+        body.name.trim().length < 1 || body.name.trim().length > 120 ||
+        !/^[a-z0-9][a-z0-9-]{1,62}$/.test(body.slug)) {
+      return responseError(c, 400, "INVALID_WORKSPACE", "A workspace name and lowercase URL-safe slug are required.");
+    }
+    try {
+      const { data, error } = await db.rpc("sumaf_create_workspace", {
+        p_user_id: c.get("user").id,
+        p_name: body.name.trim(),
+        p_slug: body.slug
+      });
+      if (error) {
+        if (error.code === "23505") return responseError(c, 409, "WORKSPACE_SLUG_TAKEN", "That workspace slug is already in use.");
+        throw error;
+      }
+      return c.json({ workspace: data }, 201);
+    } catch (error) {
+      console.error("create_workspace_failed", { traceId: c.get("traceId"), message: safeError(error) });
+      return responseError(c, 500, "GATEWAY_ERROR", "The workspace could not be created.");
+    }
+  });
+
+  app.get("/api/v1/workspaces", async (c) => {
+    try {
+      const { data: memberships, error: membershipError } = await db.from("sumaf_memberships")
+        .select("workspace_id,role,capabilities,status")
+        .eq("user_id", c.get("user").id)
+        .eq("status", "active");
+      if (membershipError) throw membershipError;
+      const ids = (memberships || []).map((item) => item.workspace_id);
+      if (!ids.length) return c.json({ workspaces: [] });
+      const { data: workspaces, error } = await db.from("sumaf_workspaces")
+        .select("id,name,slug,created_at").in("id", ids).order("created_at", { ascending: true });
+      if (error) throw error;
+      const byId = new Map((memberships || []).map((item) => [item.workspace_id, item]));
+      return c.json({ workspaces: (workspaces || []).map((workspace) => ({
+        ...workspace, membership: byId.get(workspace.id)
+      })) });
+    } catch (error) {
+      console.error("list_workspaces_failed", { traceId: c.get("traceId"), message: safeError(error) });
+      return responseError(c, 500, "GATEWAY_ERROR", "Workspaces could not be loaded.");
+    }
+  });
+
   app.use("/api/v1/*", async (c, next) => {
     const token = parseBearer(c.req.header("authorization"));
     if (!token) return responseError(c, 401, "AUTH_REQUIRED", "A valid bearer token is required.");
@@ -72,7 +119,7 @@ export function createGateway({ authClient, db, clock = () => new Date(), eventP
       // it never invokes a shell, tool, or runtime.
       for (const capability of body.requestedCapabilities) {
         const action = capability === "network.access" ? "network.request" : capability;
-        const decision = evaluatePolicy({ action, path: body.input.path, url: body.input.url }, {
+        const decision = evaluatePolicy({ action, path: body.input.path || "__task_scope__", url: body.input.url }, {
           grantedCapabilities: granted,
           allowedNetworkHosts: [],
           sandboxMode: false,
