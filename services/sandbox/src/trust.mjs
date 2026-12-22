@@ -1,4 +1,4 @@
-import { createHash, sign, verify } from "node:crypto";
+import { createHash, randomUUID, sign, verify } from "node:crypto";
 
 const MAX_ATTESTATION_TTL_MS = 5 * 60 * 1000;
 const MAX_LEASE_TTL_MS = 15 * 60 * 1000;
@@ -70,7 +70,7 @@ export function createLeaseIssuer({ keyId, privateKey, clock = () => Date.now(),
         !capabilities.includes("terminal.execute")) throw new Error("LEASE_REQUEST_INVALID");
     const issued = clock();
     const payload = {
-      leaseId: cryptoRandomId(),
+      leaseId: randomUUID(),
       taskId,
       workspaceId,
       payloadDigest,
@@ -86,6 +86,3 @@ export function createLeaseIssuer({ keyId, privateKey, clock = () => Date.now(),
   };
 }
 
-function cryptoRandomId() {
-  return createHash("sha256").update(String(Math.random()) + ":" + String(Date.now())).digest("hex").slice(0, 32);
-}
