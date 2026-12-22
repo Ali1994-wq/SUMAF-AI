@@ -18,6 +18,7 @@ test("workspace connects to existing SUMAF schema and provides integrated chat a
   assert.match(source, /project_files/);
   assert.match(source, /sandbox="allow-scripts"/);
   assert.match(source, /activeWorkTab/);
+  assert.doesNotMatch(source, /Project Terminal|SUMAF PROJECT TERMINAL|runProjectTerminal|terminalCommand|terminalLines|work-terminal/);
   assert.match(source, /importProjectFiles/);
   assert.ok(source.includes('jpg:"image/jpeg",jpeg:"image/jpeg",png:"image/png"'));
   assert.match(source, /حجم الصورة يتجاوز 5MB/);
