@@ -56,10 +56,10 @@ async function createVideo(req: Request) {
   const prompt = typeof body?.prompt === "string" ? body.prompt.trim() : "";
   const duration = Number(body?.durationSeconds);
   const ratio = String(body?.ratio || "1280:720");
-  if (!validUuid(workspaceId) || !validUuid(projectId) || prompt.length < 8 || prompt.length > 25000 ||
+  if (!validUuid(workspaceId) || !validUuid(projectId) || prompt.length < 8 || prompt.length > 11000 ||
       !Number.isInteger(duration) || duration < 3 || duration > 20 ||
       !["1280:720","720:1280","960:960","1464:628"].includes(ratio)) {
-    return error(400, "INVALID_VIDEO_REQUEST", "Workspace, project, prompt (8–25,000 chars), duration (3–20 seconds), and supported ratio are required.");
+    return error(400, "INVALID_VIDEO_REQUEST", "Workspace, project, prompt (8–11,000 chars), duration (3–20 seconds), and supported ratio are required.");
   }
   const estimate = Number((duration * VIDEO_PRICE_PER_SECOND_USD).toFixed(4));
   if (body?.confirmCost !== true) {
