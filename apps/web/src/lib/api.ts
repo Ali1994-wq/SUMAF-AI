@@ -7,7 +7,7 @@ export const configurationReady = Boolean(supabaseUrl && supabaseAnonKey && gate
 export const supabase: any = configurationReady ? createClient(supabaseUrl!, supabaseAnonKey!, { auth: { persistSession: true, autoRefreshToken: true }, db: { schema: "sumaf_ai" } }) : null;
 
 export type Workspace = { id: string; name: string; slug: string };
-export type Project = { id: string; workspace_id: string; name: string; repository_url?: string | null; default_branch?: string };
+export type Project = { id: string; workspace_id: string; name: string; project_type?: string; repository_url?: string | null; default_branch?: string };
 export type ProjectFile = { id?: string; workspace_id: string; project_id: string | null; path: string; content: string; language: string; created_by?: string; updated_by?: string };
 export type ChatMessage = { role: "user" | "assistant"; text: string };
 export type InferenceResponse = { ok: boolean; reply: string; trace_id: string; model?: string; usage?: { input_tokens: number; output_tokens: number; total_tokens: number }; latency_ms?: number; tool_invocations?: Array<{ tool_name: string; status: string; latency_ms: number }> };
@@ -26,7 +26,7 @@ export async function loadWorkspaces(client: any) {
   return (data || []) as Workspace[];
 }
 export async function loadProjects(client: any, workspaceId: string) {
-  const { data, error } = await client.schema("sumaf_ai").from("projects").select("id,workspace_id,name,repository_url,default_branch").eq("workspace_id", workspaceId).order("created_at", { ascending: true });
+  const { data, error } = await client.schema("sumaf_ai").from("projects").select("id,workspace_id,name,project_type,repository_url,default_branch").eq("workspace_id", workspaceId).order("created_at", { ascending: true });
   if (error) throw error;
   return (data || []) as Project[];
 }
@@ -115,4 +115,41 @@ export async function loadLatestAndroidBuild(client: any, workspaceId: string, p
     .order("created_at", { ascending: false }).limit(1).maybeSingle();
   if (error) throw error;
   return (data || null) as AndroidBuildJob | null;
+}
+
+
+export type VideoGenerationJob = {
+  id: string; workspace_id: string; project_id: string; model: string;
+  prompt: string; duration_seconds: number; ratio: string;
+  status: "submitted" | "running" | "succeeded" | "failed" | "cancelled";
+  estimated_cost_usd: number; output_filename?: string | null; diagnostics?: string;
+};
+export type MegaConnection = {
+  id: string; provider: "mega"; status: "pending_local_auth" | "connected" | "disconnected" | "error";
+  connection_mode: "megacmd_local"; account_label?: string | null; remote_root: string; diagnostics?: string;
+};
+const mediaApiUrl = supabaseUrl ? (supabaseUrl.endsWith("/") ? supabaseUrl.slice(0,-1) : supabaseUrl) + "/functions/v1/sumaf-ai-media" : "";
+export async function createVideoGeneration(token:string,workspaceId:string,projectId:string,prompt:string,durationSeconds:number,ratio:string,confirmCost:boolean) {
+  const response=await fetch(mediaApiUrl+"/videos",{method:"POST",headers:{authorization:"Bearer "+token,"content-type":"application/json"},body:JSON.stringify({workspaceId,projectId,prompt,durationSeconds,ratio,confirmCost})});
+  const payload=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(payload?.error?.message||payload?.error?.code||"تعذر إرسال طلب توليد الفيديو.");
+  return payload as {job:VideoGenerationJob;estimatedCostUsd:number;currency:string};
+}
+export async function getVideoGeneration(token:string,jobId:string) {
+  const response=await fetch(mediaApiUrl+"/videos/"+encodeURIComponent(jobId),{headers:{authorization:"Bearer "+token}});
+  const payload=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(payload?.error?.message||payload?.error?.code||"تعذر جلب حالة الفيديو.");
+  return payload as {job:VideoGenerationJob;downloadUrl:string|null};
+}
+export async function prepareMegaConnection(token:string,workspaceId:string) {
+  const response=await fetch(mediaApiUrl+"/connections/mega",{method:"POST",headers:{authorization:"Bearer "+token,"content-type":"application/json"},body:JSON.stringify({workspaceId})});
+  const payload=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(payload?.error?.message||payload?.error?.code||"تعذر إعداد MEGA.");
+  return payload as {connection:MegaConnection;connected:boolean;nextStep:string};
+}
+export async function getMegaConnection(token:string,workspaceId:string) {
+  const response=await fetch(mediaApiUrl+"/connections/mega?workspaceId="+encodeURIComponent(workspaceId),{headers:{authorization:"Bearer "+token}});
+  const payload=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(payload?.error?.message||payload?.error?.code||"تعذر قراءة حالة MEGA.");
+  return payload as {connection:MegaConnection|null;connected:boolean};
 }
