@@ -1,15 +1,23 @@
-# Sandbox Provider (planned)
+# SUMAF AI Sandbox Service
 
-This service will host provider adapters for disposable isolated execution environments.
+E2B Embed is the selected self-hosted Firecracker microVM backend. The server-side adapter lives in `src/e2b-embed-provider.mjs`.
 
-## Required provider contract
+## Current implementation
 
-A production adapter must create a per-task ephemeral workspace, materialize only the approved project snapshot, enforce resource and network limits at the OS/runtime boundary, return structured stdout/stderr/exit status and artifact digests, then destroy the workspace.
+- Ed25519 attestation and execution-lease trust primitives.
+- Fail-closed runtime admission policy.
+- E2B Embed adapter contract with fixed Python/Node entrypoints.
+- Bounded workspace materialization and output.
+- Required atomic one-time lease-consumption callback.
+- Guaranteed sandbox cleanup after execution attempts.
+- Mock-based contract tests.
 
-The provider must expose signed runtime attestations and short-lived task-bound leases. The control plane must verify signatures and freshness before passing trusted runtime state to the policy package.
+## Not active
 
-## Supported-backend policy
+The adapter is not connected to a live E2B Embed host or Gateway dispatcher. No sandbox can be created through SUMAF AI yet. Production activation is blocked until a dedicated Linux/KVM host, private API networking, host-enforced network deny, trusted attestation issuer, persistent lease registry, resource enforcement and adversarial conformance tests are in place.
 
-Only Linux gVisor or Firecracker are eligible candidates. A backend is not considered available merely because a binary or container image exists; conformance tests must prove filesystem isolation, process/resource limits, network default-deny, cancellation and cleanup.
+## Host requirements
 
-Android Termux and PRoot are not sandbox providers. Until a provider passes conformance tests, execution remains disabled.
+Use a dedicated Linux x86-64 or ARM64 machine with KVM and TUN, cgroup v2, 4 KiB pages, Docker Compose 2.24+, and adequate memory/storage. E2B's current Compose guide recommends Ubuntu 24.04; ARM64 requires kernel 6.10 or newer. Do not run this stack inside Android/Termux or PRoot.
+
+See [E2B Embed integration design](../../docs/architecture/e2b-embed-provider.md).
