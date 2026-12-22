@@ -1,0 +1,204 @@
+import { Hono } from "hono";
+import { streamSSE } from "hono/streaming";
+import Ajv from "ajv";
+import addFormats from "ajv-formats";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { evaluatePolicy } from "@sumaf-ai/policy";
+import { isWorkspaceAdmin, needsHumanApproval, parseBearer, taskPayloadDigest } from "./domain.mjs";
+
+const schemaPath = new URL("../../../packages/protocol/schemas/task-request.schema.json", import.meta.url);
+const taskSchema = JSON.parse(readFileSync(fileURLToPath(schemaPath), "utf8"));
+const ajv = new Ajv({ allErrors: true, strict: false });
+addFormats(ajv);
+const validateTask = ajv.compile(taskSchema);
+
+function responseError(c, status, code, message) {
+  return c.json({ error: { code, message, traceId: c.get("traceId") || null } }, status);
+}
+
+function safeError(error) {
+  return typeof error?.message === "string" ? error.message : "Unexpected service error";
+}
+
+export function createGateway({ authClient, db, clock = () => new Date(), eventPollMs = 1000 }) {
+  const app = new Hono();
+
+  app.use("*", async (c, next) => {
+    c.set("traceId", c.req.header("x-trace-id") || crypto.randomUUID());
+    c.header("x-trace-id", c.get("traceId"));
+    await next();
+  });
+
+  app.get("/health", (c) => c.json({ status: "ok", service: "sumaf-ai-gateway", apiVersion: "v1" }));
+
+  app.use("/api/v1/*", async (c, next) => {
+    const token = parseBearer(c.req.header("authorization"));
+    if (!token) return responseError(c, 401, "AUTH_REQUIRED", "A valid bearer token is required.");
+    const { data, error } = await authClient.auth.getUser(token);
+    if (error || !data?.user?.id) return responseError(c, 401, "INVALID_SESSION", "The access token is invalid or expired.");
+    c.set("user", data.user);
+    await next();
+  });
+
+  async function membership(c, workspaceId) {
+    const { data, error } = await db.from("sumaf_memberships")
+      .select("role,capabilities,status")
+      .eq("workspace_id", workspaceId)
+      .eq("user_id", c.get("user").id)
+      .maybeSingle();
+    if (error) throw error;
+    if (!data || data.status !== "active") return null;
+    return data;
+  }
+
+  app.post("/api/v1/tasks", async (c) => {
+    let body;
+    try { body = await c.req.json(); } catch { return responseError(c, 400, "INVALID_JSON", "Request body must be valid JSON."); }
+    if (!validateTask(body)) return c.json({
+      error: { code: "INVALID_TASK", message: "Task request does not match the protocol schema.", details: validateTask.errors, traceId: c.get("traceId") }
+    }, 400);
+
+    try {
+      const member = await membership(c, body.workspaceId);
+      if (!member) return responseError(c, 403, "WORKSPACE_FORBIDDEN", "Active workspace membership is required.");
+      const granted = Array.isArray(member.capabilities) ? member.capabilities : [];
+      const missing = body.requestedCapabilities.filter((capability) => !granted.includes(capability));
+      if (missing.length) return c.json({
+        error: { code: "CAPABILITY_NOT_GRANTED", message: "One or more requested capabilities are not granted.", missing, traceId: c.get("traceId") }
+      }, 403);
+
+      // Policy evaluation is performed server-side. This request is only a task proposal;
+      // it never invokes a shell, tool, or runtime.
+      for (const capability of body.requestedCapabilities) {
+        const action = capability === "network.access" ? "network.request" : capability;
+        const decision = evaluatePolicy({ action, path: body.input.path, url: body.input.url }, {
+          grantedCapabilities: granted,
+          allowedNetworkHosts: [],
+          sandboxMode: false,
+          secretAccessGranted: false
+        });
+        if (decision.effect === "deny" && decision.code !== "ISOLATION_REQUIRED" &&
+            decision.code !== "NETWORK_HOST_NOT_ALLOWED" && decision.code !== "SECRET_GRANT_REQUIRED") {
+          return responseError(c, 403, decision.code, decision.reason);
+        }
+      }
+
+      const elevated = needsHumanApproval(body.requestedCapabilities);
+      const digest = taskPayloadDigest(body);
+      const { data, error } = await db.rpc("sumaf_create_task", {
+        p_user_id: c.get("user").id,
+        p_workspace_id: body.workspaceId,
+        p_task: body,
+        p_payload_digest: digest,
+        p_initial_state: elevated ? "awaiting_approval" : "queued",
+        p_requires_approval: elevated,
+        p_trace_id: c.get("traceId")
+      });
+      if (error) {
+        if (error.message?.includes("IDEMPOTENCY_CONFLICT")) return responseError(c, 409, "IDEMPOTENCY_CONFLICT", "The idempotency key was already used with a different task payload.");
+        throw error;
+      }
+      const result = Array.isArray(data) ? data[0] : data;
+      return c.json({ task: result, accepted: true, executionStarted: false }, 202);
+    } catch (error) {
+      console.error("create_task_failed", { traceId: c.get("traceId"), message: safeError(error) });
+      return responseError(c, 500, "GATEWAY_ERROR", "The task could not be persisted.");
+    }
+  });
+
+  app.get("/api/v1/tasks", async (c) => {
+    const workspaceId = c.req.query("workspaceId");
+    if (!workspaceId) return responseError(c, 400, "WORKSPACE_REQUIRED", "workspaceId query parameter is required.");
+    try {
+      if (!await membership(c, workspaceId)) return responseError(c, 403, "WORKSPACE_FORBIDDEN", "Active workspace membership is required.");
+      let query = db.from("sumaf_tasks").select("id,workspace_id,project_id,kind,state,requested_capabilities,trace_id,created_at,updated_at,approval_id").eq("workspace_id", workspaceId).order("created_at", { ascending: false }).limit(50);
+      if (c.req.query("projectId")) query = query.eq("project_id", c.req.query("projectId"));
+      if (c.req.query("cursor")) query = query.lt("created_at", c.req.query("cursor"));
+      const { data, error } = await query;
+      if (error) throw error;
+      return c.json({ tasks: data || [], nextCursor: data?.length === 50 ? data[data.length - 1].created_at : null });
+    } catch (error) {
+      console.error("list_tasks_failed", { traceId: c.get("traceId"), message: safeError(error) });
+      return responseError(c, 500, "GATEWAY_ERROR", "Tasks could not be loaded.");
+    }
+  });
+
+  app.get("/api/v1/tasks/:taskId/events", async (c) => {
+    const taskId = c.req.param("taskId");
+    const after = Number(c.req.query("afterSequence") || 0);
+    if (!Number.isSafeInteger(after) || after < 0) return responseError(c, 400, "INVALID_SEQUENCE", "afterSequence must be a non-negative integer.");
+    try {
+      const { data: task, error: taskError } = await db.from("sumaf_tasks").select("id,workspace_id").eq("id", taskId).maybeSingle();
+      if (taskError) throw taskError;
+      if (!task || !await membership(c, task.workspace_id)) return responseError(c, 404, "TASK_NOT_FOUND", "Task was not found.");
+      return streamSSE(c, async (stream) => {
+        let sequence = after;
+        const deadline = Date.now() + 25000;
+        while (Date.now() < deadline) {
+          const { data, error } = await db.from("sumaf_task_events").select("sequence,event_type,data,occurred_at").eq("task_id", taskId).gt("sequence", sequence).order("sequence", { ascending: true }).limit(100);
+          if (error) {
+            await stream.writeSSE({ event: "gateway.error", data: JSON.stringify({ code: "EVENT_READ_FAILED" }) });
+            break;
+          }
+          for (const event of data || []) {
+            await stream.writeSSE({
+              id: String(event.sequence),
+              event: event.event_type,
+              data: JSON.stringify({ sequence: event.sequence, occurredAt: event.occurred_at, data: event.data })
+            });
+            sequence = event.sequence;
+          }
+          if (data?.length) continue;
+          await stream.writeSSE({ event: "heartbeat", data: JSON.stringify({ at: clock().toISOString() }) });
+          await new Promise((resolve) => setTimeout(resolve, eventPollMs));
+        }
+      });
+    } catch (error) {
+      console.error("stream_events_failed", { traceId: c.get("traceId"), message: safeError(error) });
+      return responseError(c, 500, "GATEWAY_ERROR", "Task events could not be streamed.");
+    }
+  });
+
+  app.post("/api/v1/approvals/:approvalId/decision", async (c) => {
+    let body;
+    try { body = await c.req.json(); } catch { return responseError(c, 400, "INVALID_JSON", "Request body must be valid JSON."); }
+    if (!body || !["approved", "rejected"].includes(body.decision) || !/^[a-f0-9]{64}$/.test(body.proposalDigest || "")) {
+      return responseError(c, 400, "INVALID_DECISION", "decision and a SHA-256 proposalDigest are required.");
+    }
+    try {
+      const { data: approval, error: approvalError } = await db.from("sumaf_approvals")
+        .select("id,workspace_id,task_id,proposal_digest,status,expires_at")
+        .eq("id", c.req.param("approvalId")).maybeSingle();
+      if (approvalError) throw approvalError;
+      if (!approval) return responseError(c, 404, "APPROVAL_NOT_FOUND", "Approval was not found.");
+      const member = await membership(c, approval.workspace_id);
+      if (!member || !isWorkspaceAdmin(member.role)) return responseError(c, 403, "APPROVAL_FORBIDDEN", "Workspace owner or admin role is required.");
+      if (approval.proposal_digest !== body.proposalDigest) return responseError(c, 409, "PROPOSAL_DIGEST_MISMATCH", "The proposal changed after the approval was created.");
+      if (approval.status !== "pending" || new Date(approval.expires_at) <= clock()) return responseError(c, 409, "APPROVAL_EXPIRED_OR_DECIDED", "The approval is no longer pending or has expired.");
+
+      const { data, error } = await db.rpc("sumaf_decide_approval", {
+        p_approval_id: approval.id,
+        p_user_id: c.get("user").id,
+        p_decision: body.decision,
+        p_proposal_digest: body.proposalDigest,
+        p_trace_id: c.get("traceId")
+      });
+      if (error) {
+        if (error.message?.includes("APPROVAL_CONFLICT")) return responseError(c, 409, "APPROVAL_CONFLICT", "Approval state changed; reload before retrying.");
+        throw error;
+      }
+      return c.json({ approval: data, executionStarted: false });
+    } catch (error) {
+      console.error("decide_approval_failed", { traceId: c.get("traceId"), message: safeError(error) });
+      return responseError(c, 500, "GATEWAY_ERROR", "The approval decision could not be saved.");
+    }
+  });
+
+  app.notFound((c) => responseError(c, 404, "NOT_FOUND", "Route not found."));
+  app.onError((error, c) => {
+    console.error("unhandled_gateway_error", { traceId: c.get("traceId"), message: safeError(error) });
+    return responseError(c, 500, "INTERNAL_ERROR", "An unexpected gateway error occurred.");
+  });
+  return app;
+}
