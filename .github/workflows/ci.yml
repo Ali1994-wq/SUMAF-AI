@@ -77,7 +77,15 @@ jobs:
           create table auth.users (id uuid primary key);
           create function auth.uid() returns uuid
           language sql stable
-          as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+          as $ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $;
+          create schema sumaf_ai;
+          create table sumaf_ai.workspaces (id uuid primary key);
+          create table sumaf_ai.projects (id uuid primary key);
+          create table sumaf_ai.memberships (user_id uuid, status text, role text);
+          create function sumaf_ai.is_active_member() returns boolean language sql stable as $ select false $;
+          create function sumaf_ai.is_admin() returns boolean language sql stable as $ select false $;
+          create schema storage;
+          create table storage.buckets (id text primary key, name text not null, public boolean not null default false, file_size_limit bigint, allowed_mime_types text[]);
           SQL
       - name: Apply Gateway migration and smoke-test lifecycle
         env:
@@ -85,6 +93,8 @@ jobs:
         run: |
           psql -h localhost -U postgres -d sumaf_ai_test -v ON_ERROR_STOP=1 -f services/gateway/migrations/001_control_plane.sql
           psql -h localhost -U postgres -d sumaf_ai_test -v ON_ERROR_STOP=1 -f services/gateway/migrations/002_project_git_sources.sql
+          psql -h localhost -U postgres -d sumaf_ai_test -v ON_ERROR_STOP=1 -f services/sandbox/migrations/001_android_build_jobs.sql
+          psql -h localhost -U postgres -d sumaf_ai_test -v ON_ERROR_STOP=1 -f services/sandbox/migrations/002_android_build_auto_detect.sql
           psql -h localhost -U postgres -d sumaf_ai_test -v ON_ERROR_STOP=1 <<'SQL'
           insert into auth.users(id) values ('00000000-0000-4000-8000-000000000001');
           set role service_role;
