@@ -8,8 +8,8 @@
   "properties": {
     "protocolVersion": { "const": "1.0" },
     "taskId": { "type": "string", "minLength": 1, "maxLength": 128 },
-    "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128 },
-    "projectId": { "type": ["string", "null"], "maxLength": 128 },
+    "workspaceId": { "type": "string", "format": "uuid" },
+    "projectId": { "type": ["string", "null"], "format": "uuid" },
     "kind": { "enum": ["question", "repository_analysis", "code_review", "code_change", "test", "build", "deployment"] },
     "input": { "type": "object", "maxProperties": 100 },
     "requestedCapabilities": {
