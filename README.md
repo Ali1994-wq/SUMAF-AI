@@ -69,3 +69,13 @@ The policy package returns authorization decisions; it does not enforce OS-level
 
 ## License
 Apache-2.0. See [LICENSE](LICENSE).
+
+## Media, games and MEGA storage
+
+- Video Studio: authenticated Runway Dev/Kling 4 Flash text-to-video workflow, per-generation cost confirmation, task polling, and private Supabase media storage. Requires the user's own `RUNWAYML_API_SECRET` and provider credits; no paid generation is started automatically.
+- Project templates: React web app, large feature-oriented app, Canvas 2D game, Three.js 3D game, Godot 2D game, and Flutter mobile app.
+- Chat-driven project generation: validates and saves up to 12 files per generation. Large projects are expanded feature-by-feature.
+- MEGA: secure MEGAcmd adapter with workspace path boundaries. MEGA login is performed outside SUMAF AI; the password and session token are never sent to the model or stored in the SUMAF database. A trusted host with MEGAcmd must be connected before the storage status can become active.
+
+See [project builder](docs/architecture/project-builder.md) and [media and MEGA storage](docs/architecture/media-video-and-mega-storage.md).
+
