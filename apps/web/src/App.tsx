@@ -295,7 +295,7 @@ export default function App() {
       inference={reply:assistantReply} as InferenceResponse;
     }else if(videoIntent){
       if(!projectId)throw new Error("اختر مشروعاً أولاً لحفظ الفيديو الناتج.");
-      const durationMatch=text.match(/(?:^|\\D)(5|10|15|20)\\s*(?:ثانية|ثوان|seconds?|s)\\b?/i);
+      const durationMatch=text.match(/(?:^|\\D)(5|10|15|20)\\s*(?:ثانية|ثوان|seconds?|s)/i);
       const duration=durationMatch?Number(durationMatch[1]):5;const cost=duration*0.094;
       if(!window.confirm("سيتم توليد فيديو مدته "+duration+" ثوانٍ بتكلفة تقديرية "+cost.toFixed(2)+" دولار عبر Runway. هل توافق على الخصم؟"))throw new Error("تم إلغاء توليد الفيديو لعدم تأكيد التكلفة.");
       const created=await createVideoGeneration(token,workspaceId,projectId,text,duration,"1280:720",true);
