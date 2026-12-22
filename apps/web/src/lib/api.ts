@@ -76,3 +76,34 @@ export async function fetchPublicRepoSnapshot(owner: string, repo: string, reque
   }
   return { fullName: metadata.full_name, branch, files, fileCount: (tree.tree || []).filter(item => item.type === "blob").length };
 }
+
+
+export type AndroidBuildJob = {
+  id: string;
+  workspace_id: string;
+  project_id: string;
+  framework: string;
+  build_type: string;
+  status: "queued" | "building" | "succeeded" | "failed" | "cancelled";
+  created_at: string;
+  diagnostics?: string;
+  error_code?: string | null;
+  artifact_filename?: string | null;
+};
+const androidBuildUrl = supabaseUrl ? supabaseUrl.replace(/\\/$/, "") + "/functions/v1/sumaf-ai-android-builds" : "";
+export async function createAndroidBuild(token: string, workspaceId: string, projectId: string, archive: File) {
+  const form = new FormData();
+  form.append("workspaceId", workspaceId);
+  form.append("projectId", projectId);
+  form.append("archive", archive, archive.name);
+  const response = await fetch(androidBuildUrl + "/builds", { method: "POST", headers: { authorization: "Bearer " + token }, body: form });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(payload?.error?.message || payload?.error?.code || "تعذر إرسال مشروع Android إلى طابور البناء.");
+  return payload as { job: AndroidBuildJob; message: string };
+}
+export async function getAndroidBuild(token: string, jobId: string) {
+  const response = await fetch(androidBuildUrl + "/builds/" + encodeURIComponent(jobId), { headers: { authorization: "Bearer " + token } });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(payload?.error?.message || payload?.error?.code || "تعذر جلب حالة البناء.");
+  return payload as { job: AndroidBuildJob; downloadUrl: string | null };
+}
