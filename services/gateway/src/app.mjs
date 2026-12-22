@@ -208,6 +208,26 @@ export function createGateway({ authClient, db, clock = () => new Date(), eventP
     }
   });
 
+  app.get("/api/v1/approvals", async (c) => {
+    const workspaceId = c.req.query("workspaceId");
+    if (!workspaceId) return responseError(c, 400, "WORKSPACE_REQUIRED", "workspaceId query parameter is required.");
+    try {
+      const member = await membership(c, workspaceId);
+      if (!member || !isWorkspaceAdmin(member.role)) return responseError(c, 403, "APPROVAL_FORBIDDEN", "Workspace owner or admin role is required.");
+      const { data, error } = await db.from("sumaf_approvals")
+        .select("id,task_id,proposal_digest,action,scope,status,requested_by,expires_at,created_at")
+        .eq("workspace_id", workspaceId)
+        .eq("status", "pending")
+        .order("created_at", { ascending: true })
+        .limit(100);
+      if (error) throw error;
+      return c.json({ approvals: data || [] });
+    } catch (error) {
+      console.error("list_approvals_failed", { traceId: c.get("traceId"), message: safeError(error) });
+      return responseError(c, 500, "GATEWAY_ERROR", "Approvals could not be loaded.");
+    }
+  });
+
   app.post("/api/v1/approvals/:approvalId/decision", async (c) => {
     let body;
     try { body = await c.req.json(); } catch { return responseError(c, 400, "INVALID_JSON", "Request body must be valid JSON."); }
