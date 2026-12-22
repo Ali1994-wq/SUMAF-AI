@@ -91,14 +91,27 @@ export default function App() {
     try{
       const imported:ProjectFile[]=[];
       const allowed=new Set(["ts","tsx","js","jsx","json","py","md","css","html","sql","yml","yaml","sh","rs","go","toml","txt","xml","svg"]);
+      const imageMimeByExt:Record<string,string>={jpg:"image/jpeg",jpeg:"image/jpeg",png:"image/png",webp:"image/webp",gif:"image/gif",avif:"image/avif"};
       for(const file of picked){
         const path=file.name;
         const ext=path.split(".").pop()?.toLowerCase()||"";
-        const lowerPath=path.toLowerCase();if(!path||lowerPath.startsWith(".env")||/secret|credential|\.pem$|\.key$|\.p12$|\.pfx$/.test(lowerPath)||!allowed.has(ext))throw new Error("نوع ملف غير مسموح: "+path);
-        if(file.size>200*1024)throw new Error("حجم الملف يتجاوز 200KB: "+path);
-        const content=await file.text();
-        if(content.includes("\\u0000"))throw new Error("الملف ليس نصياً: "+path);
-        const language=languageFor(path);
+        const lowerPath=path.toLowerCase();
+        const imageMime=imageMimeByExt[ext];
+        if(!path||lowerPath.startsWith(".env")||/secret|credential|\.pem$|\.key$|\.p12$|\.pfx$/.test(lowerPath)||(!allowed.has(ext)&&!imageMime))throw new Error("نوع ملف غير مسموح: "+path);
+        const isImage=Boolean(imageMime);
+        if(isImage&&file.size>1024*1024)throw new Error("حجم الصورة يتجاوز 1MB: "+path);
+        if(!isImage&&file.size>200*1024)throw new Error("حجم الملف يتجاوز 200KB: "+path);
+        let content:string;
+        if(isImage){
+          const bytes=new Uint8Array(await file.arrayBuffer());
+          let binary="";
+          for(let offset=0;offset<bytes.length;offset+=0x8000)binary+=String.fromCharCode(...bytes.subarray(offset,offset+0x8000));
+          content="data:"+imageMime+";base64,"+btoa(binary);
+        }else{
+          content=await file.text();
+          if(content.includes("\\u0000"))throw new Error("الملف ليس نصياً: "+path);
+        }
+        const language=isImage?"image":languageFor(path);
         const existing=await client.schema("sumaf_ai").from("project_files").select("id").eq("workspace_id",workspaceId).eq("project_id",projectId).eq("path",path).maybeSingle();
         if(existing.error)throw existing.error;
         const base={workspace_id:workspaceId,project_id:projectId,path,content,language,updated_by:userId};
@@ -223,7 +236,7 @@ export default function App() {
       assistantReply="تم توليد وحفظ "+generated.count+" ملفاً في المشروع. راجع الملفات في المستكشف والمحرر. لم يتم تشغيل الكود أو إجراء build بعد؛ يلزم توصيل Sandbox آمن لاختبار المشروع.";
     }else{
       const history:Array<{role:string;content:string}>=[...messages.slice(-18).map(m=>({role:m.role,content:m.text})),{role:"user",content:text}];
-      const latestMessage=history.at(-1);if(selectedFile&&latestMessage)latestMessage.content+="\n\nSelected project file: "+selectedFile.path+"\n"+selectedFile.content.slice(0,5000);
+      const latestMessage=history.at(-1);if(selectedFile&&latestMessage){latestMessage.content+=selectedFile.language==="image"?"\n\nSelected project asset: "+selectedFile.path+" (image asset stored in the project; visual image analysis is not enabled in this chat request).":"\n\nSelected project file: "+selectedFile.path+"\n"+selectedFile.content.slice(0,5000);}
       const searchIntent=/(ابحث|بحث|مصادر|مراجع|روابط|آخر|احدث|أحدث|حديث|حالياً|حاليا|اليوم|هذا الأسبوع|هذا الشهر|تحقق من|تأكد من|ما الجديد|آخر الأخبار|according to|sources|citations|references|latest|current|today|this week|research|look up|search the web)/i.test(text);
       let sourceBlock="";
       if(searchIntent){
@@ -264,12 +277,12 @@ export default function App() {
         <div className="chat-scroll">{messages.length===0?<div className="chat-welcome"><div className="welcome-orb"><Bot size={32}/></div><h1>ماذا تريد أن نبني اليوم؟</h1><p>اكتب طلبك مباشرة، وسأساعدك في تخطيط العمل على مشروعك.</p></div>:messages.map((m,i)=><div className={"chat-message "+m.role} key={i}><div className="message-avatar">{m.role==="assistant"?<Sparkles size={15}/>:"أنت"}</div><div className="message-content">{m.text}</div></div>)}
           {busy&&<div className="chat-message assistant"><div className="message-avatar"><Bot size={15}/></div><div className="message-content"><Loader2 className="spin" size={16}/> جارٍ تحليل الطلب والرد…</div></div>}</div>
         {error&&<div className="notice error">{error}</div>}
-        <form className="chat-composer" onSubmit={send}><textarea value={prompt} onChange={e=>setPrompt(e.target.value)} placeholder="اكتب ما تريد من SUMAF AI..." rows={2}/><div className="composer-tools"><div><button type="button" className="icon-button" title="استيراد ملفات إلى المشروع" onClick={()=>fileInputRef.current?.click()} disabled={!projectId||busy}><Paperclip size={16}/></button><input ref={fileInputRef} type="file" multiple hidden accept=".ts,.tsx,.js,.jsx,.json,.py,.md,.css,.html,.sql,.yml,.yaml,.sh,.rs,.go,.toml,.txt,.xml,.svg" onChange={importProjectFiles}/><button type="button" className="icon-button" title="محادثة جديدة" onClick={newChat}><Plus size={16}/></button></div><button className="send-button" disabled={!prompt.trim()||busy||!workspaceId} title="إرسال"><ArrowUp size={19}/></button></div></form>
+        <form className="chat-composer" onSubmit={send}><textarea value={prompt} onChange={e=>setPrompt(e.target.value)} placeholder="اكتب ما تريد من SUMAF AI..." rows={2}/><div className="composer-tools"><div><button type="button" className="icon-button" title="استيراد ملفات إلى المشروع" onClick={()=>fileInputRef.current?.click()} disabled={!projectId||busy}><Paperclip size={16}/></button><input ref={fileInputRef} type="file" multiple hidden accept=".ts,.tsx,.js,.jsx,.json,.py,.md,.css,.html,.sql,.yml,.yaml,.sh,.rs,.go,.toml,.txt,.xml,.svg,.jpg,.jpeg,.png,.webp,.gif,.avif" onChange={importProjectFiles}/><button type="button" className="icon-button" title="محادثة جديدة" onClick={newChat}><Plus size={16}/></button></div><button className="send-button" disabled={!prompt.trim()||busy||!workspaceId} title="إرسال"><ArrowUp size={19}/></button></div></form>
         <div className="chat-disclaimer">التنفيذ البرمجي وTerminal يحتاجان إلى Sandbox معزول متصل.</div>
       </section>
       {workOpen&&<section className="workbench"><div className="pane-title"><span>مساحة العمل</span><div className="work-tabs"><button className="tab-button apk-build-button" onClick={()=>apkInputRef.current?.click()} disabled={!projectId||buildBusy} title="ارفع أرشيف ZIP للمشروع لإنشاء APK تجريبي"><Download size={13}/> {buildBusy?"جارٍ البناء":"إنشاء APK"}</button><input ref={apkInputRef} type="file" accept=".zip,application/zip,application/x-zip-compressed" hidden onChange={buildApk}/><button className={activeWorkTab==="editor"?"selected":"tab-button"} onClick={()=>setActiveWorkTab("editor")}><Code2 size={13}/> المحرر</button><button className={activeWorkTab==="preview"?"selected":"tab-button"} onClick={()=>setActiveWorkTab("preview")} disabled={!selectedFile?.path.toLowerCase().endsWith(".html")} title="المعاينة الحالية تدعم ملفات HTML فقط"><Eye size={13}/> معاينة HTML</button><button className="tab-button" disabled title="يتطلب ربط Runtime آمن؛ التنفيذ غير متاح حالياً"><TerminalSquare size={13}/> Terminal غير متصل</button><button className="icon-button tiny" onClick={()=>setWorkOpen(false)}><PanelRightClose size={14}/></button></div></div>
         {buildStatus&&<div className={"apk-build-status "+buildStatus.status}><b>{buildStatus.status==="queued"?"في انتظار عامل البناء":buildStatus.status==="building"?"جارٍ إنشاء APK":buildStatus.status==="succeeded"?"اكتمل بناء APK":buildStatus.status==="failed"?"فشل البناء":"أُلغي البناء"}</b><span>{buildStatus.framework==="auto"?"سيتم اكتشاف نوع المشروع تلقائياً":buildStatus.framework} · {buildStatus.id.slice(0,8)}</span>{buildStatus.status==="queued"&&<small>الطلب محفوظ في قاعدة البيانات، لكن Runner المعزول غير متصل حالياً.</small>}{buildStatus.diagnostics&&<small>{buildStatus.diagnostics}</small>}{["queued","building"].includes(buildStatus.status)&&<button className="apk-download-link" onClick={refreshBuildStatus}>تحديث الحالة</button>}{buildStatus.status==="succeeded"&&apkDownloadUrl&&<button className="apk-download-link" onClick={()=>downloadApk(apkDownloadUrl)}><Download size={12}/> تنزيل APK مرة أخرى</button>}</div>}
-        {activeWorkTab==="editor"&&<><div className="editor-tab"><span>{selectedFile?.path||"لم يتم اختيار ملف"}</span><button className="save-file-button" onClick={saveFile} disabled={!selectedFile||busy}><Save size={13}/> حفظ</button></div><div className="work-editor"><Editor height="100%" theme="vs-dark" language={languageFor(selectedFile?.path||"")} value={selectedFile?.content||"// أنشئ مشروعاً أو اربط مستودع GitHub لعرض الملفات هنا."} onChange={value=>updateSelectedContent(value||"")} options={{readOnly:!selectedFile,minimap:{enabled:false},fontSize:13,automaticLayout:true,wordWrap:"on",scrollBeyondLastLine:false}}/></div></>}
+        {activeWorkTab==="editor"&&<><div className="editor-tab"><span>{selectedFile?.path||"لم يتم اختيار ملف"}</span><button className="save-file-button" onClick={saveFile} disabled={!selectedFile||busy}><Save size={13}/> حفظ</button></div>{selectedFile?.language==="image"&&selectedFile.content.startsWith("data:image/")?<div className="work-preview image-asset-preview"><img src={selectedFile.content} alt={selectedFile.path} style={{maxWidth:"100%",maxHeight:"100%",objectFit:"contain"}}/><small>{selectedFile.path} · صورة محفوظة ضمن ملفات المشروع</small></div>:<div className="work-editor"><Editor height="100%" theme="vs-dark" language={languageFor(selectedFile?.path||"")} value={selectedFile?.content||"// أنشئ مشروعاً أو اربط مستودع GitHub لعرض الملفات هنا."} onChange={value=>updateSelectedContent(value||"")} options={{readOnly:!selectedFile,minimap:{enabled:false},fontSize:13,automaticLayout:true,wordWrap:"on",scrollBeyondLastLine:false}}/></div>}</>}
         {activeWorkTab==="preview"&&<div className="work-preview"><iframe title="معاينة آمنة للمشروع" sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={previewDocument}/></div>}
         {activeWorkTab==="terminal"&&<div className="work-terminal"><div className="terminal-caption">SUMAF TERMINAL · غير متصل</div><pre>~/workspace $ {selectedFile?"ملف "+selectedFile.path:"لا يوجد مشروع محدد"}{"\n"}تشغيل الأوامر معطل حتى توصيل Sandbox معزول والتحقق من سياسة التنفيذ.</pre></div>}
         <div className="work-output"><div className="output-head"><TerminalSquare size={14}/> نتائج النموذج</div>{lastInference?<><b>{lastInference.model||"sumaf-core"}</b><p>زمن الاستجابة: {lastInference.latency_ms??"—"} ms · الرموز: {lastInference.usage?.total_tokens??"—"}</p>{lastInference.tool_invocations?.map((t,i)=><div className="output-change" key={i}>{t.tool_name} · {t.status}</div>)}</>:<p>ستظهر هنا معلومات النموذج واستدعاءات الأدوات ونتائجها.</p>}</div>
