@@ -38,6 +38,26 @@ test("workspace connects to existing SUMAF schema and provides integrated chat a
   assert.match(source, /linkIdentity/);
   assert.match(source, /ربط Google/);
   assert.match(source, /ربط GitHub/);
+  assert.match(source, /menu-trigger/);
+  assert.match(source, /setMenuSection\("history"\)/);
+  assert.match(source, /سجل الدردشات/);
+  assert.match(source, /التحكم عن بعد/);
+  assert.match(source, /المهام المجدولة/);
+  assert.match(source, /المكونات الإضافية \(تطبيقات المصادقة\)/);
+  assert.match(source, /الإعدادات/);
+  assert.match(source, /UserCircle/);
+  assert.match(source, /imageIntent/);
+  assert.match(source, /videoIntent/);
+  assert.match(source, /imageSearchIntent/);
+  assert.match(source, /generateImage\(token,workspaceId,projectId,text,true\)/);
+  assert.match(source, /createVideoGeneration\(token,workspaceId,projectId,text,duration/);
+  assert.match(source, /SUMAF AI يحدد نوع المهمة تلقائياً/);
+  assert.doesNotMatch(source, /title="البحث عن الصور وتوليدها"/);
+  assert.doesNotMatch(source, /title="توليد فيديو بالوصف"/);
+  assert.doesNotMatch(source, /className="composer-tools"/);
+  assert.match(styles, /\.sumaf-side-menu/);
+  assert.match(styles, /\.menu-trigger/);
+
   assert.match(source, /إنشاء مشروع/);
   assert.match(source, /توليد فيديو بالوصف/);
   assert.match(source, /SUMAF IMAGE STUDIO/);
