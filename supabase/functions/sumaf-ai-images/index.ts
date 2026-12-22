@@ -16,7 +16,7 @@ function bearer(req: Request) { return (req.headers.get("authorization") || "").
 function uuid(v: unknown) { return typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v); }
 async function userFrom(req: Request) { const token = bearer(req); if (!token) return null; const { data, error } = await auth.auth.getUser(token); return error ? null : data.user || null; }
 async function isMember(userId: string, workspaceId: string) {
-  const { data, error } = await admin.schema("sumaf_ai").from("memberships").select("role").eq("user_id", userId).eq("status", "active").maybeSingle();
+  const { data, error } = await admin.schema("sumaf_ai").from("memberships").select("role").eq("user_id", userId).eq("workspace_id", workspaceId).eq("status", "active").maybeSingle();
   if (error || !data) return false;
   const { data: workspace, error: workspaceError } = await admin.schema("sumaf_ai").from("workspaces").select("id").eq("id", workspaceId).maybeSingle();
   return !workspaceError && Boolean(workspace);
