@@ -2,12 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-test("workspace connects to existing SUMAF schema and provides integrated chat and IDE", () => {
+test("main screen keeps chat simple and removes workspace panels", () => {
   const source = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
   const api = readFileSync(new URL("../src/lib/api.ts", import.meta.url), "utf8");
   const styles = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
   assert.match(source, /المحادثة/);
-  assert.match(source, /مساحة العمل/);
   assert.match(source, /\/inference/);
   assert.match(source, /searchIntent/);
   assert.match(source, /searchWeb\(token,workspaceId,text,6\)/);
@@ -16,8 +15,7 @@ test("workspace connects to existing SUMAF schema and provides integrated chat a
   assert.match(api, /export async function searchWeb/);
   assert.match(source, /conversation_messages/);
   assert.match(source, /project_files/);
-  assert.match(source, /sandbox="allow-scripts"/);
-  assert.doesNotMatch(source, /Project Terminal|SUMAF PROJECT TERMINAL|runProjectTerminal|terminalCommand|terminalLines|work-terminal/);
+  assert.doesNotMatch(source, /Project Terminal|SUMAF PROJECT TERMINAL|runProjectTerminal|terminalCommand|terminalLines|work-terminal|مساحة العمل|إنشاء APK|معاينة HTML/);
   assert.match(source, /importProjectFiles/);
   assert.ok(source.includes('jpg:"image/jpeg",jpeg:"image/jpeg",png:"image/png"'));
   assert.match(source, /حجم الصورة يتجاوز 5MB/);
