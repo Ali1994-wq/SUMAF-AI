@@ -11,13 +11,13 @@ test("GitHub provider reads repository tree and bounded source files", async () 
   const calls=[];
   const fetchImpl=async (url) => {
     calls.push(String(url));
-    if(String(url).includes("/repos/acme/demo")) return response({private:false,full_name:"acme/demo",default_branch:"main"});
     if(String(url).includes("/git/trees/")) return response({truncated:false,tree:[
       {type:"blob",path:"package.json",size:80},
       {type:"blob",path:"src/main.ts",size:20},
       {type:"blob",path:".env",size:30},
       {type:"blob",path:"node_modules/pkg/index.js",size:20}
     ]});
+    if(String(url).includes("/repos/acme/demo")) return response({private:false,full_name:"acme/demo",default_branch:"main"});
     if(String(url).includes("raw.githubusercontent.com") && String(url).includes("package.json")) return response('{"name":"demo","dependencies":{"hono":"^4"}}');
     if(String(url).includes("raw.githubusercontent.com")) return response("export const main = true;");
     throw new Error("unexpected request");
