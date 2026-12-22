@@ -18,8 +18,15 @@ test("workspace connects to existing SUMAF schema and provides integrated chat a
   assert.match(source, /Terminal غير متصل/);
   assert.match(source, /disabled title="يتطلب ربط Runtime آمن/);
   assert.match(source, /إنشاء مشروع/);
+  assert.match(source, /إنشاء APK/);
+  assert.match(source, /createAndroidBuild/);
+  assert.match(source, /getAndroidBuild/);
+  assert.match(source, /archive\.name\.toLowerCase\(\)\.endsWith\("\.zip"\)/);
   assert.match(api, /schema\("sumaf_ai"\)/);
   assert.match(api, /fetchPublicRepoSnapshot/);
+  assert.match(api, /sumaf-ai-android-builds/);
+  assert.match(api, /createAndroidBuild/);
+  assert.match(api, /getAndroidBuild/);
   assert.match(styles, /\.chat-pane/);
   assert.match(styles, /\.workbench/);
   assert.match(styles, /\.save-file-button/);
@@ -30,4 +37,16 @@ test("browser API configuration never references service role or provider creden
   const api = readFileSync(new URL("../src/lib/api.ts", import.meta.url), "utf8");
   assert.match(api, /VITE_SUPABASE_ANON_KEY/);
   assert.doesNotMatch(api, /SERVICE_ROLE|OPENROUTER_API_KEY/);
+});
+
+test("Android build API does not expose a build action without a project-scoped ZIP upload", () => {
+  const api = readFileSync(new URL("../../../../supabase/functions/sumaf-ai-android-builds/index.ts", import.meta.url), "utf8");
+  assert.match(api, /AUTH_REQUIRED/);
+  assert.match(api, /WORKSPACE_FORBIDDEN/);
+  assert.match(api, /PROJECT_NOT_FOUND/);
+  assert.match(api, /createSignedUrl/);
+  assert.match(api, /createSignedUploadUrl/);
+  assert.match(api, /claim_android_build_job/);
+  assert.match(api, /APK_SIGNATURE_INVALID/);
+  assert.doesNotMatch(api, /RUNNER_TOKEN\s*=\s*["']/);
 });
