@@ -19,3 +19,5 @@ jobs:
         run: pnpm --filter @sumaf-ai/protocol typecheck
       - name: Validate protocol schemas
         run: pnpm --filter @sumaf-ai/protocol test
+      - name: Test policy engine
+        run: pnpm --filter @sumaf-ai/policy test
