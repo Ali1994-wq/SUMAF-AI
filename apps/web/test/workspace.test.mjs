@@ -18,6 +18,13 @@ test("workspace connects to existing SUMAF schema and provides integrated chat a
   assert.match(source, /Terminal غير متصل/);
   assert.match(source, /disabled title="يتطلب ربط Runtime آمن/);
   assert.match(source, /إنشاء مشروع/);
+  assert.match(source, /توليد فيديو بالوصف/);
+  assert.match(source, /createVideoGeneration/);
+  assert.match(source, /prepareMegaConnection/);
+  assert.match(source, /newProjectType/);
+  assert.match(api, /sumaf-ai-media/);
+  assert.match(api, /createVideoGeneration/);
+  assert.match(api, /prepareMegaConnection/);
   assert.match(source, /إنشاء APK/);
   assert.match(source, /createAndroidBuild/);
   assert.match(source, /getAndroidBuild/);
@@ -52,4 +59,14 @@ test("Android build API does not expose a build action without a project-scoped 
   assert.match(api, /claim_android_build_job/);
   assert.match(api, /APK_SIGNATURE_INVALID/);
   assert.doesNotMatch(api, /RUNNER_TOKEN\s*=\s*["']/);
+});
+
+test("media Edge Function requires authenticated cost confirmation and keeps MEGA credentials out of SUMAF", () => {
+  const media = readFileSync(new URL("../../../supabase/functions/sumaf-ai-media/index.ts", import.meta.url), "utf8");
+  assert.match(media, /AUTH_REQUIRED/);
+  assert.match(media, /confirmCost !== true/);
+  assert.match(media, /RUNWAYML_API_SECRET/);
+  assert.match(media, /sumaf-ai-media/);
+  assert.match(media, /pending_local_auth/);
+  assert.doesNotMatch(media, /MEGA_PASSWORD|MEGA_SESSION_TOKEN/);
 });
