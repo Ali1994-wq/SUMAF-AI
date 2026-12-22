@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { evaluatePolicy } from "@sumaf-ai/policy";
 import { isWorkspaceAdmin, needsHumanApproval, parseBearer, taskPayloadDigest } from "./domain.mjs";
 import { createAgentPlan } from "./agent-orchestrator.mjs";
+import { buildProjectIntelligence } from "./project-intelligence.mjs";
 
 const schemaPath = new URL("../../../packages/protocol/schemas/task-request.schema.json", import.meta.url);
 const taskSchema = JSON.parse(readFileSync(fileURLToPath(schemaPath), "utf8"));
@@ -23,7 +24,7 @@ function safeError(error) {
   return typeof error?.message === "string" ? error.message : "Unexpected service error";
 }
 
-export function createGateway({ authClient, db, agentModel = null, clock = () => new Date(), eventPollMs = 1000 }) {
+export function createGateway({ authClient, db, agentModel = null, gitProvider = null, clock = () => new Date(), eventPollMs = 1000 }) {
   const app = new Hono();
 
   app.use("*", async (c, next) => {
@@ -100,6 +101,77 @@ export function createGateway({ authClient, db, agentModel = null, clock = () =>
     if (!data || data.status !== "active") return null;
     return data;
   }
+
+  app.put("/api/v1/projects/:projectId/git-source", async (c) => {
+    let body;
+    try { body = await c.req.json(); } catch { return responseError(c, 400, "INVALID_JSON", "Request body must be valid JSON."); }
+    if (!body || typeof body.workspaceId !== "string" ||
+        typeof body.owner !== "string" || typeof body.repository !== "string" ||
+        (body.branch !== undefined && body.branch !== null && typeof body.branch !== "string")) {
+      return responseError(c, 400, "INVALID_GIT_SOURCE", "workspaceId, owner and repository are required.");
+    }
+    if (!gitProvider) return responseError(c, 503, "GIT_PROVIDER_UNAVAILABLE", "Git provider is not configured.");
+    try {
+      const member = await membership(c, body.workspaceId);
+      if (!member) return responseError(c, 403, "WORKSPACE_FORBIDDEN", "Active workspace membership is required.");
+      const granted = Array.isArray(member.capabilities) ? member.capabilities : [];
+      if (!granted.includes("git.read")) return responseError(c, 403, "CAPABILITY_NOT_GRANTED", "git.read capability is required.");
+      const projectId = c.req.param("projectId");
+      const { data: project, error: projectError } = await db.from("sumaf_projects")
+        .select("id,workspace_id").eq("id", projectId).eq("workspace_id", body.workspaceId).maybeSingle();
+      if (projectError) throw projectError;
+      if (!project) return responseError(c, 404, "PROJECT_NOT_FOUND", "Project was not found in this workspace.");
+      const snapshot = await gitProvider.inspectRepository({ owner: body.owner, repo: body.repository, branch: body.branch });
+      const { data, error } = await db.from("sumaf_project_git_sources").upsert({
+        workspace_id: body.workspaceId,
+        project_id: projectId,
+        provider: "github",
+        owner: snapshot.repository.owner,
+        repository: snapshot.repository.name,
+        branch: snapshot.repository.branch,
+        connected_by: c.get("user").id,
+        status: "active",
+        updated_at: clock().toISOString()
+      }, { onConflict: "project_id" }).select("id,provider,owner,repository,branch,status,updated_at").single();
+      if (error) throw error;
+      return c.json({ source: data, repository: snapshot.repository, scan: snapshot.limits }, 201);
+    } catch (error) {
+      const code = error?.message || "";
+      if (code.startsWith("INVALID_GITHUB_") || code === "PRIVATE_REPOSITORY_UNSUPPORTED" || code === "GITHUB_TREE_TOO_LARGE") {
+        return responseError(c, 400, code, "The repository could not be connected with the supplied settings.");
+      }
+      if (code === "GITHUB_REPOSITORY_NOT_FOUND") return responseError(c, 404, code, "GitHub repository was not found or is not publicly readable.");
+      if (code === "GITHUB_RATE_LIMITED_OR_FORBIDDEN") return responseError(c, 429, code, "GitHub rate limit or access restriction reached.");
+      console.error("connect_git_source_failed", { traceId: c.get("traceId"), message: safeError(error) });
+      return responseError(c, 502, "GIT_PROVIDER_ERROR", "GitHub repository connection failed.");
+    }
+  });
+
+  app.get("/api/v1/projects/:projectId/intelligence", async (c) => {
+    const workspaceId = c.req.query("workspaceId");
+    if (!workspaceId) return responseError(c, 400, "WORKSPACE_REQUIRED", "workspaceId query parameter is required.");
+    if (!gitProvider) return responseError(c, 503, "GIT_PROVIDER_UNAVAILABLE", "Git provider is not configured.");
+    try {
+      const member = await membership(c, workspaceId);
+      if (!member) return responseError(c, 403, "WORKSPACE_FORBIDDEN", "Active workspace membership is required.");
+      const granted = Array.isArray(member.capabilities) ? member.capabilities : [];
+      if (!granted.includes("git.read")) return responseError(c, 403, "CAPABILITY_NOT_GRANTED", "git.read capability is required.");
+      const projectId = c.req.param("projectId");
+      const { data: source, error: sourceError } = await db.from("sumaf_project_git_sources")
+        .select("owner,repository,branch,status").eq("project_id", projectId)
+        .eq("workspace_id", workspaceId).maybeSingle();
+      if (sourceError) throw sourceError;
+      if (!source || source.status !== "active") return responseError(c, 404, "GIT_SOURCE_NOT_FOUND", "No active Git source is connected to this project.");
+      const snapshot = await gitProvider.inspectRepository({ owner: source.owner, repo: source.repository, branch: source.branch });
+      return c.json({ intelligence: buildProjectIntelligence(snapshot) });
+    } catch (error) {
+      const code = error?.message || "";
+      if (code === "GITHUB_REPOSITORY_NOT_FOUND") return responseError(c, 404, code, "Connected GitHub repository is no longer readable.");
+      if (code === "GITHUB_RATE_LIMITED_OR_FORBIDDEN") return responseError(c, 429, code, "GitHub rate limit or access restriction reached.");
+      console.error("project_intelligence_failed", { traceId: c.get("traceId"), message: safeError(error) });
+      return responseError(c, 502, "PROJECT_INTELLIGENCE_FAILED", "Project intelligence could not be generated.");
+    }
+  });
 
   app.post("/api/v1/tasks", async (c) => {
     let body;
@@ -286,11 +358,21 @@ export function createGateway({ authClient, db, agentModel = null, clock = () =>
         if (projectError) throw projectError;
         if (!project) return responseError(c, 404, "PROJECT_NOT_FOUND", "The project does not exist in this workspace.");
       }
-      const proposal = await createAgentPlan({
-        model,
-        goal: body.goal,
-        contextFiles: body.contextFiles || []
-      });
+      let contextFiles = body.contextFiles || [];
+      let repositoryIntelligence = null;
+      if (body.projectId && contextFiles.length === 0) {
+        const { data: source, error: sourceError } = await db.from("sumaf_project_git_sources")
+          .select("owner,repository,branch,status").eq("project_id", body.projectId)
+          .eq("workspace_id", body.workspaceId).maybeSingle();
+        if (sourceError) throw sourceError;
+        if (source?.status === "active") {
+          if (!gitProvider) return responseError(c, 503, "GIT_PROVIDER_UNAVAILABLE", "Git provider is not configured.");
+          const snapshot = await gitProvider.inspectRepository({ owner: source.owner, repo: source.repository, branch: source.branch });
+          repositoryIntelligence = buildProjectIntelligence(snapshot);
+          contextFiles = repositoryIntelligence.contextFiles;
+        }
+      }
+      const proposal = await createAgentPlan({ model, goal: body.goal, contextFiles });
       const hasChanges = proposal.plan.changes.length > 0;
       if (hasChanges && !granted.includes("project.write")) {
         return responseError(c, 403, "CAPABILITY_NOT_GRANTED", "The proposed changes require project.write capability.");
@@ -303,7 +385,10 @@ export function createGateway({ authClient, db, agentModel = null, clock = () =>
           goal: body.goal.trim(),
           plan: proposal.plan,
           proposalDigest: proposal.proposalDigest,
-          contextFileCount: proposal.contextFileCount
+          contextFileCount: proposal.contextFileCount,
+          repository: repositoryIntelligence?.repository || null,
+          projectSummary: repositoryIntelligence?.summary || null,
+          dependencies: repositoryIntelligence?.dependencies || null
         },
         requestedCapabilities: hasChanges ? ["project.read", "project.write"] : ["project.read"],
         idempotencyKey: body.idempotencyKey
