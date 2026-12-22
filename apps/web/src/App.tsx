@@ -99,10 +99,11 @@ export default function App() {
     try{
       const imported:ProjectFile[]=[];
       const allowed=new Set(["ts","tsx","js","jsx","json","py","md","css","html","sql","yml","yaml","sh","rs","go","toml","txt","xml","svg"]);
-      const imageMimeByExt:Record<string,string>={jpg:"image/jpeg",jpeg:"image/jpeg",png:"image/png",webp:"image/webp",gif:"image/gif",avif:"image/avif"};\n      const imageMimeByType:Record<string,string>={"image/jpeg":"image/jpeg","image/png":"image/png","image/webp":"image/webp","image/gif":"image/gif","image/avif":"image/avif"};
+      const imageMimeByExt:Record<string,string>={jpg:"image/jpeg",jpeg:"image/jpeg",png:"image/png",webp:"image/webp",gif:"image/gif",avif:"image/avif"};
+      const imageMimeByType:Record<string,string>={"image/jpeg":"image/jpeg","image/png":"image/png","image/webp":"image/webp","image/gif":"image/gif","image/avif":"image/avif"};
       for(const file of picked){
-        const path=file.name;
-        const ext=path.split(".").pop()?.toLowerCase()||"";
+        const path=file.name.trim();
+        const ext=path.includes(".")?path.slice(path.lastIndexOf(".")+1).trim().toLowerCase():"";
         const lowerPath=path.toLowerCase();
         const imageMime=imageMimeByExt[ext]||imageMimeByType[(file.type||"").toLowerCase()];
         if(!path||lowerPath.startsWith(".env")||/secret|credential|\.pem$|\.key$|\.p12$|\.pfx$/.test(lowerPath)||(!allowed.has(ext)&&!imageMime))throw new Error("نوع ملف غير مسموح: "+path);
