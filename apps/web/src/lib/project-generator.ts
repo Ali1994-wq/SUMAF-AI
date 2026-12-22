@@ -1,0 +1,50 @@
+export type GeneratedProjectFile = { path: string; content: string; language: string };
+
+const ALLOWED_EXTENSIONS = new Set([
+  "ts","tsx","js","jsx","json","py","md","css","html","sql","yml","yaml","sh",
+  "rs","go","toml","xml","svg","gd","tscn","godot","dart","java","kt","gradle",
+  "kts","properties","txt"
+]);
+
+function languageFor(path: string) {
+  const ext = path.split(".").pop()?.toLowerCase() || "";
+  return ({
+    ts:"typescript",tsx:"typescript",js:"javascript",jsx:"javascript",json:"json",
+    py:"python",md:"markdown",css:"css",html:"html",sql:"sql",yml:"yaml",
+    yaml:"yaml",sh:"shell",rs:"rust",go:"go",toml:"toml",gd:"gdscript",
+    tscn:"ini",godot:"ini",dart:"dart",java:"java",kt:"kotlin",gradle:"groovy",
+    kts:"kotlin",properties:"ini",xml:"xml",svg:"xml",txt:"plaintext"
+  } as Record<string,string>)[ext] || "plaintext";
+}
+
+export function parseGeneratedProjectFiles(reply: string): GeneratedProjectFile[] {
+  if (typeof reply !== "string" || !reply.trim()) throw new Error("EMPTY_PROJECT_GENERATION");
+  const raw = reply.trim().replace(/^\x60{3}(?:json)?\s*/i, "").replace(/\s*\x60{3}$/, "");
+  const start = raw.indexOf("{");
+  const end = raw.lastIndexOf("}");
+  if (start < 0 || end <= start) throw new Error("PROJECT_GENERATION_INVALID_JSON");
+  let bundle: any;
+  try { bundle = JSON.parse(raw.slice(start, end + 1)); }
+  catch { throw new Error("PROJECT_GENERATION_INVALID_JSON"); }
+  if (!Array.isArray(bundle?.files) || bundle.files.length < 1 || bundle.files.length > 12) {
+    throw new Error("PROJECT_GENERATION_FILE_LIMIT");
+  }
+  const seen = new Set<string>();
+  let total = 0;
+  return bundle.files.map((file: any) => {
+    const path = typeof file?.path === "string" ? file.path.replace(/\\/g, "/") : "";
+    const ext = path.split(".").pop()?.toLowerCase() || "";
+    const content = typeof file?.content === "string" ? file.content : "";
+    if (!path || path.startsWith("/") || path.length > 180 ||
+        path.split("/").some((part: string) => !part || part === "." || part === "..") ||
+        !ALLOWED_EXTENSIONS.has(ext) || /^\.env/i.test(path) ||
+        /secret|credential|\.pem$|\.key$|\.p12$|\.pfx$/i.test(path) || seen.has(path)) {
+      throw new Error("PROJECT_GENERATION_UNSAFE_PATH");
+    }
+    if (content.length > 16000 || content.includes("\u0000")) throw new Error("PROJECT_GENERATION_FILE_TOO_LARGE");
+    total += new TextEncoder().encode(content).length;
+    if (total > 80000) throw new Error("PROJECT_GENERATION_BUNDLE_TOO_LARGE");
+    seen.add(path);
+    return { path, content, language: languageFor(path) };
+  });
+}
