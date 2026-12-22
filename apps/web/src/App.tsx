@@ -51,7 +51,7 @@ export default function App() {
   const [megaMessage,setMegaMessage] = useState("");
   const [conversationId,setConversationId] = useState<string|null>(null);
   const [lastInference,setLastInference] = useState<InferenceResponse|null>(null);
-  const [leftOpen,setLeftOpen] = useState(true); const [workOpen,setWorkOpen] = useState(true);
+  const [leftOpen,setLeftOpen] = useState(false); const [workOpen,setWorkOpen] = useState(false);
   const [activeWorkTab,setActiveWorkTab] = useState<"editor"|"preview"|"terminal">("editor");
   const client=supabase; const token=session?.access_token as string|undefined; const userId=session?.user?.id as string|undefined;
   const selectedFile = useMemo(()=>files.find(f=>f.path===selectedPath)||files[0], [files,selectedPath]);
@@ -350,7 +350,7 @@ export default function App() {
         <div className="tree-list">{files.map(f=><button key={f.path} className={selectedFile?.path===f.path?"tree-file active":"tree-file"} onClick={()=>setSelectedPath(f.path)}><FileCode2 size={14}/><span>{f.path}</span></button>)}</div>
         <div className="explorer-foot">{projects.find(p=>p.id===projectId)?.repository_url||"ملفات مساحة العمل"}</div>
       </aside>}
-      <section className="chat-pane"><div className="pane-title chat-title">{!leftOpen&&<button className="icon-button tiny" onClick={()=>setLeftOpen(true)}><PanelLeftClose size={14}/></button>}<span>المحادثة</span><span className="chat-model"><Sparkles size={13}/> SUMAF Agent</span>{!workOpen&&<button className="icon-button tiny" onClick={()=>setWorkOpen(true)}><PanelRightClose size={14}/></button>}</div>
+      <section className="chat-pane"><div className="pane-title chat-title"><span>المحادثة</span><span className="chat-model"><Sparkles size={13}/> SUMAF Agent</span></div>
         <div className="chat-scroll">{messages.length===0?<div className="chat-welcome"><div className="welcome-orb"><Bot size={32}/></div><h1>ماذا تريد أن نبني اليوم؟</h1><p>اكتب طلبك مباشرة، وسأساعدك في تخطيط العمل على مشروعك.</p></div>:messages.map((m,i)=><div className={"chat-message "+m.role} key={i}><div className="message-avatar">{m.role==="assistant"?<Sparkles size={15}/>:"أنت"}</div><div className="message-content">{m.text}</div></div>)}
           {busy&&<div className="chat-message assistant"><div className="message-avatar"><Bot size={15}/></div><div className="message-content"><Loader2 className="spin" size={16}/> جارٍ تحليل الطلب والرد…</div></div>}</div>
         {error&&<div className="notice error">{error}</div>}
