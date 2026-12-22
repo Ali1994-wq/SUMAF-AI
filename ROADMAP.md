@@ -4,18 +4,23 @@ This is an implementation plan, not a claim that the features already exist.
 
 ## Phase 0 — Repository foundation
 - [x] Public repository and initial monorepo structure
-- [x] Architecture and protocol contracts
-- [ ] CI validation and contribution workflow
+- [x] Architecture and trust-boundary documentation
+- [x] Initial TypeScript protocol types
+- [x] JSON Schemas for task, event, approval, runtime lease, and runtime result
+- [x] Automated schema validation tests
+- [x] Initial CI workflow
 
-## Phase 1 — Contracts and control plane
-- [ ] Finalize versioned task, event, approval, and runtime schemas
-- [ ] Authentication and workspace authorization
-- [ ] Task lifecycle API and durable event log
+## Phase 1 — Control plane
+- [x] Initial API surface documented in OpenAPI
+- [ ] Authentication and workspace authorization implementation
+- [ ] Task persistence, idempotency, and lifecycle API
+- [ ] Durable ordered event log and event streaming
+- [ ] Approval decision endpoint bound to proposal digest
 
 ## Phase 2 — Web workspace and IDE
 - [ ] Conversation and project explorer
 - [ ] File tree, editor, diff review
-- [ ] Git status, diff, branch, commit operations
+- [ ] Git status, diff, branch, and commit operations
 
 ## Phase 3 — Agent orchestration
 - [ ] Planner/executor separation
