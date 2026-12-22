@@ -89,8 +89,26 @@ export function createE2BEmbedProvider({
           limits: Object.freeze({ ...spec.limits }),
           labels: Object.freeze({ sumafTaskId: spec.taskId, sumafWorkspaceId: spec.workspaceId })
         });
-        if (!sandbox?.files?.write || !sandbox?.commands?.run || !sandbox?.kill) {
+        if (!sandbox?.files?.write || !sandbox?.commands?.run || !sandbox?.kill ||
+            typeof sandbox.sandboxId !== "string" || !sandbox.signedAttestation) {
           throw new Error("E2B_SANDBOX_INTERFACE_INVALID");
+        }
+        // Verify a fresh per-sandbox attestation after creation and before materializing or running code.
+        const sandboxAttestation = verifyAttestation(sandbox.signedAttestation);
+        if (sandboxAttestation.sandboxId !== sandbox.sandboxId ||
+            sandboxAttestation.backend !== "firecracker" ||
+            sandboxAttestation.networkDefaultDeny !== true ||
+            sandboxAttestation.noAmbientSecrets !== true ||
+            sandboxAttestation.ephemeralWorkspace !== true ||
+            sandboxAttestation.readOnlyHostRoot !== true ||
+            JSON.stringify(sandboxAttestation.enforcedLimits) !== JSON.stringify(spec.limits)) {
+          throw new Error("SANDBOX_ATTESTATION_MISMATCH");
+        }
+        const sandboxAdmission = evaluateExecutionAdmission(spec, { attestation: sandboxAttestation, lease }, { now: clock() });
+        if (sandboxAdmission.effect !== "allow") {
+          const error = new Error(sandboxAdmission.reason);
+          error.code = sandboxAdmission.code;
+          throw error;
         }
         for (const file of workspace) await sandbox.files.write(file.path, file.content);
         result = await sandbox.commands.run(command.command, {
