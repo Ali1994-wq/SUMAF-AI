@@ -3,89 +3,76 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
 const gatewayUrl = (import.meta.env.VITE_GATEWAY_URL as string | undefined)?.replace(/\/$/, "");
-
 export const configurationReady = Boolean(supabaseUrl && supabaseAnonKey && gatewayUrl);
-export const supabase: SupabaseClient | null = configurationReady
-  ? createClient(supabaseUrl!, supabaseAnonKey!, { auth: { persistSession: true, autoRefreshToken: true } })
-  : null;
+export const supabase: SupabaseClient | null = configurationReady ? createClient(supabaseUrl!, supabaseAnonKey!, { auth: { persistSession: true, autoRefreshToken: true }, db: { schema: "sumaf_ai" } }) : null;
 
-export type Workspace = { id: string; name: string; slug: string; membership?: { role: string; capabilities: string[] } };
-export type Project = { id: string; workspace_id: string; name: string };
-export type ProjectIntelligence = {
-  repository: { fullName: string; branch: string; defaultBranch: string };
-  summary: { fileCount: number; extensionCounts: Record<string, number>; entryPoints: string[]; manifests: string[]; hasReadme: boolean };
-  dependencies: Record<string, unknown>;
-  contextFiles: Array<{ path: string; content: string }>;
-  limits: { filesIncluded: number; bytesIncluded: number; maxFiles: number; maxBytes: number };
-};
-export type AgentPlan = {
-  plan: { summary: string; steps: string[]; changes: Array<{ path: string; rationale: string; unifiedDiff: string }>; risks: string[]; tests: string[] };
-  proposalDigest: string;
-  task: { id: string; state: string; approval_id?: string | null; payload_digest?: string };
-  requiresApproval: boolean;
-  executionStarted: false;
-};
+export type Workspace = { id: string; name: string; slug: string };
+export type Project = { id: string; workspace_id: string; name: string; repository_url?: string | null; default_branch?: string };
+export type ProjectFile = { id?: string; workspace_id: string; project_id: string | null; path: string; content: string; language: string; created_by?: string; updated_by?: string };
+export type ChatMessage = { role: "user" | "assistant"; text: string };
+export type InferenceResponse = { ok: boolean; reply: string; trace_id: string; model?: string; usage?: { input_tokens: number; output_tokens: number; total_tokens: number }; latency_ms?: number; tool_invocations?: Array<{ tool_name: string; status: string; latency_ms: number }> };
 
 export async function gateway<T>(path: string, token: string, init: RequestInit = {}): Promise<T> {
   if (!gatewayUrl) throw new Error("VITE_GATEWAY_URL is not configured");
-  const response = await fetch(gatewayUrl + path, {
-    ...init,
-    headers: {
-      authorization: "Bearer " + token,
-      "content-type": "application/json",
-      ...(init.headers || {})
-    }
-  });
+  const response = await fetch(gatewayUrl + path, { ...init, headers: { authorization: "Bearer " + token, "content-type": "application/json", ...(init.headers || {}) } });
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload?.error?.message || "Gateway request failed (" + response.status + ")");
+  if (!response.ok) throw new Error(payload?.code || payload?.error?.message || "Gateway request failed (" + response.status + ")");
   return payload as T;
 }
 
-export async function loadWorkspaces(token: string) {
-  const result = await gateway<{ workspaces: Workspace[] }>("/api/v1/workspaces", token);
-  return result.workspaces;
+export async function loadWorkspaces(client: SupabaseClient) {
+  const { data, error } = await client.schema("sumaf_ai").from("workspaces").select("id,name,slug").order("created_at", { ascending: true });
+  if (error) throw error;
+  return (data || []) as Workspace[];
 }
-
 export async function loadProjects(client: SupabaseClient, workspaceId: string) {
-  const { data, error } = await client.from("sumaf_projects")
-    .select("id,workspace_id,name").eq("workspace_id", workspaceId).order("created_at", { ascending: true });
+  const { data, error } = await client.schema("sumaf_ai").from("projects").select("id,workspace_id,name,repository_url,default_branch").eq("workspace_id", workspaceId).order("created_at", { ascending: true });
   if (error) throw error;
   return (data || []) as Project[];
 }
-
-export type Approval = {
-  id: string;
-  task_id: string;
-  proposal_digest: string;
-  action: string;
-  scope: Record<string, unknown>;
-  status: "pending" | "approved" | "rejected" | "expired";
-  expires_at: string;
-  created_at: string;
-  task: { id: string; project_id: string | null; kind: string; state: string; input: { goal?: string; plan?: AgentPlan["plan"]; proposalDigest?: string } } | null;
-};
-
-export type PreparedPatch = {
-  approvalId: string;
-  taskId: string;
-  repository: { fullName: string; branch: string };
-  preparedPatch: { status: "prepared"; patchDigest: string; files: Array<{ path: string; sourceDigest: string; resultDigest: string; content: string }>; writesPerformed: false; executionStarted: false };
-  persistence: "not_connected";
-  message: string;
-};
-
-export async function loadApprovals(token: string, workspaceId: string) {
-  const result = await gateway<{ approvals: Approval[] }>("/api/v1/approvals?workspaceId=" + encodeURIComponent(workspaceId), token);
-  return result.approvals;
+export async function loadProjectFiles(client: SupabaseClient, workspaceId: string, projectId: string) {
+  const { data, error } = await client.schema("sumaf_ai").from("project_files").select("id,workspace_id,project_id,path,content,language").eq("workspace_id", workspaceId).eq("project_id", projectId).order("path", { ascending: true });
+  if (error) throw error;
+  return (data || []) as ProjectFile[];
 }
 
-export async function decideApproval(token: string, approvalId: string, decision: "approved" | "rejected", proposalDigest: string) {
-  return gateway<{ approval: { id: string; status: string; taskState: string }; executionStarted: false }>(
-    "/api/v1/approvals/" + encodeURIComponent(approvalId) + "/decision", token,
-    { method: "POST", body: JSON.stringify({ decision, proposalDigest }) }
-  );
+const SAFE_EXTENSIONS = new Set(["ts","tsx","js","jsx","json","py","md","css","html","sql","yml","yaml","sh","rs","go","toml"]);
+const BLOCKED_PARTS = new Set([".git","node_modules","dist","build",".next","coverage","vendor","secrets","credentials"]);
+function isSafePath(path: string) {
+  const parts = path.split("/");
+  const lower = path.toLowerCase();
+  return path.length <= 240 && !path.startsWith("/") && !path.includes("..") &&
+    !parts.some(part => BLOCKED_PARTS.has(part.toLowerCase())) &&
+    !/(^|\/)\.env(?:\.|$)|\.pem$|\.key$|\.p12$|\.pfx$|secret|credential/i.test(lower) &&
+    SAFE_EXTENSIONS.has(path.split(".").pop()?.toLowerCase() || "");
 }
-
-export async function prepareApprovedPatch(token: string, approvalId: string) {
-  return gateway<PreparedPatch>("/api/v1/approvals/" + encodeURIComponent(approvalId) + "/prepare-patch", token, { method: "POST", body: "{}" });
+export async function fetchPublicRepoSnapshot(owner: string, repo: string, requestedBranch = "") {
+  const headers = { Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" };
+  const root = "https://api.github.com/repos/" + encodeURIComponent(owner) + "/" + encodeURIComponent(repo);
+  const metaResponse = await fetch(root, { headers });
+  if (!metaResponse.ok) throw new Error(metaResponse.status === 404 ? "GITHUB_REPOSITORY_NOT_FOUND_OR_PRIVATE" : "GITHUB_REPOSITORY_READ_FAILED");
+  const metadata = await metaResponse.json() as { default_branch: string; full_name: string };
+  const branch = requestedBranch.trim() || metadata.default_branch;
+  const treeResponse = await fetch(root + "/git/trees/" + encodeURIComponent(branch) + "?recursive=1", { headers });
+  if (!treeResponse.ok) throw new Error("GITHUB_TREE_READ_FAILED");
+  const tree = await treeResponse.json() as { truncated?: boolean; tree?: Array<{ path: string; type: string; sha: string; size?: number }> };
+  if (tree.truncated) throw new Error("GITHUB_TREE_TOO_LARGE");
+  const candidates = (tree.tree || []).filter(item => item.type === "blob" && isSafePath(item.path) && (item.size ?? 0) <= 20000).slice(0, 20);
+  const files: Array<{ path: string; content: string; language: string }> = [];
+  let total = 0;
+  for (const item of candidates) {
+    if (total >= 100000) break;
+    const blobResponse = await fetch(root + "/git/blobs/" + item.sha, { headers });
+    if (!blobResponse.ok) continue;
+    const blob = await blobResponse.json() as { encoding: string; content: string; size: number };
+    if (blob.encoding !== "base64" || blob.size > 20000 || total + blob.size > 100000) continue;
+    const binary = atob(blob.content.replace(/\s/g, ""));
+    const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
+    const content = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    total += bytes.byteLength;
+    const ext = item.path.split(".").pop()?.toLowerCase() || "";
+    const language = ({ ts:"typescript",tsx:"typescript",js:"javascript",jsx:"javascript",json:"json",py:"python",md:"markdown",css:"css",html:"html",sql:"sql",yml:"yaml",yaml:"yaml",sh:"shell",rs:"rust",go:"go",toml:"toml" } as Record<string,string>)[ext] || "plaintext";
+    files.push({ path: item.path, content, language });
+  }
+  return { fullName: metadata.full_name, branch, files, fileCount: (tree.tree || []).filter(item => item.type === "blob").length };
 }
