@@ -1,7 +1,7 @@
 export type GeneratedProjectFile = { path: string; content: string; language: string };
 
 const ALLOWED_EXTENSIONS = new Set([
-  "ts","tsx","js","jsx","json","py","md","css","html","sql","yml","yaml","sh",
+  "ts","tsx","js","jsx","json","py","md","css","html","sql","yml","yaml",
   "rs","go","toml","xml","svg","gd","tscn","godot","dart","java","kt","gradle",
   "kts","properties","txt"
 ]);
