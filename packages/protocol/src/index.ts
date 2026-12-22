@@ -86,7 +86,7 @@ export interface RuntimeAttestation {
   keyId: string;
 }
 
-export interface RuntimeLease {
+export interface ExecutionLease {
   leaseId: string;
   taskId: string;
   workspaceId: string;
