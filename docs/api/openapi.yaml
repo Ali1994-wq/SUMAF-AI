@@ -1,0 +1,92 @@
+openapi: 3.1.0
+info:
+  title: SUMAF AI Control Plane API
+  version: 1.0.0
+  description: Initial API contract. Authentication and server implementation are not yet shipped.
+servers:
+  - url: https://{host}/api/v1
+    variables:
+      host:
+        default: localhost:8787
+security:
+  - bearerAuth: []
+paths:
+  /tasks:
+    post:
+      operationId: createTask
+      summary: Submit a task request
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../../packages/protocol/schemas/task-request.schema.json
+      responses:
+        "202": { description: Task accepted for asynchronous processing }
+        "400": { description: Invalid request contract }
+        "401": { description: Authentication required }
+        "403": { description: Workspace or capability not authorized }
+        "409": { description: Idempotency key conflict }
+    get:
+      operationId: listTasks
+      summary: List tasks visible to the authenticated workspace member
+      parameters:
+        - in: query
+          name: projectId
+          schema: { type: string }
+        - in: query
+          name: cursor
+          schema: { type: string }
+      responses:
+        "200": { description: Paginated task list }
+        "401": { description: Authentication required }
+  /tasks/{taskId}/events:
+    get:
+      operationId: streamTaskEvents
+      summary: Stream ordered task events
+      parameters:
+        - in: path
+          name: taskId
+          required: true
+          schema: { type: string }
+        - in: query
+          name: afterSequence
+          schema: { type: integer, minimum: 0 }
+      responses:
+        "200":
+          description: Server-sent event stream
+          content:
+            text/event-stream:
+              schema: { type: string }
+        "401": { description: Authentication required }
+        "404": { description: Task not found or not visible }
+  /approvals/{approvalId}/decision:
+    post:
+      operationId: decideApproval
+      summary: Approve or reject a proposal bound to a digest
+      parameters:
+        - in: path
+          name: approvalId
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [decision, proposalDigest]
+              properties:
+                decision: { type: string, enum: [approved, rejected] }
+                proposalDigest: { type: string, pattern: "^[a-f0-9]{64}$" }
+      responses:
+        "200": { description: Decision recorded }
+        "409": { description: Proposal digest changed or approval expired }
+        "401": { description: Authentication required }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
