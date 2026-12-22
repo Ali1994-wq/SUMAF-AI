@@ -122,3 +122,8 @@
 .side-menu-feature p{font-size:10px;line-height:1.8;color:#9aadc4}
 .side-menu-feature span{display:inline-block;padding:5px 8px;border-radius:5px;background:#302a1d;color:#e4c67e;font-size:9px}
 @media(max-width:760px){.ide-topbar{padding-left:52px;padding-right:8px}.menu-trigger{left:8px}.ide-brand{margin-left:auto}.ide-actions{display:none}.chat-composer{margin:0 9px}.chat-composer textarea{font-size:12px}}
+
+
+.composer-attach{flex-shrink:0;display:grid;place-items:center;width:34px;height:34px;margin:0 0 2px;padding:0;border:0;border-radius:7px;background:transparent;color:#9fb1c8}
+.composer-attach:hover:not(:disabled){background:#1b2d43;color:#e0c17e}
+.composer-attach:disabled{opacity:.35}
