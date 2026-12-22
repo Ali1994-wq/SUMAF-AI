@@ -120,6 +120,11 @@ export default function App() {
     const anchor=document.createElement("a");anchor.href=objectUrl;anchor.download="sumaf-generated-video.mp4";document.body.appendChild(anchor);anchor.click();anchor.remove();
     window.setTimeout(()=>URL.revokeObjectURL(objectUrl),30000);
   }
+  async function refreshVideoStatus(){
+    if(!token||!videoJob)return;
+    try{const current=await getVideoGeneration(token,videoJob.id);setVideoJob(current.job);setVideoDownloadUrl(current.downloadUrl);}
+    catch(e:any){setVideoError(e.message||"تعذر تحديث حالة الفيديو.");}
+  }
   async function generateVideo(){
     if(!token||!workspaceId||!projectId){setVideoError("اختر مساحة العمل والمشروع أولاً.");return;}
     if(!videoCostConfirmed){setVideoError("يجب تأكيد التكلفة التقديرية قبل إرسال الطلب.");return;}
@@ -127,7 +132,7 @@ export default function App() {
     try{
       const created=await createVideoGeneration(token,workspaceId,projectId,videoPrompt,videoDuration,videoRatio,true);
       setVideoJob(created.job);
-      for(let attempt=0;attempt<36;attempt++){
+      for(let attempt=0;attempt<60;attempt++){
         await new Promise(resolve=>window.setTimeout(resolve,5000));
         const current=await getVideoGeneration(token,created.job.id);
         setVideoJob(current.job);setVideoDownloadUrl(current.downloadUrl);
@@ -262,12 +267,12 @@ export default function App() {
     {videoOpen&&<div className="sumaf-modal-backdrop" role="presentation" onClick={()=>!videoBusy&&setVideoOpen(false)}>
       <section className="sumaf-modal" role="dialog" aria-modal="true" aria-label="توليد فيديو" onClick={e=>e.stopPropagation()}>
         <div className="modal-heading"><div><small>SUMAF MEDIA STUDIO</small><h2>توليد فيديو بالوصف</h2></div><button className="icon-button" onClick={()=>setVideoOpen(false)} disabled={videoBusy}>×</button></div>
-        <label>وصف المشهد<textarea value={videoPrompt} onChange={e=>setVideoPrompt(e.target.value)} rows={4} maxLength={25000} placeholder="صف المشهد والحركة والإضاءة وزاوية الكاميرا والصوت المطلوب..."/></label>
+        <label>وصف المشهد<textarea value={videoPrompt} onChange={e=>setVideoPrompt(e.target.value)} rows={4} maxLength={11000} placeholder="صف المشهد والحركة والإضاءة وزاوية الكاميرا والصوت المطلوب..."/></label>
         <div className="modal-grid"><label>المدة<select value={videoDuration} onChange={e=>setVideoDuration(Number(e.target.value))}>{[5,10,15,20].map(v=><option key={v} value={v}>{v} ثوانٍ</option>)}</select></label><label>الاتجاه<select value={videoRatio} onChange={e=>setVideoRatio(e.target.value)}><option value="1280:720">أفقي 16:9</option><option value="720:1280">عمودي 9:16</option><option value="960:960">مربع 1:1</option><option value="1464:628">عريض 21:9</option></select></label></div>
         <div className="video-cost"><span>النموذج: Kling 4 Flash · 720p</span><b>{"التكلفة التقديرية: $" + (videoDuration*0.094).toFixed(2) + " USD"}</b><small>تعتمد على تسعيرة Runway الحالية، وتُخصم من رصيد حساب Runway المرتبط، وليس من SUMAF AI.</small></div>
         <label className="confirm-cost"><input type="checkbox" checked={videoCostConfirmed} onChange={e=>setVideoCostConfirmed(e.target.checked)}/> أوافق على التكلفة التقديرية لهذه العملية.</label>
         {videoError&&<div className="notice error">{videoError}</div>}
-        {videoJob&&<div className={"apk-build-status "+videoJob.status}><b>{videoJob.status==="submitted"?"تم إرسال الطلب":videoJob.status==="running"?"جارٍ التوليد":videoJob.status==="succeeded"?"اكتمل الفيديو":"فشل التوليد"}</b><span>{videoJob.id.slice(0,8)}</span>{videoJob.diagnostics&&<small>{videoJob.diagnostics}</small>}{videoDownloadUrl&&<button className="apk-download-link" onClick={()=>downloadVideo(videoDownloadUrl)}><Download size={12}/> تنزيل الفيديو مرة أخرى</button>}</div>}
+        {videoJob&&<div className={"apk-build-status "+videoJob.status}><b>{videoJob.status==="submitted"?"تم إرسال الطلب":videoJob.status==="running"?"جارٍ التوليد":videoJob.status==="succeeded"?"اكتمل الفيديو":"فشل التوليد"}</b><span>{videoJob.id.slice(0,8)}</span>{videoJob.diagnostics&&<small>{videoJob.diagnostics}</small>}{["submitted","running"].includes(videoJob.status)&&<button className="apk-download-link" onClick={refreshVideoStatus}>تحديث حالة الفيديو</button>}{videoDownloadUrl&&<button className="apk-download-link" onClick={()=>downloadVideo(videoDownloadUrl)}><Download size={12}/> تنزيل الفيديو مرة أخرى</button>}</div>}
         <div className="modal-actions"><button className="secondary" onClick={()=>setVideoOpen(false)} disabled={videoBusy}>إغلاق</button><button className="primary" onClick={generateVideo} disabled={videoBusy||!videoPrompt.trim()||!videoCostConfirmed||!projectId}>{videoBusy?"جارٍ التوليد…":"إنشاء الفيديو"}</button></div>
       </section>
     </div>}
