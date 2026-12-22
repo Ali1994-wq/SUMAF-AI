@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { evaluatePolicy } from "@sumaf-ai/policy";
 import { isWorkspaceAdmin, needsHumanApproval, parseBearer, taskPayloadDigest } from "./domain.mjs";
+import { createAgentPlan } from "./agent-orchestrator.mjs";
 
 const schemaPath = new URL("../../../packages/protocol/schemas/task-request.schema.json", import.meta.url);
 const taskSchema = JSON.parse(readFileSync(fileURLToPath(schemaPath), "utf8"));
@@ -260,6 +261,84 @@ export function createGateway({ authClient, db, clock = () => new Date(), eventP
     } catch (error) {
       console.error("decide_approval_failed", { traceId: c.get("traceId"), message: safeError(error) });
       return responseError(c, 500, "GATEWAY_ERROR", "The approval decision could not be saved.");
+    }
+  });
+
+
+  app.post("/api/v1/agents/plan", async (c) => {
+    let body;
+    try { body = await c.req.json(); } catch { return responseError(c, 400, "INVALID_JSON", "Request body must be valid JSON."); }
+    if (!body || typeof body.workspaceId !== "string" || typeof body.goal !== "string" ||
+        typeof body.idempotencyKey !== "string" || body.idempotencyKey.length < 16 || body.idempotencyKey.length > 256 ||
+        (body.projectId !== null && body.projectId !== undefined && typeof body.projectId !== "string")) {
+      return responseError(c, 400, "INVALID_AGENT_REQUEST", "workspaceId, goal and an idempotencyKey of 16-256 characters are required.");
+    }
+    const model = c.get("agentModel");
+    if (!model) return responseError(c, 503, "AGENT_MODEL_UNAVAILABLE", "The agent model provider is not configured.");
+    try {
+      const member = await membership(c, body.workspaceId);
+      if (!member) return responseError(c, 403, "WORKSPACE_FORBIDDEN", "Active workspace membership is required.");
+      const granted = Array.isArray(member.capabilities) ? member.capabilities : [];
+      if (!granted.includes("project.read")) return responseError(c, 403, "CAPABILITY_NOT_GRANTED", "project.read capability is required.");
+      if (body.projectId) {
+        const { data: project, error: projectError } = await db.from("sumaf_projects")
+          .select("id,workspace_id").eq("id", body.projectId).eq("workspace_id", body.workspaceId).maybeSingle();
+        if (projectError) throw projectError;
+        if (!project) return responseError(c, 404, "PROJECT_NOT_FOUND", "The project does not exist in this workspace.");
+      }
+      const proposal = await createAgentPlan({
+        model,
+        goal: body.goal,
+        contextFiles: body.contextFiles || []
+      });
+      const hasChanges = proposal.plan.changes.length > 0;
+      if (hasChanges && !granted.includes("project.write")) {
+        return responseError(c, 403, "CAPABILITY_NOT_GRANTED", "The proposed changes require project.write capability.");
+      }
+      const task = {
+        taskId: randomUUID(),
+        projectId: body.projectId || null,
+        kind: hasChanges ? "code_change" : "repository_analysis",
+        input: {
+          goal: body.goal.trim(),
+          plan: proposal.plan,
+          proposalDigest: proposal.proposalDigest,
+          contextFileCount: proposal.contextFileCount
+        },
+        requestedCapabilities: hasChanges ? ["project.read", "project.write"] : ["project.read"],
+        idempotencyKey: body.idempotencyKey
+      };
+      const digest = taskPayloadDigest(task);
+      const { data, error } = await db.rpc("sumaf_create_task", {
+        p_user_id: c.get("user").id,
+        p_workspace_id: body.workspaceId,
+        p_task: task,
+        p_payload_digest: digest,
+        p_initial_state: hasChanges ? "awaiting_approval" : "queued",
+        p_requires_approval: hasChanges,
+        p_trace_id: c.get("traceId")
+      });
+      if (error) {
+        if (error.message?.includes("IDEMPOTENCY_CONFLICT")) return responseError(c, 409, "IDEMPOTENCY_CONFLICT", "The idempotency key was already used with a different plan.");
+        throw error;
+      }
+      const persisted = Array.isArray(data) ? data[0] : data;
+      return c.json({
+        plan: proposal.plan,
+        proposalDigest: proposal.proposalDigest,
+        task: persisted,
+        requiresApproval: hasChanges,
+        executionStarted: false
+      }, 202);
+    } catch (error) {
+      const code = typeof error?.message === "string" ? error.message : "";
+      if (["INVALID_GOAL", "INVALID_CONTEXT_FILES", "INVALID_CONTEXT_FILE", "UNSAFE_CONTEXT_PATH",
+           "DUPLICATE_CONTEXT_PATH", "CONTEXT_TOO_LARGE", "INVALID_MODEL_PLAN", "INVALID_MODEL_CHANGE",
+           "UNSAFE_MODEL_CHANGE_PATH", "PATCH_TOO_LARGE"].includes(code)) {
+        return responseError(c, 400, code, "The agent request or generated proposal failed validation.");
+      }
+      console.error("agent_plan_failed", { traceId: c.get("traceId"), message: safeError(error) });
+      return responseError(c, 502, "AGENT_PLANNING_FAILED", "The agent could not produce a valid plan.");
     }
   });
 
