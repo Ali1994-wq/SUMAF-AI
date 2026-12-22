@@ -17,3 +17,12 @@ test("browser API configuration never references service role or provider creden
   assert.match(source, /VITE_SUPABASE_ANON_KEY/);
   assert.doesNotMatch(source, /SERVICE_ROLE|OPENROUTER_API_KEY/);
 });
+
+test("workspace includes an approval queue and only prepares approved patches", () => {
+  const source = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
+  const api = readFileSync(new URL("../src/lib/api.ts", import.meta.url), "utf8");
+  assert.match(source, /Approval queue/);
+  assert.match(source, /Approve & validate patch/);
+  assert.match(api, /prepare-patch/);
+  assert.match(source, /no repository files were written/i);
+});
