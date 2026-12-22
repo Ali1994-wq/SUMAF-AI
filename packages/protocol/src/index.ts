@@ -96,6 +96,11 @@ export interface ExecutionLease {
   expiresAt: string;
 }
 
+export interface SignedExecutionLease extends ExecutionLease {
+  keyId: string;
+  signature: string;
+}
+
 export interface RuntimeResult {
   taskId: string;
   executionId: string;
