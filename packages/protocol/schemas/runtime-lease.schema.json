@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sumaf-ai.dev/schemas/v1/runtime-lease.schema.json",
+  "title": "SUMAF AI Runtime Lease",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["leaseId", "deviceId", "workspaceId", "projectId", "taskId", "capabilities", "issuedAt", "expiresAt", "traceId"],
+  "properties": {
+    "leaseId": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "deviceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "projectId": { "type": ["string", "null"], "maxLength": 128 },
+    "taskId": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "capabilities": {
+      "type": "array", "uniqueItems": true, "maxItems": 9,
+      "items": { "enum": ["project.read", "project.write", "terminal.execute", "git.read", "git.write", "network.access", "secret.read", "artifact.publish", "deployment.execute"] }
+    },
+    "issuedAt": { "type": "string", "format": "date-time" },
+    "expiresAt": { "type": "string", "format": "date-time" },
+    "traceId": { "type": "string", "minLength": 1, "maxLength": 128 }
+  }
+}
