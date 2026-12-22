@@ -9,6 +9,7 @@ import { evaluatePolicy } from "@sumaf-ai/policy";
 import { isWorkspaceAdmin, needsHumanApproval, parseBearer, taskPayloadDigest } from "./domain.mjs";
 import { createAgentPlan } from "./agent-orchestrator.mjs";
 import { buildProjectIntelligence } from "./project-intelligence.mjs";
+import { preparePatchSet } from "./patch-engine.mjs";
 
 const schemaPath = new URL("../../../packages/protocol/schemas/task-request.schema.json", import.meta.url);
 const taskSchema = JSON.parse(readFileSync(fileURLToPath(schemaPath), "utf8"));
@@ -290,11 +291,20 @@ export function createGateway({ authClient, db, agentModel = null, gitProvider =
       const { data, error } = await db.from("sumaf_approvals")
         .select("id,task_id,proposal_digest,action,scope,status,requested_by,expires_at,created_at")
         .eq("workspace_id", workspaceId)
-        .eq("status", "pending")
-        .order("created_at", { ascending: true })
+        .in("status", ["pending", "approved", "rejected"])
+        .order("created_at", { ascending: false })
         .limit(100);
       if (error) throw error;
-      return c.json({ approvals: data || [] });
+      const taskIds = (data || []).map((item) => item.task_id);
+      let taskMap = new Map();
+      if (taskIds.length) {
+        const { data: tasks, error: taskError } = await db.from("sumaf_tasks")
+          .select("id,project_id,kind,state,input,created_at")
+          .in("id", taskIds).eq("workspace_id", workspaceId);
+        if (taskError) throw taskError;
+        taskMap = new Map((tasks || []).map((task) => [task.id, task]));
+      }
+      return c.json({ approvals: (data || []).map((item) => ({ ...item, task: taskMap.get(item.task_id) || null })) });
     } catch (error) {
       console.error("list_approvals_failed", { traceId: c.get("traceId"), message: safeError(error) });
       return responseError(c, 500, "GATEWAY_ERROR", "Approvals could not be loaded.");
@@ -336,6 +346,53 @@ export function createGateway({ authClient, db, agentModel = null, gitProvider =
     }
   });
 
+
+  app.post("/api/v1/approvals/:approvalId/prepare-patch", async (c) => {
+    try {
+      const { data: approval, error: approvalError } = await db.from("sumaf_approvals")
+        .select("id,workspace_id,task_id,proposal_digest,status,expires_at")
+        .eq("id", c.req.param("approvalId")).maybeSingle();
+      if (approvalError) throw approvalError;
+      if (!approval) return responseError(c, 404, "APPROVAL_NOT_FOUND", "Approval was not found.");
+      const member = await membership(c, approval.workspace_id);
+      if (!member || !isWorkspaceAdmin(member.role)) return responseError(c, 403, "APPROVAL_FORBIDDEN", "Workspace owner or admin role is required.");
+      if (approval.status !== "approved") return responseError(c, 409, "APPROVAL_NOT_GRANTED", "The proposal must be approved before patch preparation.");
+      const { data: task, error: taskError } = await db.from("sumaf_tasks")
+        .select("id,workspace_id,project_id,kind,input,state")
+        .eq("id", approval.task_id).eq("workspace_id", approval.workspace_id).maybeSingle();
+      if (taskError) throw taskError;
+      if (!task || task.kind !== "code_change" || !task.project_id || !Array.isArray(task.input?.plan?.changes)) {
+        return responseError(c, 409, "PATCH_SOURCE_UNAVAILABLE", "The approved task does not contain a project-bound code proposal.");
+      }
+      const { data: source, error: sourceError } = await db.from("sumaf_project_git_sources")
+        .select("owner,repository,branch,status").eq("project_id", task.project_id)
+        .eq("workspace_id", approval.workspace_id).maybeSingle();
+      if (sourceError) throw sourceError;
+      if (!source || source.status !== "active" || !gitProvider) {
+        return responseError(c, 503, "GIT_SOURCE_UNAVAILABLE", "An active GitHub source is required to prepare this patch.");
+      }
+      const snapshot = await gitProvider.inspectRepository({ owner: source.owner, repo: source.repository, branch: source.branch });
+      const prepared = preparePatchSet({ snapshotFiles: snapshot.files, changes: task.input.plan.changes });
+      return c.json({
+        approvalId: approval.id,
+        taskId: task.id,
+        repository: snapshot.repository,
+        preparedPatch: prepared,
+        persistence: "not_connected",
+        message: "Patch validated against the latest bounded repository snapshot. No repository files were written."
+      });
+    } catch (error) {
+      const code = typeof error?.message === "string" ? error.message : "";
+      if (["INVALID_PATCH_SET","INVALID_SNAPSHOT_FILE","UNSAFE_SNAPSHOT_PATH","PATCH_FILE_TOO_LARGE",
+        "PATCH_SNAPSHOT_TOO_LARGE","INVALID_PATCH","UNSAFE_PATCH_PATH","PATCH_TOO_LARGE",
+        "PATCH_TARGET_NOT_IN_SNAPSHOT","PATCH_MUST_TARGET_ONE_FILE","PATCH_PATH_MISMATCH",
+        "PATCH_OPERATION_NOT_SUPPORTED","PATCH_CONTEXT_MISMATCH","PATCH_RESULT_TOO_LARGE"].includes(code)) {
+        return responseError(c, 409, code, "The approved patch could not be applied cleanly to the current repository snapshot.");
+      }
+      console.error("prepare_patch_failed", { traceId: c.get("traceId"), message: safeError(error) });
+      return responseError(c, 500, "PATCH_PREPARATION_FAILED", "Patch preparation failed.");
+    }
+  });
 
   app.post("/api/v1/agents/plan", async (c) => {
     let body;
