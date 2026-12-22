@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import Editor from "@monaco-editor/react";
 import { ArrowUp, Bot, ChevronDown, Code2, Eye, FileCode2, Folder, FolderOpen, GitBranch, Loader2, LogOut, MessageSquarePlus, Paperclip, PanelLeftClose, PanelRightClose, Plus, RefreshCw, Save, Sparkles, TerminalSquare } from "lucide-react";
 import { configurationReady, fetchPublicRepoSnapshot, gateway, loadProjectFiles, loadProjects, loadWorkspaces, supabase, type ChatMessage, type InferenceResponse, type Project, type ProjectFile, type Workspace } from "./lib/api";
@@ -15,6 +15,7 @@ export default function App() {
   const [owner,setOwner] = useState(""); const [repository,setRepository] = useState(""); const [branch,setBranch] = useState("");
   const [files,setFiles] = useState<ProjectFile[]>([]); const [selectedPath,setSelectedPath] = useState("");
   const [prompt,setPrompt] = useState(""); const [messages,setMessages] = useState<ChatMessage[]>([]);
+  const fileInputRef = useRef<HTMLInputElement|null>(null);
   const [conversationId,setConversationId] = useState<string|null>(null);
   const [lastInference,setLastInference] = useState<InferenceResponse|null>(null);
   const [leftOpen,setLeftOpen] = useState(true); const [workOpen,setWorkOpen] = useState(true);
@@ -45,6 +46,38 @@ export default function App() {
   async function refreshRepo(){const project=projects.find(p=>p.id===projectId);if(!project?.repository_url)return;setBusy(true);try{const u=new URL(project.repository_url);const parts=u.pathname.split("/").filter(Boolean);const repoOwner=parts.at(0)||"";const repoName=parts.at(1)||"";if(!repoOwner||!repoName)throw new Error("INVALID_GITHUB_REPOSITORY_URL");const snapshot=await fetchPublicRepoSnapshot(repoOwner,repoName,project.default_branch||"");const localFiles=await loadProjectFiles(client!,workspaceId,projectId);const merged=new Map<string,ProjectFile>(snapshot.files.map(f=>[f.path,{...f,workspace_id:workspaceId,project_id:projectId}] as [string,ProjectFile]));for(const local of localFiles)merged.set(local.path,local);const combined=[...merged.values()];setFiles(combined);setSelectedPath(v=>combined.some(f=>f.path===v)?v:(combined[0]?.path||""));}catch(e:any){setError(e.message);}finally{setBusy(false);}}
   async function saveFile(){if(!client||!workspaceId||!projectId||!selectedFile||!userId)return;setBusy(true);setError("");try{const base={workspace_id:workspaceId,project_id:projectId,path:selectedFile.path,content:selectedFile.content,language:selectedFile.language||languageFor(selectedFile.path),updated_by:userId};let result;if(selectedFile.id){result=await client.schema("sumaf_ai").from("project_files").update(base).eq("id",selectedFile.id).select("id").single();}else{result=await client.schema("sumaf_ai").from("project_files").insert({...base,created_by:userId}).select("id").single();}if(result.error)throw result.error;setFiles(v=>v.map(f=>f.path===selectedFile.path?{...f,id:result.data.id}:f));}catch(e:any){setError(e.message);}finally{setBusy(false);}}
   function updateSelectedContent(value:string){if(!selectedFile)return;setFiles(v=>v.map(f=>f.path===selectedFile.path?{...f,content:value}:f));}
+  async function importProjectFiles(e:ChangeEvent<HTMLInputElement>){
+    const picked=Array.from(e.target.files||[]);e.target.value="";
+    if(!client||!workspaceId||!projectId||!userId){setError("أنشئ مشروعاً أو اختر مشروعاً أولاً.");return;}
+    if(!picked.length)return;
+    if(picked.length>10){setError("يمكن استيراد 10 ملفات كحد أقصى في المرة الواحدة.");return;}
+    setBusy(true);setError("");
+    try{
+      const imported:ProjectFile[]=[];
+      const allowed=new Set(["ts","tsx","js","jsx","json","py","md","css","html","sql","yml","yaml","sh","rs","go","toml","txt","xml","svg"]);
+      for(const file of picked){
+        const path=file.name;
+        const ext=path.split(".").pop()?.toLowerCase()||"";
+        if(!path||path.startsWith(".")||/(^|\\/)\.env|secret|credential|\.pem$|\.key$|\.p12$|\.pfx$/i.test(path)||!allowed.has(ext))throw new Error("نوع ملف غير مسموح: "+path);
+        if(file.size>200*1024)throw new Error("حجم الملف يتجاوز 200KB: "+path);
+        const content=await file.text();
+        if(content.includes("\\u0000"))throw new Error("الملف ليس نصياً: "+path);
+        const language=languageFor(path);
+        const existing=await client.schema("sumaf_ai").from("project_files").select("id").eq("workspace_id",workspaceId).eq("project_id",projectId).eq("path",path).maybeSingle();
+        if(existing.error)throw existing.error;
+        const base={workspace_id:workspaceId,project_id:projectId,path,content,language,updated_by:userId};
+        const saved=existing.data?.id
+          ? await client.schema("sumaf_ai").from("project_files").update(base).eq("id",existing.data.id).select("id").single()
+          : await client.schema("sumaf_ai").from("project_files").insert({...base,created_by:userId}).select("id").single();
+        if(saved.error)throw saved.error;
+        imported.push({...base,id:saved.data.id});
+      }
+      setFiles(current=>{const next=new Map(current.map(file=>[file.path,file]));for(const file of imported)next.set(file.path,file);return [...next.values()].sort((a,b)=>a.path.localeCompare(b.path));});
+      setSelectedPath(imported[0]?.path||"");
+      setActiveWorkTab("editor");
+    }catch(error:any){setError(error.message||"تعذر استيراد الملفات.");}
+    finally{setBusy(false);}
+  }
   function newChat(){setMessages([]);setConversationId(null);setLastInference(null);setPrompt("");}
   async function send(e?:FormEvent){e?.preventDefault();const text=prompt.trim();if(!text||!client||!token||!workspaceId||busy)return;setPrompt("");setMessages(v=>[...v,{role:"user",text}]);setBusy(true);setError("");try{
     let currentConversation=conversationId;
@@ -78,10 +111,10 @@ export default function App() {
         <div className="chat-scroll">{messages.length===0?<div className="chat-welcome"><div className="welcome-orb"><Bot size={32}/></div><h1>ماذا تريد أن نبني اليوم؟</h1><p>اكتب طلبك مباشرة، وسأساعدك في تخطيط العمل على مشروعك.</p></div>:messages.map((m,i)=><div className={"chat-message "+m.role} key={i}><div className="message-avatar">{m.role==="assistant"?<Sparkles size={15}/>:"أنت"}</div><div className="message-content">{m.text}</div></div>)}
           {busy&&<div className="chat-message assistant"><div className="message-avatar"><Bot size={15}/></div><div className="message-content"><Loader2 className="spin" size={16}/> جارٍ تحليل الطلب والرد…</div></div>}</div>
         {error&&<div className="notice error">{error}</div>}
-        <form className="chat-composer" onSubmit={send}><textarea value={prompt} onChange={e=>setPrompt(e.target.value)} placeholder="اكتب ما تريد من SUMAF AI..." rows={2}/><div className="composer-tools"><div><button type="button" className="icon-button" title="إضافة ملف"><Paperclip size={16}/></button><button type="button" className="icon-button" title="محادثة جديدة" onClick={newChat}><Plus size={16}/></button></div><button className="send-button" disabled={!prompt.trim()||busy||!workspaceId} title="إرسال"><ArrowUp size={19}/></button></div></form>
+        <form className="chat-composer" onSubmit={send}><textarea value={prompt} onChange={e=>setPrompt(e.target.value)} placeholder="اكتب ما تريد من SUMAF AI..." rows={2}/><div className="composer-tools"><div><button type="button" className="icon-button" title="استيراد ملفات إلى المشروع" onClick={()=>fileInputRef.current?.click()} disabled={!projectId||busy}><Paperclip size={16}/></button><input ref={fileInputRef} type="file" multiple hidden accept=".ts,.tsx,.js,.jsx,.json,.py,.md,.css,.html,.sql,.yml,.yaml,.sh,.rs,.go,.toml,.txt,.xml,.svg" onChange={importProjectFiles}/><button type="button" className="icon-button" title="محادثة جديدة" onClick={newChat}><Plus size={16}/></button></div><button className="send-button" disabled={!prompt.trim()||busy||!workspaceId} title="إرسال"><ArrowUp size={19}/></button></div></form>
         <div className="chat-disclaimer">التنفيذ البرمجي وTerminal يحتاجان إلى Sandbox معزول متصل.</div>
       </section>
-      {workOpen&&<section className="workbench"><div className="pane-title"><span>مساحة العمل</span><div className="work-tabs"><button className={activeWorkTab==="editor"?"selected":"tab-button"} onClick={()=>setActiveWorkTab("editor")}><Code2 size={13}/> المحرر</button><button className={activeWorkTab==="preview"?"selected":"tab-button"} onClick={()=>setActiveWorkTab("preview")}><Eye size={13}/> المعاينة</button><button className={activeWorkTab==="terminal"?"selected":"tab-button"} onClick={()=>setActiveWorkTab("terminal")}><TerminalSquare size={13}/> Terminal</button><button className="icon-button tiny" onClick={()=>setWorkOpen(false)}><PanelRightClose size={14}/></button></div></div>
+      {workOpen&&<section className="workbench"><div className="pane-title"><span>مساحة العمل</span><div className="work-tabs"><button className={activeWorkTab==="editor"?"selected":"tab-button"} onClick={()=>setActiveWorkTab("editor")}><Code2 size={13}/> المحرر</button><button className={activeWorkTab==="preview"?"selected":"tab-button"} onClick={()=>setActiveWorkTab("preview")} disabled={!selectedFile?.path.toLowerCase().endsWith(".html")} title="المعاينة الحالية تدعم ملفات HTML فقط"><Eye size={13}/> معاينة HTML</button><button className="tab-button" disabled title="يتطلب ربط Runtime آمن؛ التنفيذ غير متاح حالياً"><TerminalSquare size={13}/> Terminal غير متصل</button><button className="icon-button tiny" onClick={()=>setWorkOpen(false)}><PanelRightClose size={14}/></button></div></div>
         {activeWorkTab==="editor"&&<><div className="editor-tab"><span>{selectedFile?.path||"لم يتم اختيار ملف"}</span><button className="save-file-button" onClick={saveFile} disabled={!selectedFile||busy}><Save size={13}/> حفظ</button></div><div className="work-editor"><Editor height="100%" theme="vs-dark" language={languageFor(selectedFile?.path||"")} value={selectedFile?.content||"// أنشئ مشروعاً أو اربط مستودع GitHub لعرض الملفات هنا."} onChange={value=>updateSelectedContent(value||"")} options={{readOnly:!selectedFile,minimap:{enabled:false},fontSize:13,automaticLayout:true,wordWrap:"on",scrollBeyondLastLine:false}}/></div></>}
         {activeWorkTab==="preview"&&<div className="work-preview"><iframe title="معاينة آمنة للمشروع" sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={previewDocument}/></div>}
         {activeWorkTab==="terminal"&&<div className="work-terminal"><div className="terminal-caption">SUMAF TERMINAL · غير متصل</div><pre>~/workspace $ {selectedFile?"ملف "+selectedFile.path:"لا يوجد مشروع محدد"}{"\n"}تشغيل الأوامر معطل حتى توصيل Sandbox معزول والتحقق من سياسة التنفيذ.</pre></div>}
