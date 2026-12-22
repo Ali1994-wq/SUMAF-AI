@@ -2,7 +2,7 @@
 
 Open-source, self-hostable AI engineering workspace for understanding, planning, editing, testing, building, and shipping software.
 
-> Current status: protocol contracts, JSON Schema validation, a default-deny policy package, and the first authenticated Gateway API are implemented. The Gateway persists workspaces, task proposals, ordered events, approvals, and audit records. Agent orchestration, runtime execution, IDE integration, and production sandboxing are not yet implemented.
+> Current status: protocol contracts, JSON Schema validation, a default-deny policy package, authenticated Gateway APIs, an approval-gated Agent Planner, and read-only GitHub Project Intelligence are implemented. The planner can consume bounded repository context and propose digest-bound multi-file diffs. Runtime execution, Git write-back, private-repository authorization, IDE integration, and production sandboxing remain in progress.
 
 ## Principles
 - Self-hostable; no dependency on the maintainer's personal credentials or infrastructure.
@@ -25,7 +25,7 @@ Open-source, self-hostable AI engineering workspace for understanding, planning,
 
 ## Gateway local setup
 
-1. Apply `services/gateway/migrations/001_control_plane.sql` to a dedicated Supabase project/database.
+1. Apply `services/gateway/migrations/001_control_plane.sql` and `002_project_git_sources.sql` to a dedicated Supabase project/database.
 2. Copy `services/gateway/.env.example` to `.env` and set the Supabase URL, public anon key, and server-only service-role key.
 3. Keep `SUPABASE_SERVICE_ROLE_KEY` exclusively in the Gateway server environment. Never expose it to a browser or commit it.
 4. Install and start:
@@ -37,7 +37,7 @@ pnpm --filter @sumaf-ai/gateway test
 pnpm --filter @sumaf-ai/gateway start
 ```
 
-The Gateway validates Supabase access tokens with Auth, checks workspace membership and explicit capability grants, persists task creation atomically, and streams ordered events. It uses a service-role database client only on the server and performs membership checks before privileged queries.
+The Gateway validates Supabase access tokens with Auth, checks workspace membership and explicit capability grants, persists task creation atomically, and streams ordered events. It can connect public GitHub repositories in read-only mode and generate bounded project intelligence. The GitHub adapter rejects private repositories until a per-user or GitHub App installation-token flow is implemented. It uses a service-role database client only on the server and performs membership checks before privileged queries.
 
 ## Validation
 
@@ -58,6 +58,7 @@ The policy package returns authorization decisions; it does not enforce OS-level
 - [Overview](docs/architecture/overview.md)
 - [Contracts](docs/architecture/contracts.md)
 - [Security boundaries](docs/architecture/security-boundaries.md)
+- [Project intelligence and Git integration](docs/architecture/project-intelligence.md)
 - [Roadmap](ROADMAP.md)
 - [Contribution guide](CONTRIBUTING.md)
 
