@@ -62,6 +62,7 @@ jobs:
           PGPASSWORD: postgres
         run: |
           psql -h localhost -U postgres -d sumaf_ai_test -v ON_ERROR_STOP=1 -f services/gateway/migrations/001_control_plane.sql
+          psql -h localhost -U postgres -d sumaf_ai_test -v ON_ERROR_STOP=1 -f services/gateway/migrations/002_project_git_sources.sql
           psql -h localhost -U postgres -d sumaf_ai_test -v ON_ERROR_STOP=1 <<'SQL'
           insert into auth.users(id) values ('00000000-0000-4000-8000-000000000001');
           set role service_role;
