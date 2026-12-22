@@ -4,6 +4,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs",
+    "lint": "node --check src/e2b-embed-provider.mjs",
+    "typecheck": "node --check src/e2b-embed-provider.mjs"
+  },
+  "dependencies": {
+    "e2b": "^2.68.0"
   }
 }
