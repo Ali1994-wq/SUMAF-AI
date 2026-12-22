@@ -13,3 +13,11 @@
   .workbench{order:2;height:55dvh;min-height:420px}
   .ide-explorer{order:3;max-height:200px}
 }
+
+.apk-build-button{color:#e4c47f!important;border:1px solid #6a5633!important;border-radius:5px!important;padding:5px 8px!important;background:#241f17!important}
+.apk-build-status{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid #263449;background:#111f30;color:#b9c9de;font-size:9px}
+.apk-build-status b{color:#e2c17c}
+.apk-build-status span{color:#9aabc2;direction:ltr}
+.apk-build-status small{width:100%;line-height:1.6;color:#9aabc2}
+.apk-build-status.succeeded b{color:#5bd69d}
+.apk-build-status.failed b{color:#ff8798}
