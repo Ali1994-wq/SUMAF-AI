@@ -4,6 +4,7 @@ import { ArrowUp, Bot, ChevronDown, CloudUpload, Code2, Download, Eye, FileCode2
 import { configurationReady, fetchPublicRepoSnapshot, gateway, loadProjectFiles, loadProjects, loadWorkspaces, supabase, type ChatMessage, type InferenceResponse, type Project, type ProjectFile, type Workspace, type AndroidBuildJob, createAndroidBuild, getAndroidBuild, loadLatestAndroidBuild, type VideoGenerationJob, type MegaConnection, createVideoGeneration, getVideoGeneration, prepareMegaConnection, getMegaConnection, loadLatestVideoGeneration } from "./lib/api";
 
 import { PROJECT_TEMPLATE_OPTIONS, getProjectTemplate, type ProjectTemplateKind } from "./lib/project-templates";
+import { parseGeneratedProjectFiles } from "./lib/project-generator";
 
 function languageFor(path: string) { const ext = path.split(".").pop()?.toLowerCase(); return ({ ts:"typescript",tsx:"typescript",js:"javascript",jsx:"javascript",json:"json",py:"python",md:"markdown",css:"css",html:"html",sql:"sql",yml:"yaml",yaml:"yaml",sh:"shell",rs:"rust",go:"go",toml:"toml" } as Record<string,string>)[ext || ""] || "plaintext"; }
 
@@ -186,17 +187,44 @@ export default function App() {
     finally{setBuildBusy(false);}
   }
   function newChat(){setMessages([]);setConversationId(null);setLastInference(null);setPrompt("");}
+  async function generateProjectCode(spec:string){
+    const project=projects.find(item=>item.id===projectId);
+    if(!project||!client||!token||!userId)throw new Error("اختر مشروعاً قبل توليد الملفات.");
+    const system="You are SUMAF AI Project Builder. Generate a coherent, secure multi-file implementation for the user's existing project. Project type: "+(project.project_type||"web_app")+". Return ONLY valid JSON with shape {\"files\":[{\"path\":\"relative/path\",\"content\":\"full file content\"}]}. Generate at most 12 files and at most 80KB total. Include a README and tests where appropriate. Never generate .env files, credentials, private keys, or arbitrary shell scripts. Use complete file contents, not diffs. For game projects extend the existing engine template. For large web apps use feature-oriented modules. Do not claim code was executed or tested.";
+    const result=await gateway<InferenceResponse>("/inference",token,{method:"POST",body:JSON.stringify({messages:[{role:"system",content:system},{role:"user",content:spec}],max_tokens:4096,temperature:0.1})});
+    const files=parseGeneratedProjectFiles(result.reply);
+    for(const file of files){
+      const existing=await client.schema("sumaf_ai").from("project_files").select("id").eq("workspace_id",workspaceId).eq("project_id",projectId).eq("path",file.path).maybeSingle();
+      if(existing.error)throw existing.error;
+      const base={workspace_id:workspaceId,project_id:projectId,path:file.path,content:file.content,language:file.language,updated_by:userId};
+      const saved=existing.data?.id
+        ? await client.schema("sumaf_ai").from("project_files").update(base).eq("id",existing.data.id).select("id").single()
+        : await client.schema("sumaf_ai").from("project_files").insert({...base,created_by:userId}).select("id").single();
+      if(saved.error)throw saved.error;
+    }
+    const refreshed=await loadProjectFiles(client,workspaceId,projectId);
+    setFiles(refreshed);setSelectedPath(files[0]?.path||"");setActiveWorkTab("editor");
+    return {count:files.length,result};
+  }
   async function send(e?:FormEvent){e?.preventDefault();const text=prompt.trim();if(!text||!client||!token||!workspaceId||busy)return;setPrompt("");setMessages(v=>[...v,{role:"user",text}]);setBusy(true);setError("");try{
     let currentConversation=conversationId;
     if(!currentConversation){const {data,error}=await client.schema("sumaf_ai").from("conversations").insert({workspace_id:workspaceId,user_id:userId,title:text.slice(0,80),model_name:"sumaf-core"}).select("id").single();if(error)throw error;currentConversation=data.id;setConversationId(data.id);}
     const {error:userMessageError}=await client.schema("sumaf_ai").from("conversation_messages").insert({conversation_id:currentConversation,workspace_id:workspaceId,user_id:userId,role:"user",content:text,model_name:"sumaf-core"});if(userMessageError)throw userMessageError;
-    const history=[...messages.slice(-18).map(m=>({role:m.role,content:m.text})),{role:"user",content:text}];
-    const latestMessage=history.at(-1);if(selectedFile&&latestMessage)latestMessage.content+="\n\nSelected project file: "+selectedFile.path+"\n"+selectedFile.content.slice(0,5000);let remainingBytes=24000;for(let i=history.length-1;i>=0;i--){const item=history[i];if(!item)continue;const bytes=new TextEncoder().encode(item.content).length;if(bytes>remainingBytes){const keep=Math.max(0,Math.floor(remainingBytes/3));item.content=keep>0?item.content.slice(-keep):"";remainingBytes=0;history.splice(0,i);break;}else{remainingBytes-=bytes;}}
-    const result=await gateway<InferenceResponse>("/inference",token,{method:"POST",body:JSON.stringify({messages:history,max_tokens:2048,temperature:0.2})});
-    if(!result.reply)throw new Error("EMPTY_MODEL_REPLY");setLastInference(result);
-    const {error:assistantMessageError}=await client.schema("sumaf_ai").from("conversation_messages").insert({conversation_id:currentConversation,workspace_id:workspaceId,user_id:userId,role:"assistant",content:result.reply,model_name:"sumaf-core",trace_id:result.trace_id,usage:result.usage||{}});if(assistantMessageError)throw assistantMessageError;
+    const buildIntent=Boolean(projectId)&&(/(?:\b(?:build|create|generate|implement|develop|make)\b)|(?:ابن|ابني|أنشئ|انشئ|اصنع|طوّر|طور|برمج).{0,40}(?:تطبيق|لعبة|مشروع|نظام|موقع)|(?:تطبيق|لعبة|مشروع|نظام|موقع).{0,40}(?:ابن|ابني|أنشئ|انشئ|اصنع|طوّر|طور|برمج)/i.test(text));
+    let assistantReply:string;let inference:InferenceResponse;
+    if(buildIntent){
+      const generated=await generateProjectCode(text);inference=generated.result;
+      assistantReply="تم توليد وحفظ "+generated.count+" ملفاً في المشروع. راجع الملفات في المستكشف والمحرر. لم يتم تشغيل الكود أو إجراء build بعد؛ يلزم توصيل Sandbox آمن لاختبار المشروع.";
+    }else{
+      const history=[...messages.slice(-18).map(m=>({role:m.role,content:m.text})),{role:"user",content:text}];
+      const latestMessage=history.at(-1);if(selectedFile&&latestMessage)latestMessage.content+="\n\nSelected project file: "+selectedFile.path+"\n"+selectedFile.content.slice(0,5000);let remainingBytes=24000;for(let i=history.length-1;i>=0;i--){const item=history[i];if(!item)continue;const bytes=new TextEncoder().encode(item.content).length;if(bytes>remainingBytes){const keep=Math.max(0,Math.floor(remainingBytes/3));item.content=keep>0?item.content.slice(-keep):"";remainingBytes=0;history.splice(0,i);break;}else{remainingBytes-=bytes;}}
+      inference=await gateway<InferenceResponse>("/inference",token,{method:"POST",body:JSON.stringify({messages:history,max_tokens:2048,temperature:0.2})});
+      if(!inference.reply)throw new Error("EMPTY_MODEL_REPLY");assistantReply=inference.reply;
+    }
+    setLastInference(inference);
+    const {error:assistantMessageError}=await client.schema("sumaf_ai").from("conversation_messages").insert({conversation_id:currentConversation,workspace_id:workspaceId,user_id:userId,role:"assistant",content:assistantReply,model_name:"sumaf-core",trace_id:inference.trace_id,usage:inference.usage||{}});if(assistantMessageError)throw assistantMessageError;
     await client.schema("sumaf_ai").from("conversations").update({updated_at:new Date().toISOString()}).eq("id",currentConversation);
-    setMessages(v=>[...v,{role:"assistant",text:result.reply}]);
+    setMessages(v=>[...v,{role:"assistant",text:assistantReply}]);
   }catch(e:any){setError(e.message);setMessages(v=>[...v,{role:"assistant",text:"تعذر إكمال الطلب: "+e.message}]);}finally{setBusy(false);}}
 
   if(!configurationReady||!client)return <main className="setup"><div className="setup-card"><div className="brand-mark">S</div><h1>SUMAF AI</h1><p>يلزم إعداد اتصال Supabase وGateway.</p><code>.env.example</code></div></main>;
