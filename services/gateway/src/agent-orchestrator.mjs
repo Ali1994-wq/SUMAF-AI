@@ -45,6 +45,14 @@ function validatePlan(plan) {
     }
     const normalized = normalizeProjectPath(change.path);
     if (!normalized.ok || paths.has(normalized.path)) throw new Error("UNSAFE_MODEL_CHANGE_PATH");
+    const header = /^diff --git a\\/(.+) b\\/(.+)$/m.exec(change.unifiedDiff);
+    if (!header) throw new Error("INVALID_MODEL_CHANGE");
+    const diffOldPath = normalizeProjectPath(header[1]);
+    const diffNewPath = normalizeProjectPath(header[2]);
+    if (!diffOldPath.ok || !diffNewPath.ok ||
+        diffOldPath.path !== normalized.path || diffNewPath.path !== normalized.path) {
+      throw new Error("DIFF_PATH_MISMATCH");
+    }
     paths.add(normalized.path);
     patchBytes += Buffer.byteLength(change.unifiedDiff, "utf8");
     if (patchBytes > MAX_PATCH_BYTES) throw new Error("PATCH_TOO_LARGE");
