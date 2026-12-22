@@ -5,8 +5,8 @@
   "type": "module",
   "scripts": {
     "test": "node --test test/*.test.mjs",
-    "lint": "node --check src/e2b-embed-provider.mjs",
-    "typecheck": "node --check src/e2b-embed-provider.mjs"
+    "lint": "node --check src/e2b-embed-provider.mjs && node --check src/android-build-engine.mjs",
+    "typecheck": "node --check src/e2b-embed-provider.mjs && node --check src/android-build-engine.mjs"
   },
   "dependencies": {
     "e2b": "^2.68.0"
