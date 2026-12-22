@@ -36,6 +36,10 @@ jobs:
         run: pnpm --filter @sumaf-ai/sandbox lint
       - name: Test gateway
         run: pnpm --filter @sumaf-ai/gateway test
+      - name: Test MEGA storage provider
+        run: pnpm --filter @sumaf-ai/storage test
+      - name: Lint MEGA storage provider
+        run: pnpm --filter @sumaf-ai/storage lint
       - name: Typecheck and build web workspace
         run: pnpm --filter @sumaf-ai/web build
       - name: Test web workspace
@@ -100,6 +104,7 @@ jobs:
           psql -h localhost -U postgres -d sumaf_ai_test -v ON_ERROR_STOP=1 -f services/gateway/migrations/002_project_git_sources.sql
           psql -h localhost -U postgres -d sumaf_ai_test -v ON_ERROR_STOP=1 -f services/sandbox/migrations/001_android_build_jobs.sql
           psql -h localhost -U postgres -d sumaf_ai_test -v ON_ERROR_STOP=1 -f services/sandbox/migrations/002_android_build_auto_detect.sql
+          psql -h localhost -U postgres -d sumaf_ai_test -v ON_ERROR_STOP=1 -f services/sandbox/migrations/003_media_video_and_mega_storage.sql
           psql -h localhost -U postgres -d sumaf_ai_test -v ON_ERROR_STOP=1 <<'SQL'
           insert into auth.users(id) values ('00000000-0000-4000-8000-000000000001');
           insert into sumaf_ai.workspaces(id) values ('00000000-0000-4000-8000-000000000002');
