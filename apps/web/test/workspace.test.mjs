@@ -9,6 +9,11 @@ test("workspace connects to existing SUMAF schema and provides integrated chat a
   assert.match(source, /المحادثة/);
   assert.match(source, /مساحة العمل/);
   assert.match(source, /\/inference/);
+  assert.match(source, /searchIntent/);
+  assert.match(source, /searchWeb\(token,workspaceId,text,6\)/);
+  assert.match(source, /المصادر التي عُثر عليها/);
+  assert.match(api, /\/api\/v1\/search/);
+  assert.match(api, /export async function searchWeb/);
   assert.match(source, /conversation_messages/);
   assert.match(source, /project_files/);
   assert.match(source, /sandbox="allow-scripts"/);
