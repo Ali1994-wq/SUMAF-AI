@@ -42,6 +42,7 @@ export function parseGeneratedProjectFiles(reply: string): GeneratedProjectFile[
       throw new Error("PROJECT_GENERATION_UNSAFE_PATH");
     }
     if (content.length > 16000 || content.includes("\u0000")) throw new Error("PROJECT_GENERATION_FILE_TOO_LARGE");
+    if (/(?:sk-or-v1-[A-Za-z0-9-]{20,}|sk-[A-Za-z0-9]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----)/i.test(content)) throw new Error("PROJECT_GENERATION_SECRET_DETECTED");
     total += new TextEncoder().encode(content).length;
     if (total > 80000) throw new Error("PROJECT_GENERATION_BUNDLE_TOO_LARGE");
     seen.add(path);
