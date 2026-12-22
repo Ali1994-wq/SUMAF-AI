@@ -22,3 +22,25 @@
 .apk-build-status.succeeded b{color:#5bd69d}
 .apk-build-status.failed b{color:#ff8798}
 .apk-download-link{display:inline-flex;align-items:center;gap:6px;border:1px solid #3d705d;border-radius:5px;background:#163629;color:#79e0ad;padding:5px 8px;font-size:9px}
+
+.repo-connect select{width:100%;margin-top:7px;background:#0d1928;color:#dce7f5;border:1px solid #2a3a50;border-radius:6px;padding:8px;font-size:10px}
+.sumaf-modal-backdrop{position:fixed;inset:0;z-index:1000;background:rgba(2,7,15,.78);display:grid;place-items:center;padding:18px;backdrop-filter:blur(8px)}
+.sumaf-modal{width:min(560px,100%);max-height:90vh;overflow:auto;background:#101d2e;border:1px solid #33445b;border-radius:12px;padding:18px;box-shadow:0 24px 80px rgba(0,0,0,.45);display:flex;flex-direction:column;gap:14px;color:#e5edf8}
+.modal-heading{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #263449;padding-bottom:12px}
+.modal-heading small{font-size:9px;letter-spacing:1.5px;color:#d8b56c}
+.modal-heading h2{margin:5px 0 0;font-size:17px}
+.sumaf-modal label{display:flex;flex-direction:column;gap:7px;color:#cbd7e7;font-size:11px}
+.sumaf-modal textarea,.sumaf-modal select{width:100%;border:1px solid #31435b;background:#0a1422;color:#edf3fa;border-radius:7px;padding:10px;font:inherit;resize:vertical}
+.modal-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.video-cost{display:flex;flex-direction:column;gap:6px;border:1px solid #594b32;background:#211e18;padding:12px;border-radius:8px;font-size:10px;color:#d4c7a6}
+.video-cost b{color:#f0d18a;font-size:13px}
+.video-cost small{line-height:1.6;color:#a99b7d}
+.sumaf-modal .confirm-cost{flex-direction:row;align-items:center;gap:9px}
+.confirm-cost input{accent-color:#c8a55e}
+.modal-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:3px}
+.modal-actions button{border-radius:7px;padding:9px 14px;font-size:11px}
+.modal-actions .primary{background:#c9a763;color:#111827;border:1px solid #d6b975}
+.mega-status-banner{position:fixed;z-index:1100;bottom:18px;left:18px;right:18px;max-width:620px;margin:auto;display:flex;align-items:flex-start;gap:10px;background:#12243a;border:1px solid #38516d;color:#dce8f6;padding:12px;border-radius:8px;font-size:11px;box-shadow:0 12px 40px rgba(0,0,0,.35)}
+.mega-status-banner span{flex:1;line-height:1.6}
+.mega-status-banner button{background:transparent;color:#dce8f6;border:0;font-size:18px}
+@media(max-width:720px){.sumaf-modal-backdrop{padding:10px}.sumaf-modal{padding:14px}.modal-grid{grid-template-columns:1fr 1fr}.ide-actions .icon-button{min-width:30px}}
