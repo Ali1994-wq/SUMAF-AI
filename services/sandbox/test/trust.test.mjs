@@ -1,27 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
-import { createAttestationVerifier, createLeaseIssuer, digestCanonical } from "../src/trust.mjs";
+import { createAttestationVerifier, createLeaseIssuer } from "../src/trust.mjs";
 
 const { publicKey, privateKey } = generateKeyPairSync("ed25519");
 const now = Date.parse("2026-12-22T12:00:00.000Z");
 const clock = () => now;
 const keyId = "sandbox-key-1";
-
-function signed(payload, key = privateKey) {
-  const { sign } = awaitlessCrypto();
-  return { ...payload, signature: sign(null, Buffer.from(JSON.stringify(payload)), key).toString("base64url") };
-}
-function awaitlessCrypto() {
-  return { sign: (algorithm, data, key) => {
-    const crypto = requireCrypto();
-    return crypto.sign(algorithm, data, key);
-  }};
-}
-function requireCrypto() {
-  return cryptoModule;
-}
-import * as cryptoModule from "node:crypto";
 
 function makeAttestation(overrides = {}) {
   const payload = {
@@ -30,7 +15,7 @@ function makeAttestation(overrides = {}) {
     noAmbientSecrets: true, ephemeralWorkspace: true, readOnlyHostRoot: true, networkDefaultDeny: true,
     ...overrides
   };
-  return { ...payload, signature: cryptoModule.sign(null, Buffer.from(JSON.stringify(payload)), privateKey).toString("base64url") };
+  return { ...payload, signature: cryptoModule.sign(null, Buffer.from(canonicalForTest(payload)), privateKey).toString("base64url") };
 }
 
 test("verifies signed runtime attestation and marks only verified output trusted", () => {
