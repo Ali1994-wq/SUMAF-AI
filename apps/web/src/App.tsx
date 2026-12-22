@@ -58,7 +58,7 @@ export default function App() {
       for(const file of picked){
         const path=file.name;
         const ext=path.split(".").pop()?.toLowerCase()||"";
-        if(!path||path.startsWith(".")||/(^|\\/)\.env|secret|credential|\.pem$|\.key$|\.p12$|\.pfx$/i.test(path)||!allowed.has(ext))throw new Error("نوع ملف غير مسموح: "+path);
+        const lowerPath=path.toLowerCase();if(!path||lowerPath.startsWith(".env")||/secret|credential|\.pem$|\.key$|\.p12$|\.pfx$/.test(lowerPath)||!allowed.has(ext))throw new Error("نوع ملف غير مسموح: "+path);
         if(file.size>200*1024)throw new Error("حجم الملف يتجاوز 200KB: "+path);
         const content=await file.text();
         if(content.includes("\\u0000"))throw new Error("الملف ليس نصياً: "+path);
