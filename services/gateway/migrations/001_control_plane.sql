@@ -302,6 +302,7 @@ revoke all on function public.sumaf_create_task(uuid,uuid,jsonb,text,text,boolea
 revoke all on function public.sumaf_decide_approval(uuid,uuid,text,text,text) from public, anon, authenticated;
 grant execute on function public.sumaf_create_task(uuid,uuid,jsonb,text,text,boolean,text) to service_role;
 grant execute on function public.sumaf_decide_approval(uuid,uuid,text,text,text) to service_role;
+revoke all on function public.sumaf_is_active_member(uuid) from public, anon;
 grant execute on function public.sumaf_is_active_member(uuid) to authenticated, service_role;
 
 
