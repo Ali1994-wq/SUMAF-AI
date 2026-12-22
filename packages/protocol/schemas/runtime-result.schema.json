@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sumaf-ai.dev/schemas/v1/runtime-result.schema.json",
+  "title": "SUMAF AI Runtime Result",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["taskId", "executionId", "status", "exitCode", "summary", "artifacts", "traceId"],
+  "properties": {
+    "taskId": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "executionId": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "status": { "enum": ["succeeded", "failed", "rejected", "timed_out"] },
+    "exitCode": { "type": ["integer", "null"] },
+    "summary": { "type": "string", "maxLength": 4000 },
+    "artifacts": {
+      "type": "array", "maxItems": 100,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["name", "mediaType", "digest"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 255 },
+          "mediaType": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "digest": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+        }
+      }
+    },
+    "traceId": { "type": "string", "minLength": 1, "maxLength": 128 }
+  }
+}
