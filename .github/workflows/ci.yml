@@ -23,3 +23,79 @@ jobs:
         run: pnpm --filter @sumaf-ai/policy test
       - name: Test gateway
         run: pnpm --filter @sumaf-ai/gateway test
+
+  database-migration-check:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: sumaf_ai_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d sumaf_ai_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Prepare Supabase-compatible auth roles
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d sumaf_ai_test -v ON_ERROR_STOP=1 <<'SQL'
+          create role anon nologin;
+          create role authenticated nologin;
+          create role service_role nologin bypassrls;
+          create schema auth;
+          create table auth.users (id uuid primary key);
+          create function auth.uid() returns uuid
+          language sql stable
+          as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+          SQL
+      - name: Apply Gateway migration and smoke-test lifecycle
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d sumaf_ai_test -v ON_ERROR_STOP=1 -f services/gateway/migrations/001_control_plane.sql
+          psql -h localhost -U postgres -d sumaf_ai_test -v ON_ERROR_STOP=1 <<'SQL'
+          insert into auth.users(id) values ('00000000-0000-4000-8000-000000000001');
+          set role service_role;
+          select public.sumaf_create_workspace(
+            '00000000-0000-4000-8000-000000000001',
+            'CI Workspace',
+            'ci-workspace'
+          );
+          select id as workspace_id from public.sumaf_workspaces where slug = 'ci-workspace' \\gset
+          select public.sumaf_create_task(
+            '00000000-0000-4000-8000-000000000001',
+            :'workspace_id',
+            '{"taskId":"task_ci_1","workspaceId":"00000000-0000-4000-8000-000000000099","projectId":null,"kind":"code_change","input":{"summary":"CI approval smoke test"},"requestedCapabilities":["project.write"],"traceId":"trace-ci","idempotencyKey":"ci-idempotency-key-0001"}'::jsonb,
+            repeat('a',64),
+            'awaiting_approval',
+            true,
+            'trace-ci'
+          );
+          select approval_id as approval_id from public.sumaf_tasks where id = 'task_ci_1' \\gset
+          select public.sumaf_decide_approval(
+            :'approval_id',
+            '00000000-0000-4000-8000-000000000001',
+            'approved',
+            repeat('a',64),
+            'trace-ci-approval'
+          );
+          do $$
+          begin
+            if (select state from public.sumaf_tasks where id = 'task_ci_1') <> 'queued' then
+              raise exception 'Gateway approval smoke test failed: task did not enter queued state';
+            end if;
+            if (select count(*) from public.sumaf_task_events where task_id = 'task_ci_1') <> 2 then
+              raise exception 'Gateway event sequence smoke test failed';
+            end if;
+          end $$;
+          reset role;
+          SQL
