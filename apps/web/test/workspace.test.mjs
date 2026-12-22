@@ -26,11 +26,11 @@ test("workspace connects to existing SUMAF schema and provides integrated chat a
   assert.match(source, /imageMimeByExt\[ext\]\|\|imageMimeByType/);
   assert.ok(source.includes('selectedFile?.language==="image"'));
   assert.match(source, /visual image analysis is not enabled/);
-  assert.match(source, /fileInputRef\.current\?\.click\(\)/);
-  assert.match(source, /leftOpen,setLeftOpen\\] = useState\\(false\\)/);
-  assert.match(source, /workOpen,setWorkOpen\\] = useState\\(false\\)/);
-  assert.doesNotMatch(source, /onClick=\\{\\(\\)=>setLeftOpen\\(true\\)\\}/);
-  assert.doesNotMatch(source, /onClick=\\{\\(\\)=>setWorkOpen\\(true\\)\\}/);
+  assert.match(source, /ref={fileInputRef} type="file"[^>]*hidden/);
+  assert.match(source, /leftOpen,setLeftOpen\] = useState\(false\)/);
+  assert.match(source, /workOpen,setWorkOpen\] = useState\(false\)/);
+  assert.doesNotMatch(source, /setLeftOpen\(true\)/);
+  assert.doesNotMatch(source, /setWorkOpen\(true\)/);
   assert.match(source, /auth\.signUp/);
   assert.match(source, /resetPasswordForEmail/);
   assert.match(source, /signInWithOAuth/);
