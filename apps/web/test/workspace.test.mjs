@@ -40,7 +40,7 @@ test("browser API configuration never references service role or provider creden
 });
 
 test("Android build API does not expose a build action without a project-scoped ZIP upload", () => {
-  const api = readFileSync(new URL("../../../../supabase/functions/sumaf-ai-android-builds/index.ts", import.meta.url), "utf8");
+  const api = readFileSync(new URL("../../../supabase/functions/sumaf-ai-android-builds/index.ts", import.meta.url), "utf8");
   assert.match(api, /AUTH_REQUIRED/);
   assert.match(api, /WORKSPACE_FORBIDDEN/);
   assert.match(api, /PROJECT_NOT_FOUND/);
