@@ -15,3 +15,10 @@ test("SUMAF includes structured starter types for larger apps, 2D/3D games, Godo
   assert.match(source, /path:"vite.config.ts"/);
   assert.match(source, /tests\/smoke.test.ts/);
 });
+
+test("project generator rejects secrets and unsafe file content", () => {
+  const source = readFileSync(new URL("../src/lib/project-generator.ts", import.meta.url), "utf8");
+  assert.match(source, /PROJECT_GENERATION_SECRET_DETECTED/);
+  assert.match(source, /PROJECT_GENERATION_UNSAFE_PATH/);
+  assert.match(source, /PROJECT_GENERATION_BUNDLE_TOO_LARGE/);
+});
