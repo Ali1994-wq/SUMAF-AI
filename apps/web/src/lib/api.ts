@@ -21,7 +21,7 @@ export type ProjectIntelligence = {
 export type AgentPlan = {
   plan: { summary: string; steps: string[]; changes: Array<{ path: string; rationale: string; unifiedDiff: string }>; risks: string[]; tests: string[] };
   proposalDigest: string;
-  task: { id: string; state: string; approval_id?: string | null };
+  task: { id: string; state: string; approval_id?: string | null; payload_digest?: string };
   requiresApproval: boolean;
   executionStarted: false;
 };
@@ -51,4 +51,41 @@ export async function loadProjects(client: SupabaseClient, workspaceId: string) 
     .select("id,workspace_id,name").eq("workspace_id", workspaceId).order("created_at", { ascending: true });
   if (error) throw error;
   return (data || []) as Project[];
+}
+
+export type Approval = {
+  id: string;
+  task_id: string;
+  proposal_digest: string;
+  action: string;
+  scope: Record<string, unknown>;
+  status: "pending" | "approved" | "rejected" | "expired";
+  expires_at: string;
+  created_at: string;
+  task: { id: string; project_id: string | null; kind: string; state: string; input: { goal?: string; plan?: AgentPlan["plan"]; proposalDigest?: string } } | null;
+};
+
+export type PreparedPatch = {
+  approvalId: string;
+  taskId: string;
+  repository: { fullName: string; branch: string };
+  preparedPatch: { status: "prepared"; patchDigest: string; files: Array<{ path: string; sourceDigest: string; resultDigest: string; content: string }>; writesPerformed: false; executionStarted: false };
+  persistence: "not_connected";
+  message: string;
+};
+
+export async function loadApprovals(token: string, workspaceId: string) {
+  const result = await gateway<{ approvals: Approval[] }>("/api/v1/approvals?workspaceId=" + encodeURIComponent(workspaceId), token);
+  return result.approvals;
+}
+
+export async function decideApproval(token: string, approvalId: string, decision: "approved" | "rejected", proposalDigest: string) {
+  return gateway<{ approval: { id: string; status: string; taskState: string }; executionStarted: false }>(
+    "/api/v1/approvals/" + encodeURIComponent(approvalId) + "/decision", token,
+    { method: "POST", body: JSON.stringify({ decision, proposalDigest }) }
+  );
+}
+
+export async function prepareApprovedPatch(token: string, approvalId: string) {
+  return gateway<PreparedPatch>("/api/v1/approvals/" + encodeURIComponent(approvalId) + "/prepare-patch", token, { method: "POST", body: "{}" });
 }
