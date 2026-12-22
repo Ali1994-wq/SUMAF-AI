@@ -21,12 +21,15 @@ test("workspace connects to existing SUMAF schema and provides integrated chat a
   assert.match(source, /إنشاء APK/);
   assert.match(source, /createAndroidBuild/);
   assert.match(source, /getAndroidBuild/);
+  assert.match(source, /refreshBuildStatus/);
+  assert.match(source, /تنزيل APK مرة أخرى/);
   assert.match(source, /archive\.name\.toLowerCase\(\)\.endsWith\("\.zip"\)/);
   assert.match(api, /schema\("sumaf_ai"\)/);
   assert.match(api, /fetchPublicRepoSnapshot/);
   assert.match(api, /sumaf-ai-android-builds/);
   assert.match(api, /createAndroidBuild/);
   assert.match(api, /getAndroidBuild/);
+  assert.match(api, /loadLatestAndroidBuild/);
   assert.match(styles, /\.chat-pane/);
   assert.match(styles, /\.workbench/);
   assert.match(styles, /\.save-file-button/);
