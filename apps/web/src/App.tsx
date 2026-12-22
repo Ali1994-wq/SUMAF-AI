@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import Editor, { DiffEditor } from "@monaco-editor/react";
 import { Activity, ArrowRight, Check, ChevronDown, Code2, FileCode2, FolderGit2, GitBranch, Loader2, LogOut, RefreshCw, ShieldCheck, Sparkles } from "lucide-react";
 import { configurationReady, gateway, loadProjects, loadWorkspaces, supabase, type AgentPlan, type Project, type ProjectIntelligence, type Workspace } from "./lib/api";
@@ -64,7 +64,7 @@ function App() {
     }).catch(error => setNotice({ kind: "error", text: error.message }));
   }, [workspaceId]);
 
-  async function signIn(event: React.FormEvent) {
+  async function signIn(event: FormEvent) {
     event.preventDefault();
     if (!supabase) return;
     setBusy(true); setNotice(null);
