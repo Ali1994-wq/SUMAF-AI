@@ -16,9 +16,15 @@ export default function App() {
   const [owner,setOwner] = useState(""); const [repository,setRepository] = useState(""); const [branch,setBranch] = useState("");
   const [intelligence,setIntelligence] = useState<ProjectIntelligence>(EMPTY); const [selectedPath,setSelectedPath] = useState("");
   const [prompt,setPrompt] = useState(""); const [messages,setMessages] = useState<ChatMessage[]>([]);
-  const [plan,setPlan] = useState<AgentPlan|null>(null); const [leftOpen,setLeftOpen] = useState(true); const [workOpen,setWorkOpen] = useState(true);
+  const [plan,setPlan] = useState<AgentPlan|null>(null); const [leftOpen,setLeftOpen] = useState(true); const [workOpen,setWorkOpen] = useState(true); const [activeWorkTab,setActiveWorkTab] = useState<"editor"|"preview"|"terminal">("editor");
   const token = session?.access_token as string|undefined;
   const selectedFile = useMemo(()=>intelligence.contextFiles.find(f=>f.path===selectedPath)||intelligence.contextFiles[0], [intelligence.contextFiles,selectedPath]);
+  const previewDocument = useMemo(() => {
+    const source = selectedFile?.path.toLowerCase().endsWith(".html")
+      ? selectedFile.content
+      : "<!doctype html><html lang='ar' dir='rtl'><meta charset='utf-8'><style>body{font:15px system-ui;padding:24px;background:#f4f6fa;color:#172033}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style><h2>معاينة ملف المشروع</h2><pre></pre></html>".replace("<pre></pre>", "<pre>" + (selectedFile?.content || "لا يوجد ملف محدد").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;") + "</pre>");
+    return "<!doctype html><meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'\">" + source;
+  }, [selectedFile]);
 
   useEffect(()=>{ if(!supabase)return; supabase.auth.getSession().then(({data})=>setSession(data.session)); const {data}=supabase.auth.onAuthStateChange((_e,s)=>setSession(s)); return ()=>data.subscription.unsubscribe(); },[]);
   useEffect(()=>{ if(!token)return; loadWorkspaces(token).then(items=>{setWorkspaces(items);const first=items[0];if(first)setWorkspaceId(v=>v||first.id);}).catch(e=>setError(e.message)); },[token]);
@@ -57,9 +63,11 @@ export default function App() {
         <div className="chat-disclaimer">قد تحتاج مقترحات التغيير إلى مراجعة وموافقة قبل التنفيذ.</div>
       </section>
       {workOpen&&<section className="workbench">
-        <div className="pane-title"><span>مساحة العمل</span><div className="work-tabs"><span className="selected"><Code2 size={13}/> المحرر</span><span><Eye size={13}/> المعاينة</span><button className="icon-button tiny" onClick={()=>setWorkOpen(false)}><PanelRightClose size={14}/></button></div></div>
-        <div className="editor-tab">{selectedFile?.path||"لم يتم اختيار ملف"} <span>READ ONLY</span></div>
-        <div className="work-editor"><Editor height="100%" theme="vs-dark" language={languageFor(selectedFile?.path||"")} value={selectedFile?.content||"// ستظهر ملفات المشروع هنا بعد ربط مستودع GitHub.\n// اكتب طلبك في المحادثة لبدء تخطيط العمل."} options={{readOnly:true,minimap:{enabled:false},fontSize:13,automaticLayout:true,wordWrap:"on",scrollBeyondLastLine:false}}/></div>
+        <div className="pane-title"><span>مساحة العمل</span><div className="work-tabs"><button className={activeWorkTab==="editor"?"selected":"tab-button"} onClick={()=>setActiveWorkTab("editor")}><Code2 size={13}/> المحرر</button><button className={activeWorkTab==="preview"?"selected":"tab-button"} onClick={()=>setActiveWorkTab("preview")}><Eye size={13}/> المعاينة</button><button className={activeWorkTab==="terminal"?"selected":"tab-button"} onClick={()=>setActiveWorkTab("terminal")}><TerminalSquare size={13}/> Terminal</button><button className="icon-button tiny" onClick={()=>setWorkOpen(false)}><PanelRightClose size={14}/></button></div></div>
+        {activeWorkTab==="editor"&&<><div className="editor-tab">{selectedFile?.path||"لم يتم اختيار ملف"} <span>READ ONLY</span></div>
+        <div className="work-editor"><Editor height="100%" theme="vs-dark" language={languageFor(selectedFile?.path||"")} value={selectedFile?.content||"// ستظهر ملفات المشروع هنا بعد ربط مستودع GitHub.\n// اكتب طلبك في المحادثة لبدء تخطيط العمل."} options={{readOnly:true,minimap:{enabled:false},fontSize:13,automaticLayout:true,wordWrap:"on",scrollBeyondLastLine:false}}/></div></>}
+        {activeWorkTab==="preview"&&<div className="work-preview"><iframe title="معاينة آمنة للمشروع" sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={previewDocument}/></div>}
+        {activeWorkTab==="terminal"&&<div className="work-terminal"><div className="terminal-caption">SUMAF TERMINAL · غير متصل</div><pre>~/workspace $ {selectedFile?"عرض "+selectedFile.path:"لا يوجد مشروع محدد"}{"\n"}تشغيل الأوامر معطل حتى توصيل Sandbox معزول والتحقق من سياسة التنفيذ.</pre></div>}
         <div className="work-output"><div className="output-head"><TerminalSquare size={14}/> النتائج</div>{plan?<><b>{plan.plan.summary}</b><p>{plan.plan.steps.length} خطوات مقترحة · {plan.plan.changes.length} تغييرات مقترحة</p>{plan.plan.changes.map(c=><div className="output-change" key={c.path}><FileCode2 size={13}/>{c.path}</div>)}</>:<p>ستظهر هنا خطة العمل ونتائج التنفيذ والمعاينة عند تفعيلها.</p>}</div>
         <div className="work-status"><span><i/> مساحة عمل متصلة</span><span>{intelligence.contextFiles.length} ملفات محملة</span></div>
       </section>}
