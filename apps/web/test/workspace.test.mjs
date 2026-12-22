@@ -21,6 +21,8 @@ test("workspace connects to existing SUMAF schema and provides integrated chat a
   assert.match(source, /توليد فيديو بالوصف/);
   assert.match(source, /createVideoGeneration/);
   assert.match(source, /prepareMegaConnection/);
+  assert.match(source, /تحديث حالة الفيديو/);
+  assert.match(source, /maxLength={11000}/);
   assert.match(source, /newProjectType/);
   assert.match(api, /sumaf-ai-media/);
   assert.match(api, /createVideoGeneration/);
@@ -66,6 +68,8 @@ test("media Edge Function requires authenticated cost confirmation and keeps MEG
   assert.match(media, /AUTH_REQUIRED/);
   assert.match(media, /confirmCost !== true/);
   assert.match(media, /RUNWAYML_API_SECRET/);
+  assert.match(media, /prompt.length > 11000/);
+  assert.match(media, /Existing MEGA connection could not be read/);
   assert.match(media, /sumaf-ai-media/);
   assert.match(media, /pending_local_auth/);
   assert.doesNotMatch(media, /MEGA_PASSWORD|MEGA_SESSION_TOKEN/);
