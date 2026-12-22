@@ -20,14 +20,14 @@ test("workspace connects to existing SUMAF schema and provides integrated chat a
   assert.match(source, /activeWorkTab/);
   assert.match(source, /importProjectFiles/);
   assert.match(source, /jpg:"image\\/jpeg",jpeg:"image\\/jpeg",png:"image\\/png"/);
-  assert.match(source, /حجم الصورة يتجاوز 1MB/);
+  assert.match(source, /حجم الصورة يتجاوز 5MB/);\n  assert.match(source, /imageMimeByType/);\n  assert.match(source, /file.type\|\|""/);\n  assert.match(source, /imageMimeByExt\[ext\]\|\|imageMimeByType/);
   assert.match(source, /selectedFile\\?\\.language==="image"/);
   assert.match(source, /visual image analysis is not enabled/);
   assert.match(source, /fileInputRef\.current\?\.click\(\)/);
   assert.match(source, /Terminal غير متصل/);
   assert.match(source, /disabled title="يتطلب ربط Runtime آمن/);
   assert.match(source, /إنشاء مشروع/);
-  assert.match(source, /توليد فيديو بالوصف/);
+  assert.match(source, /توليد فيديو بالوصف/);\n  assert.match(source, /SUMAF IMAGE STUDIO/);\n  assert.match(source, /searchImages\(token,workspaceId,imagePrompt.trim\(\)\)/);\n  assert.match(source, /generateImage\(token,workspaceId,projectId,imagePrompt.trim\(\),true\)/);\n  assert.match(api, /sumaf-ai-images/);\n  assert.match(api, /export async function searchImages/);\n  assert.match(api, /export async function generateImage/);
   assert.match(source, /createVideoGeneration/);
   assert.match(source, /prepareMegaConnection/);
   assert.match(source, /تحديث حالة الفيديو/);
