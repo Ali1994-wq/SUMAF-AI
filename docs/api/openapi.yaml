@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: SUMAF AI Control Plane API
   version: 1.0.0
-  description: Initial API contract. Authentication and server implementation are not yet shipped.
+  description: Authenticated workspace and task control plane. Task acceptance is not execution.
 servers:
   - url: https://{host}/api/v1
     variables:
@@ -11,10 +11,36 @@ servers:
 security:
   - bearerAuth: []
 paths:
+  /workspaces:
+    get:
+      operationId: listWorkspaces
+      summary: List active workspaces for the authenticated user
+      responses:
+        "200": { description: Active workspaces and membership roles }
+        "401": { description: Authentication required }
+    post:
+      operationId: createWorkspace
+      summary: Create a workspace and assign its creator as owner
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, slug]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 120 }
+                slug: { type: string, pattern: "^[a-z0-9][a-z0-9-]{1,62}$" }
+      responses:
+        "201": { description: Workspace created }
+        "400": { description: Invalid workspace }
+        "401": { description: Authentication required }
+        "409": { description: Workspace slug already exists }
   /tasks:
     post:
       operationId: createTask
-      summary: Submit a task request
+      summary: Submit a task proposal; does not execute it
       requestBody:
         required: true
         content:
@@ -22,28 +48,33 @@ paths:
             schema:
               $ref: ../../packages/protocol/schemas/task-request.schema.json
       responses:
-        "202": { description: Task accepted for asynchronous processing }
+        "202": { description: Task persisted and queued or awaiting approval }
         "400": { description: Invalid request contract }
         "401": { description: Authentication required }
         "403": { description: Workspace or capability not authorized }
         "409": { description: Idempotency key conflict }
     get:
       operationId: listTasks
-      summary: List tasks visible to the authenticated workspace member
+      summary: List tasks visible to an active workspace member
       parameters:
         - in: query
+          name: workspaceId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: query
           name: projectId
-          schema: { type: string }
+          schema: { type: string, format: uuid }
         - in: query
           name: cursor
-          schema: { type: string }
+          schema: { type: string, format: date-time }
       responses:
         "200": { description: Paginated task list }
         "401": { description: Authentication required }
+        "403": { description: Workspace access denied }
   /tasks/{taskId}/events:
     get:
       operationId: streamTaskEvents
-      summary: Stream ordered task events
+      summary: Stream ordered task events using server-sent events
       parameters:
         - in: path
           name: taskId
@@ -54,7 +85,7 @@ paths:
           schema: { type: integer, minimum: 0 }
       responses:
         "200":
-          description: Server-sent event stream
+          description: Server-sent event stream; reconnects can use Last-Event-ID
           content:
             text/event-stream:
               schema: { type: string }
@@ -63,12 +94,12 @@ paths:
   /approvals/{approvalId}/decision:
     post:
       operationId: decideApproval
-      summary: Approve or reject a proposal bound to a digest
+      summary: Approve or reject a proposal bound to an immutable digest
       parameters:
         - in: path
           name: approvalId
           required: true
-          schema: { type: string }
+          schema: { type: string, format: uuid }
       requestBody:
         required: true
         content:
@@ -81,12 +112,15 @@ paths:
                 decision: { type: string, enum: [approved, rejected] }
                 proposalDigest: { type: string, pattern: "^[a-f0-9]{64}$" }
       responses:
-        "200": { description: Decision recorded }
-        "409": { description: Proposal digest changed or approval expired }
+        "200": { description: Decision recorded; approval does not start execution }
+        "400": { description: Invalid decision }
         "401": { description: Authentication required }
+        "403": { description: Owner or admin required }
+        "404": { description: Approval not found }
+        "409": { description: Digest changed, expired, or already decided }
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
-      bearerFormat: JWT
+      bearerFormat: Supabase JWT
