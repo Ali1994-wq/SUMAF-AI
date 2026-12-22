@@ -19,6 +19,7 @@ const runtime = {
     networkDefaultDeny: true
   },
   lease: {
+    verified: true,
     taskId: "task-1", workspaceId: "workspace-1", payloadDigest: "a".repeat(64),
     capabilities: ["terminal.execute"],
     issuedAt: "2026-12-22T11:59:00.000Z",
