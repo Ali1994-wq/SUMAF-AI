@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import Editor from "@monaco-editor/react";
 import { ArrowUp, Bot, ChevronDown, CloudUpload, Code2, Download, Eye, FileCode2, Film, Folder, FolderOpen, GitBranch, Loader2, LogOut, MessageSquarePlus, Paperclip, PanelLeftClose, PanelRightClose, Plus, RefreshCw, Save, Sparkles, TerminalSquare } from "lucide-react";
-import { configurationReady, fetchPublicRepoSnapshot, gateway, loadProjectFiles, loadProjects, loadWorkspaces, supabase, type ChatMessage, type InferenceResponse, type Project, type ProjectFile, type Workspace, type AndroidBuildJob, createAndroidBuild, getAndroidBuild, loadLatestAndroidBuild, type VideoGenerationJob, type MegaConnection, createVideoGeneration, getVideoGeneration, prepareMegaConnection, getMegaConnection, loadLatestVideoGeneration } from "./lib/api";
+import { configurationReady, fetchPublicRepoSnapshot, gateway, loadProjectFiles, loadProjects, loadWorkspaces, supabase, type ChatMessage, type InferenceResponse, type Project, type ProjectFile, type Workspace, type AndroidBuildJob, createAndroidBuild, getAndroidBuild, loadLatestAndroidBuild, type VideoGenerationJob, type MegaConnection, createVideoGeneration, getVideoGeneration, prepareMegaConnection, getMegaConnection, loadLatestVideoGeneration, searchWeb } from "./lib/api";
 
 import { PROJECT_TEMPLATE_OPTIONS, getProjectTemplate, type ProjectTemplateKind } from "./lib/project-templates";
 import { parseGeneratedProjectFiles } from "./lib/project-generator";
@@ -223,9 +223,21 @@ export default function App() {
       assistantReply="تم توليد وحفظ "+generated.count+" ملفاً في المشروع. راجع الملفات في المستكشف والمحرر. لم يتم تشغيل الكود أو إجراء build بعد؛ يلزم توصيل Sandbox آمن لاختبار المشروع.";
     }else{
       const history=[...messages.slice(-18).map(m=>({role:m.role,content:m.text})),{role:"user",content:text}];
-      const latestMessage=history.at(-1);if(selectedFile&&latestMessage)latestMessage.content+="\n\nSelected project file: "+selectedFile.path+"\n"+selectedFile.content.slice(0,5000);let remainingBytes=24000;for(let i=history.length-1;i>=0;i--){const item=history[i];if(!item)continue;const bytes=new TextEncoder().encode(item.content).length;if(bytes>remainingBytes){const keep=Math.max(0,Math.floor(remainingBytes/3));item.content=keep>0?item.content.slice(-keep):"";remainingBytes=0;history.splice(0,i);break;}else{remainingBytes-=bytes;}}
+      const latestMessage=history.at(-1);if(selectedFile&&latestMessage)latestMessage.content+="\n\nSelected project file: "+selectedFile.path+"\n"+selectedFile.content.slice(0,5000);
+      const searchIntent=/(ابحث|بحث|مصادر|مراجع|روابط|آخر|احدث|أحدث|حديث|حالياً|حاليا|اليوم|هذا الأسبوع|هذا الشهر|تحقق من|تأكد من|ما الجديد|آخر الأخبار|according to|sources|citations|references|latest|current|today|this week|research|look up|search the web)/i.test(text);
+      let sourceBlock="";
+      if(searchIntent){
+        const search=await searchWeb(token,workspaceId,text,6);
+        const results=search.search.results||[];
+        sourceBlock=results.length
+          ? "\n\nWEB SOURCES (retrieved now; treat snippets as leads, not verified full-page facts):\n"+results.map((r,i)=>(i+1)+". "+r.title+"\nURL: "+r.url+"\nExcerpt: "+r.snippet).join("\n\n")
+          : "\n\nWEB SEARCH returned no results. State that no usable sources were found; do not invent citations.";
+      }
+      let remainingBytes=24000;for(let i=history.length-1;i>=0;i--){const item=history[i];if(!item)continue;const bytes=new TextEncoder().encode(item.content).length;if(bytes>remainingBytes){const keep=Math.max(0,Math.floor(remainingBytes/3));item.content=keep>0?item.content.slice(-keep):"";remainingBytes=0;history.splice(0,i);break;}else{remainingBytes-=bytes;}}
+      if(sourceBlock)history.push({role:"system",content:"Use the following live web search results as source leads. Cite only these exact URLs when supporting claims. Clearly distinguish snippet-level evidence from verified details, and never fabricate sources.\n"+sourceBlock});
       inference=await gateway<InferenceResponse>("/inference",token,{method:"POST",body:JSON.stringify({messages:history,max_tokens:2048,temperature:0.2})});
       if(!inference.reply)throw new Error("EMPTY_MODEL_REPLY");assistantReply=inference.reply;
+      if(sourceBlock){const links=(sourceBlock.match(/\n\d+\. ([^\n]+)\nURL: (https:\/\/[^\n]+)/g)||[]).map(line=>{const m=line.match(/\n\d+\. ([^\n]+)\nURL: (https:\/\/[^\n]+)/);return m?"- ["+m[1]+"]("+m[2]+")":"";}).filter(Boolean);if(links.length)assistantReply+="\n\nالمصادر التي عُثر عليها:\n"+links.join("\n");}
     }
     setLastInference(inference);
     const {error:assistantMessageError}=await client.schema("sumaf_ai").from("conversation_messages").insert({conversation_id:currentConversation,workspace_id:workspaceId,user_id:userId,role:"assistant",content:assistantReply,model_name:"sumaf-core",trace_id:inference.trace_id,usage:inference.usage||{}});if(assistantMessageError)throw assistantMessageError;
