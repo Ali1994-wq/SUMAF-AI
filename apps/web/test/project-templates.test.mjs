@@ -23,4 +23,5 @@ test("project generator rejects secrets and unsafe file content", () => {
   assert.match(source, /PROJECT_GENERATION_SECRET_DETECTED/);
   assert.match(source, /PROJECT_GENERATION_UNSAFE_PATH/);
   assert.match(source, /PROJECT_GENERATION_BUNDLE_TOO_LARGE/);
+  assert.doesNotMatch(source, /"sh"/);
 });
