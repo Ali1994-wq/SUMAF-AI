@@ -22,6 +22,10 @@ test("detects Flutter Android projects and chooses a fixed debug profile", () =>
   assert.equal(plan.commandId, "android.flutter.debug");
   assert.equal(plan.outputPath, "build/app/outputs/flutter-apk/app-debug.apk");
 });
+test("accepts bounded binary assets in Android projects", () => {
+  const withAsset = { ...nativeFiles, "app/src/main/res/drawable/logo.png": new Uint8Array([137,80,78,71]) };
+  assert.equal(inspectAndroidProject(withAsset).framework, "native-gradle");
+});
 test("detects native Gradle projects", () => {
   assert.equal(inspectAndroidProject(nativeFiles).framework, "native-gradle");
 });
