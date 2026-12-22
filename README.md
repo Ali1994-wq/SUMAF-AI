@@ -2,7 +2,7 @@
 
 Open-source, self-hostable AI engineering workspace for understanding, planning, editing, testing, building, and shipping software.
 
-> Current status: repository and protocol foundations are implemented, including JSON Schema validation and a standalone default-deny policy decision package. Authentication, Gateway integration, IDE execution, agent orchestration, and production sandboxing are not yet implemented.
+> Current status: protocol contracts, JSON Schema validation, a default-deny policy package, and the first authenticated Gateway API are implemented. The Gateway persists workspaces, task proposals, ordered events, approvals, and audit records. Agent orchestration, runtime execution, IDE integration, and production sandboxing are not yet implemented.
 
 ## Principles
 - Self-hostable; no dependency on the maintainer's personal credentials or infrastructure.
@@ -15,27 +15,44 @@ Open-source, self-hostable AI engineering workspace for understanding, planning,
 ## Monorepo layout
 - `apps/web` — user-facing workspace.
 - `apps/desktop` — future desktop bridge.
-- `packages/protocol` — TypeScript types and JSON Schemas for component boundaries.
+- `packages/protocol` — TypeScript types and JSON Schemas.
 - `packages/policy` — default-deny policy decisions, capability checks, path/network scope checks, and approval gates.
+- `services/gateway` — authenticated Supabase-backed control plane API and PostgreSQL migration.
 - `packages/sdk` — typed client SDK (planned).
-- `services/gateway` — authenticated control plane (planned).
 - `services/agent` — planner and tool orchestration (planned).
 - `services/runtime-agent` — local machine connector (planned).
 - `services/sandbox` — isolated execution adapter (planned).
-- `docs/architecture` — architecture and trust boundaries.
-- `docs/api/openapi.yaml` — initial HTTP API contract.
 
-## Validation
+## Gateway local setup
+
+1. Apply `services/gateway/migrations/001_control_plane.sql` to a dedicated Supabase project/database.
+2. Copy `services/gateway/.env.example` to `.env` and set the Supabase URL, public anon key, and server-only service-role key.
+3. Keep `SUPABASE_SERVICE_ROLE_KEY` exclusively in the Gateway server environment. Never expose it to a browser or commit it.
+4. Install and start:
+
 ```bash
 corepack enable
 pnpm install
+pnpm --filter @sumaf-ai/gateway test
+pnpm --filter @sumaf-ai/gateway start
+```
+
+The Gateway validates Supabase access tokens with Auth, checks workspace membership and explicit capability grants, persists task creation atomically, and streams ordered events. It uses a service-role database client only on the server and performs membership checks before privileged queries.
+
+## Validation
+
+```bash
 pnpm --filter @sumaf-ai/protocol typecheck
 pnpm --filter @sumaf-ai/protocol test
 pnpm --filter @sumaf-ai/policy test
+pnpm --filter @sumaf-ai/gateway test
 ```
 
-## Security
-The policy package returns authorization decisions; it does not enforce OS-level boundaries or execute commands. A trusted Gateway/runtime must supply approval and capability context, enforce decisions, resolve filesystem symlinks, and verify sandbox claims. A local terminal agent is not a sandbox. Untrusted project code must run only in a disposable, resource-limited isolation environment with no ambient credentials. See [SECURITY.md](SECURITY.md).
+## Execution boundary
+
+**Accepting a task is not executing it.** The current Gateway can queue read-scoped tasks or hold elevated tasks for approval. Approval changes task state to queued but does not dispatch work. No shell, arbitrary code, or deployment is run by this service.
+
+The policy package returns authorization decisions; it does not enforce OS-level boundaries. A trusted runtime must independently enforce decisions, resolve filesystem symlinks, and verify sandbox claims. Untrusted project code must run only in a disposable, resource-limited isolation environment with no ambient credentials. See [SECURITY.md](SECURITY.md).
 
 ## Architecture
 - [Overview](docs/architecture/overview.md)
