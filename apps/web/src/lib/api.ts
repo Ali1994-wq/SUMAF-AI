@@ -25,7 +25,7 @@ export async function loadWorkspaces(client: any) {
   if (error) throw error;
   return (data || []) as Workspace[];
 }
-export async function loadProjects(client: SupabaseClient, workspaceId: string) {
+export async function loadProjects(client: any, workspaceId: string) {
   const { data, error } = await client.schema("sumaf_ai").from("projects").select("id,workspace_id,name,repository_url,default_branch").eq("workspace_id", workspaceId).order("created_at", { ascending: true });
   if (error) throw error;
   return (data || []) as Project[];
