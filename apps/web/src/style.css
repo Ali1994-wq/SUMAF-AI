@@ -21,3 +21,4 @@
 .apk-build-status small{width:100%;line-height:1.6;color:#9aabc2}
 .apk-build-status.succeeded b{color:#5bd69d}
 .apk-build-status.failed b{color:#ff8798}
+.apk-download-link{display:inline-flex;align-items:center;gap:6px;border:1px solid #3d705d;border-radius:5px;background:#163629;color:#79e0ad;padding:5px 8px;font-size:9px}
