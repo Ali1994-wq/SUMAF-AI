@@ -4,3 +4,12 @@
 .work-tabs button{border:0;background:transparent;color:#8ea0ba;display:flex;align-items:center;gap:4px;padding:4px 2px;font-size:9px}.work-tabs button.selected{color:#e3c17d}.work-preview{flex:1;min-height:240px;background:#dfe6ef;padding:10px}.work-preview iframe{display:block;width:100%;height:100%;min-height:240px;border:0;border-radius:6px;background:#fff}.work-terminal{flex:1;min-height:240px;background:#080e18;color:#b7c8df;padding:14px;direction:ltr;overflow:auto;font:11px 'DM Mono',monospace}.terminal-caption{color:#d5b674;border-bottom:1px solid #29394e;padding-bottom:10px;margin-bottom:12px}.work-terminal pre{white-space:pre-wrap;line-height:1.8}
 
 .save-file-button{display:flex;align-items:center;gap:6px;border:1px solid #465a74;border-radius:5px;background:#1a2c43;color:#d9e5f5;padding:5px 9px;font-size:9px}.save-file-button:disabled{opacity:.4}
+
+/* Desktop IDE order: explorer left, chat center, workbench right. */
+.ide-body{direction:ltr}
+.ide-explorer,.chat-pane,.workbench{direction:rtl}
+@media(max-width:760px){
+  .chat-pane{order:1;min-height:58dvh}
+  .workbench{order:2;height:55dvh;min-height:420px}
+  .ide-explorer{order:3;max-height:200px}
+}
