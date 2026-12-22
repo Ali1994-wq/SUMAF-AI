@@ -15,6 +15,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: pnpm
-      - run: pnpm install --no-frozen-lockfile
-      - run: pnpm --filter @sumaf-ai/protocol typecheck
+      - name: Install dependencies
+        run: pnpm install --no-frozen-lockfile
+      - name: Typecheck protocol
+        run: pnpm --filter @sumaf-ai/protocol typecheck
+      - name: Validate protocol schemas
+        run: pnpm --filter @sumaf-ai/protocol test
