@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sumaf-ai.dev/schemas/v1/task-event.schema.json",
+  "title": "SUMAF AI Task Event",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["protocolVersion", "eventId", "taskId", "traceId", "sequence", "type", "occurredAt", "data"],
+  "properties": {
+    "protocolVersion": { "const": "1.0" },
+    "eventId": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "taskId": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "traceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "sequence": { "type": "integer", "minimum": 1 },
+    "type": { "enum": ["task.created", "task.progress", "approval.required", "patch.proposed", "execution.output", "artifact.created", "task.completed", "task.failed"] },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "data": { "type": "object" }
+  }
+}
