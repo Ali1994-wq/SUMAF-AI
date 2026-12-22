@@ -22,7 +22,7 @@ test("workspace connects to existing SUMAF schema and provides integrated chat a
   assert.match(source, /createVideoGeneration/);
   assert.match(source, /prepareMegaConnection/);
   assert.match(source, /تحديث حالة الفيديو/);
-  assert.match(source, /maxLength={11000}/);
+  assert.ok(source.includes("maxLength={11000}"));
   assert.match(source, /newProjectType/);
   assert.match(api, /sumaf-ai-media/);
   assert.match(api, /createVideoGeneration/);
