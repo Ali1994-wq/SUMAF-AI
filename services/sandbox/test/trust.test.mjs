@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { generateKeyPairSync } from "node:crypto";
+import { generateKeyPairSync, sign, verify } from "node:crypto";
 import { createAttestationVerifier, createExecutionLeaseVerifier, createLeaseIssuer } from "../src/trust.mjs";
 
 const { publicKey, privateKey } = generateKeyPairSync("ed25519");
@@ -15,7 +15,7 @@ function makeAttestation(overrides = {}) {
     noAmbientSecrets: true, ephemeralWorkspace: true, readOnlyHostRoot: true, networkDefaultDeny: true,
     ...overrides
   };
-  return { ...payload, signature: cryptoModule.sign(null, Buffer.from(canonicalForTest(payload)), privateKey).toString("base64url") };
+  return { ...payload, signature: sign(null, Buffer.from(canonicalForTest(payload)), privateKey).toString("base64url") };
 }
 
 test("verifies signed runtime attestation and marks only verified output trusted", () => {
@@ -42,7 +42,7 @@ test("issues short-lived digest-bound execution lease with Ed25519 signature", (
   const issue = createLeaseIssuer({ keyId, privateKey, clock, ttlMs: 120000 });
   const lease = issue({ taskId: "task-1", workspaceId: "workspace-1", payloadDigest: "a".repeat(64), capabilities: ["terminal.execute"] });
   const { signature, ...payload } = lease;
-  assert.equal(cryptoModule.verify(null, Buffer.from(canonicalForTest(payload)), publicKey, Buffer.from(signature, "base64url")), true);
+  assert.equal(verify(null, Buffer.from(canonicalForTest(payload)), publicKey, Buffer.from(signature, "base64url")), true);
   assert.equal(Date.parse(lease.expiresAt) - Date.parse(lease.issuedAt), 120000);
 });
 
