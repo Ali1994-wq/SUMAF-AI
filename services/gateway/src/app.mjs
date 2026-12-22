@@ -23,7 +23,7 @@ function safeError(error) {
   return typeof error?.message === "string" ? error.message : "Unexpected service error";
 }
 
-export function createGateway({ authClient, db, clock = () => new Date(), eventPollMs = 1000 }) {
+export function createGateway({ authClient, db, agentModel = null, clock = () => new Date(), eventPollMs = 1000 }) {
   const app = new Hono();
 
   app.use("*", async (c, next) => {
@@ -273,7 +273,7 @@ export function createGateway({ authClient, db, clock = () => new Date(), eventP
         (body.projectId !== null && body.projectId !== undefined && typeof body.projectId !== "string")) {
       return responseError(c, 400, "INVALID_AGENT_REQUEST", "workspaceId, goal and an idempotencyKey of 16-256 characters are required.");
     }
-    const model = c.get("agentModel");
+    const model = agentModel;
     if (!model) return responseError(c, 503, "AGENT_MODEL_UNAVAILABLE", "The agent model provider is not configured.");
     try {
       const member = await membership(c, body.workspaceId);
