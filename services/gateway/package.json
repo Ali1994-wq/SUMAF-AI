@@ -13,6 +13,7 @@
     "@sumaf-ai/policy": "workspace:*",
     "ajv": "^8.17.1",
     "hono": "^4.6.16",
-    "ajv-formats": "^3.0.1"
+    "ajv-formats": "^3.0.1",
+    "diff": "^7.0.0"
   }
 }
