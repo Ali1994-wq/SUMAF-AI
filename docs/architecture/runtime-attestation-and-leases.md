@@ -6,7 +6,8 @@
 - Canonical JSON signing input with recursively sorted object keys.
 - Attestation freshness window capped at five minutes.
 - Trusted internal result marked `verified: true` only after successful signature verification.
-- Ed25519 execution-lease issuance bound to task ID, workspace ID, SHA-256 payload digest and requested capabilities.
+- Ed25519 execution-lease issuance and verification bound to task ID, workspace ID, SHA-256 payload digest and requested capabilities.
+- Admission policy now requires the lease verifier's trusted internal `verified: true` result; an unsigned or merely well-formed lease is denied.
 - Lease TTL is configurable from one second to fifteen minutes; default is five minutes.
 - Private signing keys are injected into the control plane and must remain in a secret manager.
 
