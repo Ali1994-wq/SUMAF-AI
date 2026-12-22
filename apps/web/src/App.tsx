@@ -147,7 +147,7 @@ export default function App() {
   async function setupMega(){
     if(!token||!workspaceId)return;
     setMegaBusy(true);setMegaMessage("");
-    try{const result=await prepareMegaConnection(token,workspaceId);setMegaConnection(result.connection);setMegaMessage(result.nextStep);await refreshMegaStatus();}
+    try{const result=await prepareMegaConnection(token,workspaceId);setMegaConnection(result.connection);await refreshMegaStatus();setMegaMessage(result.nextStep);}
     catch(e:any){setMegaMessage(e.message);}
     finally{setMegaBusy(false);}
   }
@@ -190,8 +190,9 @@ export default function App() {
   async function generateProjectCode(spec:string){
     const project=projects.find(item=>item.id===projectId);
     if(!project||!client||!token||!userId)throw new Error("اختر مشروعاً قبل توليد الملفات.");
+    const currentFiles=await loadProjectFiles(client,workspaceId,projectId);
     const system="You are SUMAF AI Project Builder. Generate a coherent, secure multi-file implementation for the user's existing project. Project type: "+(project.project_type||"web_app")+". Return ONLY valid JSON with shape {\"files\":[{\"path\":\"relative/path\",\"content\":\"full file content\"}]}. Generate at most 12 files and at most 80KB total. Include a README and tests where appropriate. Never generate .env files, credentials, private keys, or arbitrary shell scripts. Use complete file contents, not diffs. For game projects extend the existing engine template. For large web apps use feature-oriented modules. Do not claim code was executed or tested.";
-    const result=await gateway<InferenceResponse>("/inference",token,{method:"POST",body:JSON.stringify({messages:[{role:"system",content:system},{role:"user",content:spec}],max_tokens:4096,temperature:0.1})});
+    const result=await gateway<InferenceResponse>("/inference",token,{method:"POST",body:JSON.stringify({messages:[{role:"system",content:system},{role:"user",content:"Implement this request in the existing project. Preserve unrelated files. Request: "+spec+"\nExisting file paths: "+currentFiles.map(file=>file.path).slice(0,40).join(", ")+"\nSelected file: "+(selectedFile?.path||"none")}],max_tokens:4096,temperature:0.1})});
     const files=parseGeneratedProjectFiles(result.reply);
     for(const file of files){
       const existing=await client.schema("sumaf_ai").from("project_files").select("id").eq("workspace_id",workspaceId).eq("project_id",projectId).eq("path",file.path).maybeSingle();
@@ -210,7 +211,7 @@ export default function App() {
     let currentConversation=conversationId;
     if(!currentConversation){const {data,error}=await client.schema("sumaf_ai").from("conversations").insert({workspace_id:workspaceId,user_id:userId,title:text.slice(0,80),model_name:"sumaf-core"}).select("id").single();if(error)throw error;currentConversation=data.id;setConversationId(data.id);}
     const {error:userMessageError}=await client.schema("sumaf_ai").from("conversation_messages").insert({conversation_id:currentConversation,workspace_id:workspaceId,user_id:userId,role:"user",content:text,model_name:"sumaf-core"});if(userMessageError)throw userMessageError;
-    const buildIntent=Boolean(projectId)&&(/(?:\b(?:build|create|generate|implement|develop|make)\b)|(?:ابن|ابني|أنشئ|انشئ|اصنع|طوّر|طور|برمج).{0,40}(?:تطبيق|لعبة|مشروع|نظام|موقع)|(?:تطبيق|لعبة|مشروع|نظام|موقع).{0,40}(?:ابن|ابني|أنشئ|انشئ|اصنع|طوّر|طور|برمج)/i.test(text));
+    const buildIntent=Boolean(projectId)&&(/(?:\\b(?:build|create|generate|implement|develop|make)\\b).{0,80}\\b(?:app|game|project|feature|module|website|system|screen)\\b|\\b(?:app|game|project|feature|module|website|system|screen)\\b.{0,80}\\b(?:build|create|generate|implement|develop|make)\\b|(?:ابن|ابني|بناء|أنشئ|انشئ|إنشاء|انشاء|اصنع|طوّر|طور|برمج|صمم).{0,60}(?:تطبيق|لعبة|مشروع|نظام|موقع|ميزة|وحدة|صفحة)|(?:تطبيق|لعبة|مشروع|نظام|موقع|ميزة|وحدة|صفحة).{0,60}(?:ابن|ابني|بناء|أنشئ|انشئ|إنشاء|انشاء|اصنع|طوّر|طور|برمج|صمم)/i.test(text));
     let assistantReply:string;let inference:InferenceResponse;
     if(buildIntent){
       const generated=await generateProjectCode(text);inference=generated.result;
