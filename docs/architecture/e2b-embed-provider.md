@@ -17,7 +17,7 @@ The Android phone remains a client and optional local development device. It is 
 
 `services/sandbox/src/e2b-embed-provider.mjs` is a server-side adapter contract. It:
 - accepts only fixed script command IDs (`python.script`, `node.script`); no arbitrary shell command or model-provided command string;
-- verifies signed runtime attestation and signed task lease through trusted injected verifiers;
+- verifies signed host attestation and signed task lease through trusted injected verifiers;\n- requires a second, fresh signed per-sandbox attestation matching the created sandbox ID and exact resource limits before writing files or executing code;
 - calls the fail-closed admission policy before provisioning;
 - requires an atomic persistent one-time lease-consumption callback;
 - materializes only bounded, validated workspace files;
