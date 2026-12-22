@@ -30,6 +30,7 @@ function setup(overrides = {}) {
   const calls = { create: 0, write: [], run: [], kill: 0, consume: 0 };
   const sandbox = {
     sandboxId: "sbx-test",
+    signedAttestation: { sandbox: true },
     files: { write: async (...args) => calls.write.push(args) },
     commands: { run: async (...args) => { calls.run.push(args); return { exitCode: 0, stdout: "42\n", stderr: "" }; } },
     kill: async () => { calls.kill += 1; }
@@ -37,7 +38,7 @@ function setup(overrides = {}) {
   const provider = createE2BEmbedProvider({
     templateId: "sumaf-python-pinned",
     clock: () => now,
-    verifyAttestation: () => attestation,
+    verifyAttestation: () => ({ ...attestation, sandboxId: "sbx-test", enforcedLimits: spec.limits }),
     verifyLease: () => lease,
     consumeLease: async () => { calls.consume += 1; return true; },
     sandboxFactory: async (config) => { calls.create += 1; calls.config = config; return sandbox; },
