@@ -10,9 +10,14 @@ const here = dirname(fileURLToPath(import.meta.url));
 const ajv = new Ajv2020({ allErrors: true, strict: true });
 addFormats(ajv);
 
+const validators = new Map();
+
 function validator(name) {
-  const schema = JSON.parse(readFileSync(resolve(here, "../schemas", name), "utf8"));
-  return ajv.compile(schema);
+  if (!validators.has(name)) {
+    const schema = JSON.parse(readFileSync(resolve(here, "../schemas", name), "utf8"));
+    validators.set(name, ajv.compile(schema));
+  }
+  return validators.get(name);
 }
 
 test("task request accepts a scoped, versioned request", () => {
