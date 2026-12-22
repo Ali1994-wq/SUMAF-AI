@@ -33,7 +33,7 @@ export default function App() {
     <header className="ide-topbar">
       <div className="ide-brand"><div className="brand-mark small">S</div><div><b>SUMAF AI</b><span>AI DEVELOPMENT WORKSPACE</span></div></div>
       <div className="ide-project"><Folder size={15}/><select value={projectId} onChange={e=>setProjectId(e.target.value)}><option value="">اختر المشروع</option>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select><ChevronDown size={13}/></div>
-      <div className="ide-actions"><span className="online-dot"/> متصل <button className="icon-button" title="تسجيل الخروج" onClick={()=>supabase.auth.signOut()}><LogOut size={16}/></button></div>
+      <div className="ide-actions"><span className="online-dot"/> متصل <button className="icon-button" title="تسجيل الخروج" onClick={()=>{void supabase?.auth.signOut();}}><LogOut size={16}/></button></div>
     </header>
     <div className="ide-body">
       {leftOpen&&<aside className="ide-explorer">
