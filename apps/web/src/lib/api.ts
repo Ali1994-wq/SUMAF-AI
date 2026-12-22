@@ -162,3 +162,10 @@ export async function loadLatestVideoGeneration(client:any,workspaceId:string,pr
   if(error)throw error;
   return (data||null) as VideoGenerationJob|null;
 }
+
+export type WebSearchResult = { title: string; url: string; snippet: string };
+export async function searchWeb(token: string, workspaceId: string, query: string, limit = 5) {
+  return gateway<{ search: { query: string; provider: string; results: WebSearchResult[] }; traceId: string }>(
+    "/api/v1/search", token, { method: "POST", body: JSON.stringify({ workspaceId, query, limit }) }
+  );
+}
