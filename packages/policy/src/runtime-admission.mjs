@@ -37,7 +37,7 @@ export function evaluateExecutionAdmission(spec, runtime, { now = new Date() } =
   }
 
   const lease = runtime.lease;
-  if (!lease || lease.taskId !== spec.taskId || lease.workspaceId !== spec.workspaceId ||
+  if (!lease || lease.verified !== true || lease.taskId !== spec.taskId || lease.workspaceId !== spec.workspaceId ||
       lease.payloadDigest !== spec.payloadDigest ||
       !Array.isArray(lease.capabilities) || !lease.capabilities.includes("terminal.execute")) {
     return deny("RUNTIME_LEASE_MISMATCH", "The runtime lease must bind the exact task, workspace, digest and capability.");
