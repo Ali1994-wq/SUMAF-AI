@@ -13,6 +13,10 @@ test("workspace connects to existing SUMAF schema and provides integrated chat a
   assert.match(source, /project_files/);
   assert.match(source, /sandbox="allow-scripts"/);
   assert.match(source, /activeWorkTab/);
+  assert.match(source, /importProjectFiles/);
+  assert.match(source, /fileInputRef\.current\?\.click\(\)/);
+  assert.match(source, /Terminal غير متصل/);
+  assert.match(source, /disabled title="يتطلب ربط Runtime آمن/);
   assert.match(source, /إنشاء مشروع/);
   assert.match(api, /schema\("sumaf_ai"\)/);
   assert.match(api, /fetchPublicRepoSnapshot/);
