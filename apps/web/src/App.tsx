@@ -222,7 +222,7 @@ export default function App() {
       const generated=await generateProjectCode(text);inference=generated.result;
       assistantReply="تم توليد وحفظ "+generated.count+" ملفاً في المشروع. راجع الملفات في المستكشف والمحرر. لم يتم تشغيل الكود أو إجراء build بعد؛ يلزم توصيل Sandbox آمن لاختبار المشروع.";
     }else{
-      const history=[...messages.slice(-18).map(m=>({role:m.role,content:m.text})),{role:"user",content:text}];
+      const history:Array<{role:string;content:string}>=[...messages.slice(-18).map(m=>({role:m.role,content:m.text})),{role:"user",content:text}];
       const latestMessage=history.at(-1);if(selectedFile&&latestMessage)latestMessage.content+="\n\nSelected project file: "+selectedFile.path+"\n"+selectedFile.content.slice(0,5000);
       const searchIntent=/(ابحث|بحث|مصادر|مراجع|روابط|آخر|احدث|أحدث|حديث|حالياً|حاليا|اليوم|هذا الأسبوع|هذا الشهر|تحقق من|تأكد من|ما الجديد|آخر الأخبار|according to|sources|citations|references|latest|current|today|this week|research|look up|search the web)/i.test(text);
       let sourceBlock="";
