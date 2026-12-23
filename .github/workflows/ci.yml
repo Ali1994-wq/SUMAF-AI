@@ -22,8 +22,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - name: Install dependencies
         run: pnpm install --no-frozen-lockfile
+      - name: Test Termux runtime executor
+        run: python -m unittest discover -s services/runtime-agent -p 'test*.py' -v
       - name: Typecheck protocol
         run: pnpm --filter @sumaf-ai/protocol typecheck
       - name: Validate protocol schemas

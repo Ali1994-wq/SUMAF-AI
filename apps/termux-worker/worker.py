@@ -1,8 +1,26 @@
 #!/usr/bin/env python
 import csv, io, json, os, re, sys, time, urllib.request, urllib.error, hashlib, subprocess
+from pathlib import Path
 from datetime import datetime, timezone
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+_EXECUTOR_CANDIDATES = [
+    Path(BASE_DIR) / "repo-build" / "services" / "runtime-agent",
+    Path(BASE_DIR) / "services" / "runtime-agent",
+    Path(__file__).resolve().parents[2] / "services" / "runtime-agent",
+]
+for _candidate in _EXECUTOR_CANDIDATES:
+    if (_candidate / "termux_executor.py").is_file():
+        sys.path.insert(0, str(_candidate))
+        break
+try:
+    from termux_executor import workspace_operation, run_project_command, ExecutorError
+except ImportError:
+    workspace_operation = run_project_command = None
+    class ExecutorError(ValueError):
+        pass
+
+WORKSPACE_BASE = Path(BASE_DIR) / "workspaces"
 
 BASE = "https://bafggqlzhykdjejvbcko.supabase.co/functions/v1/sumaf-ai-gateway"
 TOKEN_PATH = os.path.join(os.path.dirname(__file__), "worker.token")
@@ -118,24 +136,165 @@ HANDLERS={"static_code_review":static_code_review,"static_data_profile":static_d
           "static_analysis":static_analysis,"pwd":local_pwd,"node_version":node_version,
           "python_version":python_version,"git_version":git_version}
 
+PROJECT_TASK_KEYS = {"workspace_operation", "project_command"}
+MAX_SYNC_FILES = 30
+MAX_SYNC_BYTES = 5 * 1024 * 1024
+IGNORED_SYNC_DIRS = {".git", ".ssh", ".aws", ".config", ".secrets", "secrets",
+                     "credentials", "node_modules", ".cache", ".next", ".turbo",
+                     ".vite", "coverage", "dist", "build", "__pycache__", ".tmp"}
+IGNORED_SYNC_NAMES = {".env", ".env.local", ".env.production", ".npmrc", ".pypirc", ".netrc"}
+SECRET_SUFFIXES = {".pem", ".key", ".p12", ".pfx", ".jks", ".keystore"}
+PROJECT_ID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$", re.I)
+
+
+def project_workspace(project_id):
+    if not isinstance(project_id, str) or not PROJECT_ID_RE.fullmatch(project_id):
+        raise ExecutorError("PROJECT_ID_REQUIRED")
+    WORKSPACE_BASE.mkdir(parents=True, exist_ok=True)
+    base = WORKSPACE_BASE.resolve(strict=True)
+    root = base / project_id
+    if root.is_symlink():
+        raise ExecutorError("PROJECT_WORKSPACE_SYMLINK_DENIED")
+    root.mkdir(parents=True, exist_ok=True)
+    resolved = root.resolve(strict=True)
+    if resolved == base or base not in resolved.parents:
+        raise ExecutorError("PROJECT_WORKSPACE_OUTSIDE_ROOT")
+    return resolved
+
+
+def _safe_sync_path(path):
+    if not isinstance(path, str) or not path or path.startswith("/") or "\\" in path or "\x00" in path:
+        raise ExecutorError("INVALID_PROJECT_PATH")
+    parts = path.split("/")
+    if any(part in ("", ".", "..") or part.lower() in IGNORED_SYNC_DIRS or part.lower() in IGNORED_SYNC_NAMES for part in parts):
+        raise ExecutorError("PROTECTED_PROJECT_PATH")
+    if Path(path).suffix.lower() in SECRET_SUFFIXES:
+        raise ExecutorError("PROTECTED_PROJECT_PATH")
+    return path
+
+
+def materialize_project_snapshot(root, files):
+    if not isinstance(files, list) or len(files) > MAX_SYNC_FILES:
+        raise ExecutorError("PROJECT_SNAPSHOT_LIMIT_EXCEEDED")
+    snapshot = {}
+    total = 0
+    for item in files:
+        if not isinstance(item, dict):
+            raise ExecutorError("INVALID_PROJECT_SNAPSHOT")
+        path = _safe_sync_path(item.get("path"))
+        content = item.get("content")
+        if not isinstance(content, str):
+            raise ExecutorError("INVALID_PROJECT_SNAPSHOT")
+        size = len(content.encode("utf-8"))
+        total += size
+        if size > 1_000_000 or total > MAX_SYNC_BYTES:
+            raise ExecutorError("PROJECT_SNAPSHOT_LIMIT_EXCEEDED")
+        workspace_operation(str(root), "write", path, content=content)
+        snapshot[path] = hashlib.sha256(content.encode("utf-8")).hexdigest()
+    return snapshot
+
+
+def collect_project_changes(root, snapshot):
+    changes = []
+    total = 0
+    current_paths = set()
+    for current, dirs, filenames in os.walk(root, followlinks=False):
+        dirs[:] = [d for d in dirs if d.lower() not in IGNORED_SYNC_DIRS
+                   and not os.path.islink(os.path.join(current, d))]
+        for filename in filenames:
+            full = os.path.join(current, filename)
+            if os.path.islink(full) or filename.lower() in IGNORED_SYNC_NAMES:
+                continue
+            path = os.path.relpath(full, root).replace(os.sep, "/")
+            try:
+                _safe_sync_path(path)
+                if os.path.getsize(full) > 1_000_000:
+                    continue
+                with open(full, "rb") as stream:
+                    raw = stream.read(1_000_001)
+                if len(raw) > 1_000_000:
+                    continue
+                content = raw.decode("utf-8")
+            except (OSError, UnicodeDecodeError, ExecutorError):
+                continue
+            current_paths.add(path)
+            digest = hashlib.sha256(raw).hexdigest()
+            if snapshot.get(path) == digest:
+                continue
+            total += len(raw)
+            if len(changes) >= MAX_SYNC_FILES or total > MAX_SYNC_BYTES:
+                raise ExecutorError("PROJECT_CHANGESET_LIMIT_EXCEEDED")
+            suffix = Path(path).suffix.lower().lstrip(".")
+            changes.append({"path": path, "content": content, "language": suffix or "plaintext"})
+    for deleted in sorted(set(snapshot) - current_paths):
+        if len(changes) >= MAX_SYNC_FILES:
+            raise ExecutorError("PROJECT_CHANGESET_LIMIT_EXCEEDED")
+        changes.append({"path": deleted, "deleted": True})
+    return changes
+
+
+def execute_project_task(claim, key):
+    if workspace_operation is None or run_project_command is None:
+        raise ExecutorError("TERMUX_EXECUTOR_MODULE_UNAVAILABLE")
+    task = claim.get("task") or {}
+    root = project_workspace(task.get("project_id"))
+    snapshot = materialize_project_snapshot(root, claim.get("files", []))
+    context = task.get("input_context") or {}
+    approved = claim.get("execution_authorized") is True
+    if key == "workspace_operation":
+        operation = context.get("operation")
+        result = workspace_operation(
+            str(root), operation, context.get("path", ""),
+            content=context.get("content"), destination=context.get("destination"),
+            approval_granted=approved
+        )
+    elif key == "project_command":
+        result = run_project_command(
+            str(root), context.get("argv"),
+            cwd=context.get("cwd", "."),
+            timeout_seconds=context.get("timeout_seconds", 120),
+            approval_granted=approved
+        )
+    else:
+        raise ExecutorError("EXECUTOR_KEY_NOT_ALLOWED")
+    changes = collect_project_changes(root, snapshot)
+    return result, changes
+
+
 def process_task(claim):
     task=claim["task"]; key=claim.get("command_key","")
     lease=claim.get("lease_token","")
     try:
-        if key not in HANDLERS: raise ValueError("EXECUTOR_KEY_NOT_ALLOWED")
-        result=HANDLERS[key](task.get("input_context") or {})
-        if key == "static_code_review" and result.get("checks", {}).get("input_present") is False:
-            raise ValueError("STATIC_REVIEW_SOURCE_MISSING")
+        file_changes=[]
+        if key in PROJECT_TASK_KEYS:
+            result,file_changes=execute_project_task(claim,key)
+            status="completed" if result.get("ok",True) else "failed"
+            exit_code=int(result.get("exit_code",0 if status=="completed" else 1))
+            tests={"project_snapshot":"loaded","file_sync":"pending","files_changed":len(file_changes)}
+            executor_name="sumaf-termux-project-executor"
+        else:
+            if key not in HANDLERS: raise ValueError("EXECUTOR_KEY_NOT_ALLOWED")
+            result=HANDLERS[key](task.get("input_context") or {})
+            if key == "static_code_review" and result.get("checks", {}).get("input_present") is False:
+                raise ValueError("STATIC_REVIEW_SOURCE_MISSING")
+            status="completed"; exit_code=0
+            tests={"static_checks":"passed","code_executed":False}
+            executor_name="sumaf-termux-static-worker"
         stdout=json.dumps(result,ensure_ascii=False)
-        request("/worker/complete",{"task_id":task["id"],"lease_token":lease,"status":"completed","exit_code":0,
-                "stdout":stdout,"stderr":"","tests":{"static_checks":"passed","code_executed":False},
-                "metadata":{"executor":"sumaf-termux-static-worker","executor_version":"0.3.1","command_key":key}})
-        log("completed task="+task["id"]+" executor="+key)
+        response=request("/worker/complete",{
+            "task_id":task["id"],"lease_token":lease,"status":status,"exit_code":exit_code,
+            "stdout":stdout,"stderr":str(result.get("stderr",""))[:12000],
+            "tests":tests,"file_changes":file_changes,
+            "metadata":{"executor":executor_name,"executor_version":"0.4.0",
+                        "command_key":key,"project_id":task.get("project_id")}
+        })
+        log("completed task="+task["id"]+" executor="+key+" status="+status+
+            " synced="+str(response.get("synced_file_changes",0)))
     except Exception as exc:
         try:
             request("/worker/complete",{"task_id":task["id"],"lease_token":lease,"status":"failed","exit_code":1,
-                    "stdout":"","stderr":str(exc)[:1000],"tests":{"static_checks":"failed"},
-                    "metadata":{"executor":"sumaf-termux-static-worker","command_key":key}})
+                    "stdout":"","stderr":str(exc)[:1000],"tests":{"execution":"failed"},"file_changes":[],
+                    "metadata":{"executor":"sumaf-termux-worker","executor_version":"0.4.0","command_key":key}})
         except Exception as completion_error:
             log("completion_failed task="+task.get("id","?")+" err="+str(completion_error))
         log("task_failed task="+task.get("id","?")+" err="+str(exc))
@@ -143,7 +302,7 @@ def process_task(claim):
 def main():
     if not os.path.isfile(TOKEN_PATH): raise SystemExit("worker.token is missing")
     last_heartbeat=0
-    log("worker_start id="+WORKER_ID+" mode=static_safe_execution")
+    log("worker_start id="+WORKER_ID+" mode=project_scoped_termux_execution")
     while True:
         try:
             now=time.time()

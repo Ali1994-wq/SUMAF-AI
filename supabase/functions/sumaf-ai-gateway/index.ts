@@ -57,7 +57,7 @@ Deno.serve(async(req:Request)=>{
   if(route==="heartbeat"){
    const {error}=await admin.schema("sumaf_ai").from("worker_credentials").update({last_seen_at:new Date().toISOString()}).eq("id",worker.id);
    if(error)return json(503,{ok:false,code:"WORKER_HEARTBEAT_FAILED"});
-   await admin.schema("sumaf_ai").from("runtime_services").update({status:"healthy",last_health_check:new Date().toISOString(),config:{worker_id:worker.id,scopes:worker.scopes,executor:"static_safe_execution"}}).eq("workspace_id",worker.workspace_id).eq("service_key","task_worker");
+   await admin.schema("sumaf_ai").from("runtime_services").update({status:"healthy",last_health_check:new Date().toISOString(),config:{worker_id:worker.id,scopes:worker.scopes,executor:"termux_project_executor",project_scoped:true}}).eq("workspace_id",worker.workspace_id).eq("service_key","task_worker");
    return json(200,{ok:true,worker_id:worker.id,workspace_id:worker.workspace_id,scopes:worker.scopes});
   }
   if(route==="claim"){
@@ -73,7 +73,7 @@ Deno.serve(async(req:Request)=>{
   }
   if(route==="complete"){
    if(!worker.scopes.includes("complete"))return json(403,{ok:false,code:"WORKER_SCOPE_DENIED"});
-   const raw=await req.text();if(raw.length>48000)return json(413,{ok:false,code:"WORKER_RESULT_TOO_LARGE"});
+   const raw=await req.text();if(raw.length>5_500_000)return json(413,{ok:false,code:"WORKER_RESULT_TOO_LARGE"});
    let body:Record<string,unknown>;try{body=JSON.parse(raw);}catch{return json(400,{ok:false,code:"INVALID_JSON"});}
    const leaseToken=typeof body.lease_token==="string"?body.lease_token:"";
    const taskId=typeof body.task_id==="string"?body.task_id:"";
@@ -81,12 +81,28 @@ Deno.serve(async(req:Request)=>{
    const safeText=(v:unknown,n:number)=>typeof v==="string"?v.slice(0,n):"";
    const exitCode=Number.isInteger(body.exit_code)?Number(body.exit_code):null;
    const status=body.status==="completed"&&exitCode===0?"completed":"failed";
+   const rawChanges=Array.isArray(body.file_changes)?body.file_changes:[];
+   if(rawChanges.length>30)return json(422,{ok:false,code:"FILE_CHANGE_BATCH_TOO_LARGE"});
+   let totalFileBytes=0;
+   const fileChanges:Record<string,unknown>[]=[];
+   for(const item of rawChanges){
+    if(!item||typeof item!=="object"||Array.isArray(item))return json(422,{ok:false,code:"INVALID_FILE_CHANGE"});
+    const change=item as Record<string,unknown>;
+    if(typeof change.path!=="string"||change.path.length<1||change.path.length>240)return json(422,{ok:false,code:"INVALID_FILE_CHANGE_PATH"});
+    if(change.deleted===true){fileChanges.push({path:change.path,deleted:true});continue;}
+    if(typeof change.content!=="string")return json(422,{ok:false,code:"INVALID_FILE_CHANGE_CONTENT"});
+    const bytes=new TextEncoder().encode(change.content).length;
+    if(bytes>1_000_000)return json(413,{ok:false,code:"PROJECT_FILE_TOO_LARGE"});
+    totalFileBytes+=bytes;if(totalFileBytes>5_242_880)return json(413,{ok:false,code:"FILE_CHANGE_BATCH_TOO_LARGE"});
+    fileChanges.push({path:change.path,content:change.content,language:safeText(change.language,40)||"plaintext"});
+   }
    const {data,error}=await admin.schema("sumaf_ai").rpc("complete_worker_task",{
     p_worker_id:worker.id,p_workspace_id:worker.workspace_id,p_task_id:taskId,
     p_lease_hash:await sha256(leaseToken),p_status:status,p_exit_code:exitCode,
     p_stdout:safeText(body.stdout,24000),p_stderr:safeText(body.stderr,12000),
     p_tests:body.tests&&typeof body.tests==="object"&&!Array.isArray(body.tests)?scrub(body.tests):{},
-    p_metadata:body.metadata&&typeof body.metadata==="object"&&!Array.isArray(body.metadata)?scrub(body.metadata):{}
+    p_metadata:body.metadata&&typeof body.metadata==="object"&&!Array.isArray(body.metadata)?scrub(body.metadata):{},
+    p_file_changes:fileChanges
    });
    if(error){console.error("WORKER_COMPLETE_ERROR",error.code,error.message);return json(error.code==="P0002"?409:500,{ok:false,code:"WORKER_COMPLETION_FAILED",db_code:error.code??"unknown"});}
    return json(200,{ok:true,...(data as Record<string,unknown>)});
@@ -146,7 +162,7 @@ Deno.serve(async(req:Request)=>{
   const localAgentOnline=!deviceCheck.error&&deviceCheck.data?.status==="online"&&deviceAge<=120000;
   const taskWorkerOnline=!workerCheck.error&&workerCheck.data?.status==="active"&&workerAge<=90000&&(!workerCheck.data.expires_at||new Date(workerCheck.data.expires_at).getTime()>checkedAt);
   if(!deviceCheck.error)await admin.schema("sumaf_ai").from("runtime_services").update({status:localAgentOnline?"healthy":"offline",last_health_check:new Date().toISOString(),config:{mode:"read_only",commands_enabled:false,last_seen_at:deviceCheck.data?.last_seen_at??null,heartbeat_age_seconds:Number.isFinite(deviceAge)?Math.floor(deviceAge/1000):null}}).eq("workspace_id",workspace.id).eq("service_key","local_agent");
-  if(!workerCheck.error)await admin.schema("sumaf_ai").from("runtime_services").update({status:taskWorkerOnline?"healthy":"offline",last_health_check:new Date().toISOString(),config:{executor:"static_safe_execution",last_seen_at:workerCheck.data?.last_seen_at??null,heartbeat_age_seconds:Number.isFinite(workerAge)?Math.floor(workerAge/1000):null}}).eq("workspace_id",workspace.id).eq("service_key","task_worker");
+  if(!workerCheck.error)await admin.schema("sumaf_ai").from("runtime_services").update({status:taskWorkerOnline?"healthy":"offline",last_health_check:new Date().toISOString(),config:{executor:"termux_project_executor",project_scoped:true,last_seen_at:workerCheck.data?.last_seen_at??null,heartbeat_age_seconds:Number.isFinite(workerAge)?Math.floor(workerAge/1000):null}}).eq("workspace_id",workspace.id).eq("service_key","task_worker");
   if(!ready)await admin.schema("sumaf_ai").from("runtime_services").update({status:"degraded",last_health_check:new Date().toISOString(),config:{secret_configured:secretPresent,secret_name:"OPENROUTER_API_KEY",policy_enabled:policyCheck.data?.enabled===true,model_active:modelCheck.data?.status==="active",smoke_test:"blocked",mode:"stateless"}}).eq("workspace_id",workspace.id).eq("service_key","llm_inference");
   return json(200,{ok:true,service:"sumaf-ai-gateway",version:50,inference:inferenceStatus,local_agent:deviceCheck.error?"unknown":(localAgentOnline?"online_read_only":"offline"),task_worker:workerCheck.error?"unknown":(taskWorkerOnline?"online":"offline"),inference_secret_present:secretPresent,policy_enabled:policyCheck.data?.enabled===true,model_active:modelCheck.data?.status==="active",openrouter_smoke_test:smoke,drift_monitor:"async_queue_pg_cron_5m",concept_drift:"unverifiable_without_outcome_labels",timestamp:new Date().toISOString()});
  }
@@ -295,7 +311,7 @@ Deno.serve(async(req:Request)=>{
  }
  // Task intake: task type determines execution scope; clients cannot elevate the mode.
  if(req.method==="POST"&&route==="tasks"&&parent!=="approvals"){
-  const raw=await req.text();if(raw.length>32768)return json(413,{ok:false,code:"TASK_REQUEST_TOO_LARGE"});
+  const raw=await req.text();if(raw.length>5_500_000)return json(413,{ok:false,code:"TASK_REQUEST_TOO_LARGE"});
   let body:Record<string,unknown>;try{body=JSON.parse(raw);}catch{return json(400,{ok:false,code:"INVALID_JSON"});}
   const title=typeof body.title==="string"?body.title.trim().slice(0,200):"";
   const taskType=typeof body.task_type==="string"?body.task_type:"";
@@ -304,13 +320,36 @@ Deno.serve(async(req:Request)=>{
    code_change:"scoped_write",translation_migration:"scoped_write",
    command:"scoped_write",deployment:"scoped_write",network_access:"scoped_write",
    secret_access:"scoped_write",model_training:"scoped_write",rag_ingestion:"scoped_write",
-   app_build:"scoped_write"
+   app_build:"scoped_write",workspace_operation:"plan_diff",
+   workspace_destructive:"scoped_write",project_command:"scoped_write"
   };
   if(title.length<3||!taskModes[taskType])return json(422,{ok:false,code:"INVALID_TASK_TITLE_OR_TYPE",allowed_task_types:Object.keys(taskModes)});
   const projectId=typeof body.project_id==="string"?body.project_id:null;
   if(projectId&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(projectId))return json(422,{ok:false,code:"INVALID_PROJECT_ID"});
   const context=body.input_context===undefined?{}:body.input_context;
   if(!context||typeof context!=="object"||Array.isArray(context))return json(422,{ok:false,code:"INPUT_CONTEXT_MUST_BE_OBJECT"});
+  if(["workspace_operation","workspace_destructive","project_command"].includes(taskType)&&!projectId)return json(422,{ok:false,code:"PROJECT_ID_REQUIRED_FOR_LOCAL_EXECUTION"});
+  const taskText=(value:unknown,max:number)=>typeof value==="string"?value.slice(0,max):"";
+  let taskContext:Record<string,unknown>=scrub(context) as Record<string,unknown>;
+  if(taskType==="workspace_operation"){
+   const operation=String((context as any).operation??"");
+   if(!["list","read","write","mkdir"].includes(operation)||typeof (context as any).path!=="string"||
+      (operation==="write"&&(typeof (context as any).content!=="string"||new TextEncoder().encode((context as any).content).length>1_000_000)))return json(422,{ok:false,code:"INVALID_WORKSPACE_OPERATION"});
+   taskContext={operation,path:taskText((context as any).path,240),...(operation==="write"?{content:(context as any).content}:{})};
+  }
+  if(taskType==="workspace_destructive"){
+   const operation=String((context as any).operation??"");
+   if(!["delete","move"].includes(operation)||typeof (context as any).path!=="string"||
+      (operation==="move"&&typeof (context as any).destination!=="string"))return json(422,{ok:false,code:"INVALID_DESTRUCTIVE_WORKSPACE_OPERATION"});
+   taskContext={operation,path:taskText((context as any).path,240),...(operation==="move"?{destination:taskText((context as any).destination,240)}:{})};
+  }
+  if(taskType==="project_command"){
+   const argv=(context as any).argv;
+   if(!Array.isArray(argv)||argv.length<1||argv.length>80||!argv.every((arg:unknown)=>typeof arg==="string"&&arg.length<=4000)||
+      ((context as any).cwd!==undefined&&typeof (context as any).cwd!=="string")||
+      ((context as any).timeout_seconds!==undefined&&(!Number.isInteger((context as any).timeout_seconds)||(context as any).timeout_seconds<1||(context as any).timeout_seconds>600)))return json(422,{ok:false,code:"INVALID_PROJECT_COMMAND"});
+   taskContext={argv:argv.map((arg:string)=>arg),cwd:taskText((context as any).cwd??".",240),timeout_seconds:Number((context as any).timeout_seconds)||120};
+  }
   let assignedAgentId:string|null=null;
   if(body.agent_id!==undefined&&body.agent_id!==null){
    if(typeof body.agent_id!=="string"||! /^[0-9a-f-]{36}$/i.test(body.agent_id))return json(422,{ok:false,code:"INVALID_AGENT_ID"});
@@ -320,7 +359,7 @@ Deno.serve(async(req:Request)=>{
   }
   const {data,error}=await admin.schema("sumaf_ai").rpc("create_task_request",{
    p_workspace_id:workspace.id,p_user_id:userData.user.id,p_project_id:projectId,
-   p_title:title,p_task_type:taskType,p_execution_mode:taskModes[taskType],p_input_context:scrub(context)
+   p_title:title,p_task_type:taskType,p_execution_mode:taskModes[taskType],p_input_context:taskContext
   });
   if(error){console.error("TASK_CREATE_ERROR",error.code,error.message);return json(error.code==="23503"?422:500,{ok:false,code:"TASK_CREATE_FAILED",db_code:error.code??"unknown"});}
   if(assignedAgentId){
@@ -352,7 +391,46 @@ Deno.serve(async(req:Request)=>{
    console.error("APPROVAL_DECISION_ERROR",code,error.message);
    return json(status,{ok:false,code:code==="P0002"?"APPROVAL_NOT_FOUND":code==="P0001"?"APPROVAL_ALREADY_DECIDED":code==="42501"?"ADMIN_APPROVAL_REQUIRED":"APPROVAL_DECISION_FAILED"});
   }
-  return json(200,{ok:true,...(data as Record<string,unknown>)});
+  let execution:Record<string,unknown>={status:"not_applicable"};
+  if(decision==="approved"){
+   const {data:approvalRow}=await admin.schema("sumaf_ai").from("approvals").select("task_id").eq("id",approvalId).eq("decision","approved").maybeSingle();
+   if(approvalRow?.task_id){
+    const {data:approvedTask}=await admin.schema("sumaf_ai").from("tasks").select("id,task_type,input_context").eq("id",approvalRow.task_id).eq("workspace_id",workspace.id).maybeSingle();
+    const context=(approvedTask?.input_context&&typeof approvedTask.input_context==="object"?approvedTask.input_context:{}) as Record<string,unknown>;
+    if(approvedTask?.task_type==="command"&&typeof context.server_id==="string"&&typeof context.tool_name==="string"&&typeof context.provider==="string"){
+     const serverId=context.server_id,toolName=context.tool_name,provider=context.provider;
+     try{
+      const {data:server}=await admin.schema("sumaf_ai").from("mcp_servers").select("id,provider,endpoint_url").eq("id",serverId).eq("workspace_id",workspace.id).eq("user_id",userData.user.id).eq("status","active").maybeSingle();
+      if(!server||server.provider!==provider)throw new Error("MCP_SERVER_NOT_AVAILABLE");
+      const {data:grant}=await admin.schema("sumaf_ai").from("mcp_tool_permissions").select("access_mode,enabled").eq("server_id",serverId).eq("tool_name",toolName).maybeSingle();
+      if(!grant?.enabled||grant.access_mode!=="write")throw new Error("MCP_WRITE_PERMISSION_REVOKED");
+      const {data:secret}=await admin.schema("sumaf_ai").rpc("read_integration_secret",{p_workspace_id:workspace.id,p_user_id:userData.user.id,p_provider:provider});
+      if(typeof secret!=="string"||secret.length<8)throw new Error("MCP_PROVIDER_CREDENTIAL_MISSING");
+      const advertised=await callMcp(server.endpoint_url,secret,"tools/list",{});
+      const selected=(advertised.tools??[]).find((tool:any)=>tool.name===toolName);
+      if(!selected)throw new Error("MCP_TOOL_NOT_FOUND");
+      const args=context.arguments&&typeof context.arguments==="object"&&!Array.isArray(context.arguments)?context.arguments as Record<string,unknown>:{};
+      const response=await callMcp(server.endpoint_url,secret,"tools/call",{name:toolName,arguments:args});
+      const status=response?.isError===true?"failed":"completed";
+      const storedResult={provider,tool_name:toolName,result:scrub(response)};
+      const {error:updateError}=await admin.schema("sumaf_ai").from("tasks").update({status,result:storedResult,completed_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",approvedTask.id).eq("workspace_id",workspace.id);
+      if(updateError)throw new Error("MCP_RESULT_STORE_FAILED");
+      await admin.schema("sumaf_ai").from("audit_events").insert({actor_user_id:userData.user.id,event_type:"mcp.tool.executed",resource_type:"task",resource_id:approvedTask.id,details:{provider,tool_name:toolName,status}});
+      execution={status,provider,tool_name:toolName,result:scrub(response)};
+     }catch(e){
+      const code=String((e as Error).message??"MCP_EXECUTION_FAILED").slice(0,160);
+      await admin.schema("sumaf_ai").from("tasks").update({status:"failed",result:{ok:false,code},completed_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",approvedTask.id).eq("workspace_id",workspace.id);
+      await admin.schema("sumaf_ai").from("audit_events").insert({actor_user_id:userData.user.id,event_type:"mcp.tool.execution_failed",resource_type:"task",resource_id:approvedTask.id,details:{provider,tool_name:toolName,code}});
+      execution={status:"failed",provider,tool_name:toolName,code};
+     }
+    }else if(approvedTask&&["project_command","workspace_destructive"].includes(approvedTask.task_type)){
+     execution={status:"queued_for_termux_worker",task_id:approvedTask.id};
+    }else{
+     execution={status:"approval_recorded",task_id:approvedTask?.id??null};
+    }
+   }
+  }
+  return json(200,{ok:true,...(data as Record<string,unknown>),execution});
  }
  if(req.method==="POST"&&route==="diagnostics"){
   const raw=await req.text();if(raw.length>65536)return json(413,{ok:false,code:"DIAGNOSTIC_TOO_LARGE"});
@@ -516,7 +594,7 @@ Deno.serve(async(req:Request)=>{
    "Ask at most one focused clarification only when an essential detail prevents a useful answer. Otherwise make a reasonable, explicitly stated assumption and proceed.",
    "For coding and project work, inspect the existing project context before proposing changes; preserve unrelated files and explain exactly what changed and what remains untested.",
    "Classify requests as conversation/research, project or website generation, file/code editing, SQL/schema generation, live database migration, connected-platform operation, deployment, or local-device execution.",
-   "For ordinary project creation and file generation or editing, use create_project and write_project_files to save changes directly in the selected workspace project so they appear in Studio. If no project is selected, list_projects and ask one focused clarification or create a clearly named project when the user requested a new one. Inspect existing files with search_project_context before editing. Never queue ordinary file or project generation for approval. queue_task is only for privileged external-platform changes, production database migrations, deployments, arbitrary device commands, or other operations requiring elevated permissions.",
+   "For ordinary Studio project creation and file generation or editing, use create_project and write_project_files so changes appear directly in Studio. For local Termux file operations, use queue_task with workspace_operation and a real project_id; for local tests, builds and package commands use project_command, which requires server-side approval. Destructive local file operations use workspace_destructive and require approval. Never provide an absolute root or approval flag. For connected external apps, use only registered MCP tools with explicit per-tool grants; read tools may execute directly, while write tools create an approval request and execute once after an administrator approves.",
    "For SQL generation, return safe PostgreSQL migration content and explain assumptions. Never claim generated SQL was applied. Never run DDL or DML against a live database through model output or a browser client.",
    "Only use a provider integration when it is connected for this user and workspace and its verified scopes cover the requested action. If no compatible integration exists, explain the missing connection and provide a safe SQL/file artifact or setup instructions.",
    "Sensitive, destructive, permission-changing, secret, production migration, and deployment operations require explicit approval and trusted server-side enforcement. Never expose tokens, service-role keys, or secrets to the model or browser.",
@@ -532,7 +610,7 @@ Deno.serve(async(req:Request)=>{
    {type:"function",function:{name:"map_lookup",description:"Find a location and return coordinates and an OpenStreetMap URL.",parameters:{type:"object",properties:{place:{type:"string"}},required:["place"],additionalProperties:false}}},
     {type:"function",function:{name:"create_project",description:"Create a project in the authenticated workspace. Use for ordinary project creation; this does not connect a Git repository or deploy anything.",parameters:{type:"object",properties:{name:{type:"string"},description:{type:"string"},project_type:{type:"string",enum:["web_app","large_web_app","game_2d","game_3d","godot_2d","flutter_app"]}},required:["name"],additionalProperties:false}}},
     {type:"function",function:{name:"write_project_files",description:"Create or update bounded text files directly in an authorized Studio project. Use for ordinary code and file generation; this does not execute code, run builds, deploy, or apply SQL.",parameters:{type:"object",properties:{project_id:{type:"string"},mode:{type:"string",enum:["create","update","upsert"]},files:{type:"array",minItems:1,maxItems:30,items:{type:"object",properties:{path:{type:"string"},content:{type:"string"},language:{type:"string"}},required:["path","content"],additionalProperties:false}}},required:["project_id","files"],additionalProperties:false}}},
-   {type:"function",function:{name:"queue_task",description:"Queue only privileged external or production operations that require approval. Never use for ordinary project files or studio edits.",parameters:{type:"object",properties:{title:{type:"string"},task_type:{type:"string",enum:["analysis","data_analysis","code_review","translation_migration","command","deployment","model_training","rag_ingestion"]},project_id:{type:"string"},input_context:{type:"object"}},required:["title","task_type","input_context"],additionalProperties:false}}},
+   {type:"function",function:{name:"queue_task",description:"Queue a bounded Termux project operation or a privileged external/production operation. For project file read/list/write/mkdir use workspace_operation with project_id and relative path. For delete/move use workspace_destructive (approval required). For tests/build/package commands use project_command with argv array (no shell; approval required). Never provide an absolute project root or approval flag; the worker resolves the project workspace from the trusted project ID and the server approval record.",parameters:{type:"object",properties:{title:{type:"string"},task_type:{type:"string",enum:["analysis","data_analysis","code_review","translation_migration","command","deployment","model_training","rag_ingestion","workspace_operation","workspace_destructive","project_command"]},project_id:{type:"string"},input_context:{type:"object"}},required:["title","task_type","input_context"],additionalProperties:false}}},
    {type:"function",function:{name:"list_projects",description:"List projects in the current SUMAF workspace.",parameters:{type:"object",properties:{},additionalProperties:false}}},
    {type:"function",function:{name:"runtime_status",description:"Read SUMAF AI runtime service status.",parameters:{type:"object",properties:{},additionalProperties:false}}},
    {type:"function",function:{name:"list_integrations",description:"List verified connected integrations and their granted scopes. Never returns credentials.",parameters:{type:"object",properties:{},additionalProperties:false}}},
@@ -666,13 +744,34 @@ Deno.serve(async(req:Request)=>{
        result={ok:true,provider:server.provider,tool_name:toolName,result:scrub(response)};status="succeeded";
       }
      }else if(fn==="queue_task"){
-      const title=typeof args.title==="string"?args.title.trim().slice(0,200):"",taskType=typeof args.task_type==="string"?args.task_type:"",allowed=["analysis","data_analysis","code_review","translation_migration","command","deployment","model_training","rag_ingestion"];
+      const title=typeof args.title==="string"?args.title.trim().slice(0,200):"",taskType=typeof args.task_type==="string"?args.task_type:"";
+      const allowed=["analysis","data_analysis","code_review","translation_migration","command","deployment","model_training","rag_ingestion","workspace_operation","workspace_destructive","project_command"];
       const projectId=typeof args.project_id==="string"?args.project_id:null,context=args.input_context&&typeof args.input_context==="object"&&!Array.isArray(args.input_context)?args.input_context:{};
       if(title.length<3||!allowed.includes(taskType))throw new Error("INVALID_TASK_REQUEST");
       if(projectId&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(projectId))throw new Error("INVALID_PROJECT_ID");
-      const mode=({analysis:"read_only",data_analysis:"read_only",code_review:"plan_diff",translation_migration:"scoped_write",command:"scoped_write",deployment:"scoped_write",model_training:"scoped_write",rag_ingestion:"scoped_write"} as Record<string,string>)[taskType];
-      const {data,error}=await admin.schema("sumaf_ai").rpc("create_task_request",{p_workspace_id:workspace.id,p_user_id:userData.user.id,p_project_id:projectId,p_title:title,p_task_type:taskType,p_execution_mode:mode,p_input_context:scrub(context)});
-      if(error)throw new Error("TASK_CREATE_FAILED_"+(error.code??"UNKNOWN"));result={ok:true,...(data as Record<string,unknown>),execution_status:"queued_or_approval_required",execution_claimed:false,note:"Task record created; task execution is not confirmed."};status="succeeded";
+      if(["workspace_operation","workspace_destructive","project_command"].includes(taskType)&&!projectId)throw new Error("PROJECT_ID_REQUIRED_FOR_LOCAL_EXECUTION");
+      const taskText=(value:unknown,max:number)=>typeof value==="string"?value.slice(0,max):"";
+      let taskContext:Record<string,unknown>=scrub(context) as Record<string,unknown>;
+      if(taskType==="workspace_operation"){
+       const operation=String((context as any).operation??"");
+       if(!["list","read","write","mkdir"].includes(operation)||typeof (context as any).path!=="string"||
+          (operation==="write"&&(typeof (context as any).content!=="string"||new TextEncoder().encode((context as any).content).length>1_000_000)))throw new Error("INVALID_WORKSPACE_OPERATION");
+       taskContext={operation,path:taskText((context as any).path,240),...(operation==="write"?{content:(context as any).content}:{})};
+      }
+      if(taskType==="workspace_destructive"){
+       const operation=String((context as any).operation??"");
+       if(!["delete","move"].includes(operation)||typeof (context as any).path!=="string"||
+          (operation==="move"&&typeof (context as any).destination!=="string"))throw new Error("INVALID_DESTRUCTIVE_WORKSPACE_OPERATION");
+       taskContext={operation,path:taskText((context as any).path,240),...(operation==="move"?{destination:taskText((context as any).destination,240)}:{})};
+      }
+      if(taskType==="project_command"){
+       const argv=(context as any).argv;
+       if(!Array.isArray(argv)||argv.length<1||argv.length>80||!argv.every((arg:unknown)=>typeof arg==="string"&&arg.length<=4000))throw new Error("INVALID_PROJECT_COMMAND");
+       taskContext={argv:argv.map((arg:string)=>arg),cwd:taskText((context as any).cwd??".",240),timeout_seconds:Number((context as any).timeout_seconds)||120};
+      }
+      const mode=({analysis:"read_only",data_analysis:"read_only",code_review:"plan_diff",translation_migration:"scoped_write",command:"scoped_write",deployment:"scoped_write",model_training:"scoped_write",rag_ingestion:"scoped_write",workspace_operation:"plan_diff",workspace_destructive:"scoped_write",project_command:"scoped_write"} as Record<string,string>)[taskType];
+      const {data,error}=await admin.schema("sumaf_ai").rpc("create_task_request",{p_workspace_id:workspace.id,p_user_id:userData.user.id,p_project_id:projectId,p_title:title,p_task_type:taskType,p_execution_mode:mode,p_input_context:taskContext});
+      if(error)throw new Error("TASK_CREATE_FAILED_"+(error.code??"UNKNOWN"));result={ok:true,...(data as Record<string,unknown>),execution_status:"queued_or_approval_required",execution_claimed:false,note:"Task record created; worker execution is not confirmed."};status="succeeded";
      }
     }catch(e){result={ok:false,code:String((e as Error)?.message??"TOOL_FAILED").slice(0,160)};status="failed";}
     }while(status==="failed"&&attempts<2&&retryableReadOnly.has(String(fn))&&/(?:FETCH|NETWORK|TIMEOUT|HTTP_5\d\d|HTTP_429|CONNECTION|FAILED_5\d\d)/i.test(String(result.code??"")));
@@ -708,6 +807,11 @@ Deno.serve(async(req:Request)=>{
   await admin.schema("sumaf_ai").from("telemetry_events").insert({workspace_id:workspace.id,model_name:"sumaf-core",model_version:"2026-12-22",feature_schema_version:"chat-v1",event_type:"inference",trace_id:traceId,metrics:{latency_ms:Date.now()-started,agent_rounds:round,tool_call_count:toolCallCount,agent_limit_reached:limitReached,input_tokens:Number(usage.prompt_tokens)||0,output_tokens:Number(usage.completion_tokens)||0,total_tokens:Number(usage.total_tokens)||0,input_chars:messages.reduce((n,x)=>n+x.content.length,0),user_message_chars:messages.filter(x=>x.role==="user").reduce((n,x)=>n+x.content.length,0),message_count:messages.length},dimensions:{provider:providerName,model:modelForRequest,modality:"text",api_key_source:apiKeySource,agent_id:agent?.id??null,agent_type:agent?.agent_type??null,agent_routing:agent?(agentId?"explicit":"automatic"):"general",request_intent:requestIntent}});
   await admin.schema("sumaf_ai").from("runtime_services").update({status:"healthy",last_health_check:new Date().toISOString(),config:{secret_configured:true,secret_name:apiKeySource==="user_vault"?"user_vault":"OPENROUTER_API_KEY",smoke_test:"passed",provider:providerName,model:modelForRequest,last_trace_id:traceId}}).eq("workspace_id",workspace.id).eq("service_key","llm_inference");
   await admin.schema("sumaf_ai").from("runtime_services").update({status:"healthy",last_health_check:new Date().toISOString(),config:{provider:providerName,model:modelForRequest,last_trace_id:traceId,request_intent:requestIntent,agent_type:agent?.agent_type??null,agent_rounds:round,tool_call_count:toolCallCount}}).eq("workspace_id",workspace.id).eq("service_key","agent_orchestration");
+  return json(200,{ok:true,trace_id:traceId,provider:providerName,model:modelForRequest,model_version:"2026-12-22",request_intent:requestIntent,identity:"SUMAF AI",agent:agent?{id:agent.id,name:agent.name,agent_type:agent.agent_type,routing:agentId?"explicit":"automatic"}:null,reply,tool_invocations:toolAudit,agent_rounds:round,tool_call_count:toolCallCount,agent_limit_reached:limitReached,usage:{input_tokens:Number(usage.prompt_tokens)||0,output_tokens:Number(usage.completion_tokens)||0,total_tokens:Number(usage.total_tokens)||0},latency_ms:Date.now()-started});
+ }
+ if(req.method==="POST")return json(403,{ok:false,code:"READ_ONLY_MODE",message:"This gateway does not execute writes, commands, training or deployments."});
+ return json(404,{ok:false,code:"NOT_FOUND"});
+});",last_health_check:new Date().toISOString(),config:{provider:providerName,model:modelForRequest,last_trace_id:traceId,request_intent:requestIntent,agent_type:agent?.agent_type??null,agent_rounds:round,tool_call_count:toolCallCount}}).eq("workspace_id",workspace.id).eq("service_key","agent_orchestration");
   return json(200,{ok:true,trace_id:traceId,provider:providerName,model:modelForRequest,model_version:"2026-12-22",request_intent:requestIntent,identity:"SUMAF AI",agent:agent?{id:agent.id,name:agent.name,agent_type:agent.agent_type,routing:agentId?"explicit":"automatic"}:null,reply,tool_invocations:toolAudit,agent_rounds:round,tool_call_count:toolCallCount,agent_limit_reached:limitReached,usage:{input_tokens:Number(usage.prompt_tokens)||0,output_tokens:Number(usage.completion_tokens)||0,total_tokens:Number(usage.total_tokens)||0},latency_ms:Date.now()-started});
  }
  if(req.method==="POST")return json(403,{ok:false,code:"READ_ONLY_MODE",message:"This gateway does not execute writes, commands, training or deployments."});
