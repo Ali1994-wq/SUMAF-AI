@@ -352,13 +352,33 @@ Deno.serve(async(req:Request)=>{
   if(modelError||!model)return json(503,{ok:false,code:"LLM_MODEL_NOT_ACTIVE"});
   if(typeof body.messages!=="object"||!Array.isArray(body.messages)||body.messages.length<1||body.messages.length>20)
    return json(422,{ok:false,code:"MESSAGES_ARRAY_REQUIRED",max_messages:20});
-  const messages:Array<{role:string,content:string}>=[];
+  const messages:Array<{role:string,content:any}>=[];
   for(const item of body.messages as unknown[]){
    if(!item||typeof item!=="object"||Array.isArray(item))return json(422,{ok:false,code:"INVALID_MESSAGE"});
    const m=item as Record<string,unknown>;
-   if(!["user","assistant"].includes(String(m.role))||typeof m.content!=="string"||!m.content.trim()||m.content.length>12000)
-    return json(422,{ok:false,code:"MESSAGE_ROLE_OR_CONTENT_INVALID"});
-   messages.push({role:String(m.role),content:m.content});
+   if(!["user","assistant"].includes(String(m.role)))return json(422,{ok:false,code:"MESSAGE_ROLE_OR_CONTENT_INVALID"});
+   if(typeof m.content==="string"&&m.content.trim()&&m.content.length<=12000){messages.push({role:String(m.role),content:m.content});continue;}
+   if(m.role!=="user"||!Array.isArray(m.content)||m.content.length<2||m.content.length>5)return json(422,{ok:false,code:"MESSAGE_CONTENT_INVALID"});
+   const parts:Array<Record<string,unknown>>=[];let textChars=0,imageCount=0;
+   for(const part of m.content as unknown[]){
+    if(!part||typeof part!=="object"||Array.isArray(part))return json(422,{ok:false,code:"INVALID_CONTENT_PART"});
+    const p=part as Record<string,unknown>;
+    if(p.type==="text"&&typeof p.text==="string"){textChars+=p.text.length;if(textChars>12000)return json(413,{ok:false,code:"MESSAGE_TEXT_TOO_LARGE"});parts.push({type:"text",text:p.text});continue;}
+    if(p.type==="image_url"&&p.image_url&&typeof p.image_url==="object"&&!Array.isArray(p.image_url)){
+     const imageUrl=(p.image_url as Record<string,unknown>).url;
+     if(typeof imageUrl!=="string"||++imageCount>2)return json(422,{ok:false,code:"INVALID_IMAGE_ATTACHMENT"});
+     let parsed:URL;try{parsed=new URL(imageUrl);}catch{return json(422,{ok:false,code:"INVALID_IMAGE_URL"});}
+     const expectedHost=new URL(supabaseUrl).host;
+     const prefix="/storage/v1/object/sign/sumaf-ai-media/"+workspace.id+"/"+userData.user.id+"/";
+     if(parsed.protocol!=="https:"||parsed.host!==expectedHost||!parsed.pathname.startsWith(prefix)||!parsed.searchParams.has("token"))
+      return json(403,{ok:false,code:"IMAGE_ATTACHMENT_SCOPE_REJECTED"});
+     parts.push({type:"image_url",image_url:{url:imageUrl}});
+     continue;
+    }
+    return json(422,{ok:false,code:"UNSUPPORTED_CONTENT_PART"});
+   }
+   if(!textChars||!imageCount)return json(422,{ok:false,code:"TEXT_AND_IMAGE_REQUIRED"});
+   messages.push({role:"user",content:parts});
   }
   if(body.audio!==undefined)return json(422,{ok:false,code:"AUDIO_INPUT_NOT_SUPPORTED",message:"Voice is transcribed locally with open-source Whisper; send text to this endpoint."});
 
