@@ -400,8 +400,8 @@ Deno.serve(async(req:Request)=>{
   const modelMetrics=model.metrics&&typeof model.metrics==="object"&&!Array.isArray(model.metrics)?model.metrics as Record<string,unknown>:{};
   const fastModel=typeof modelMetrics.fast_model==="string"&&/^[a-z0-9._-]+\/[a-z0-9._:-]+$/i.test(modelMetrics.fast_model)?modelMetrics.fast_model:"openai/gpt-4o-mini";
   const advancedModel=typeof modelMetrics.upstream_model==="string"&&/^[a-z0-9._-]+\/[a-z0-9._:-]+$/i.test(modelMetrics.upstream_model)?modelMetrics.upstream_model:"openai/gpt-4o-mini";
-  const requestText=messages.filter(m=>m.role==="user").map(m=>typeof m.content==="string"?m.content:"").join("\\n");
-  const complexRequest=/(?:\\b(?:code|coding|debug|refactor|architecture|database|sql|migration|build|deploy|agent|research|analyze|analyse|reason|plan)\\b|كود|برمجة|برمج|مشروع|نظام|قاعدة بيانات|قواعد البيانات|استعلام|ترحيل|هندسة|تصميم|تحليل|بحث|خطة|اختبار|تصحيح|إصلاح|تعديل|بناء|نشر)/i.test(requestText)||requestText.length>1800||messages.some(m=>Array.isArray(m.content)&&m.content.some((part:any)=>part?.type==="image_url"));
+  const requestText=messages.filter(m=>m.role==="user").map(m=>typeof m.content==="string"?m.content:"").join("\n");
+  const complexRequest=/(?:\b(?:code|coding|debug|refactor|architecture|database|sql|migration|build|deploy|agent|research|analyze|analyse|reason|plan)\b|كود|برمجة|برمج|مشروع|نظام|قاعدة بيانات|قواعد البيانات|استعلام|ترحيل|هندسة|تصميم|تحليل|بحث|خطة|اختبار|تصحيح|إصلاح|تعديل|بناء|نشر)/i.test(requestText)||requestText.length>1800||messages.some(m=>Array.isArray(m.content)&&m.content.some((part:any)=>part?.type==="image_url"));
   if(providerName==="openrouter")modelForRequest=complexRequest?advancedModel:fastModel;
   const configuredEffort=typeof modelMetrics.reasoning_effort==="string"?modelMetrics.reasoning_effort:"high";
   const reasoningEffort=complexRequest?configuredEffort:"medium";
