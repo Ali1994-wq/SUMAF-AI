@@ -6,7 +6,7 @@ insert into sumaf_ai.command_allowlist
   (command_pattern, platform, working_directory_scope, network_required, enabled)
 values
   ('workspace_operation', 'linux', 'project_root', false, true),
-  ('project_command', 'linux', 'project_root', false, true)
+  ('project_command', 'linux', 'project_root', true, true)
 on conflict (command_pattern) do update
 set working_directory_scope = excluded.working_directory_scope,
     network_required = excluded.network_required,
@@ -101,12 +101,17 @@ begin
       'reason','PROJECT_ID_REQUIRED_FOR_LOCAL_EXECUTION');
   end if;
 
+  v_authorized := v_task.execution_mode='scoped_write' and exists (
+    select 1 from sumaf_ai.approvals a
+    where a.task_id=v_task.id and a.decision='approved'
+  );
+
   if not exists (
     select 1 from sumaf_ai.command_allowlist c
     where c.command_pattern=v_command
       and c.platform in ('linux','any')
       and c.enabled=true
-      and c.network_required=false
+      and (c.network_required=false or (v_command='project_command' and v_authorized))
       and (
         v_command not in ('workspace_operation','project_command')
         or c.working_directory_scope='project_root'
@@ -129,7 +134,7 @@ begin
     where pf.workspace_id=p_workspace_id and pf.project_id=v_task.project_id
       and pf.path !~* '(^|/)(\.git|\.ssh|\.aws|\.config|\.secrets|secrets|credentials|node_modules|\.env([^/]*)?)($|/)'
       and pf.path !~* '\.(pem|key|p12|pfx|jks|keystore)$';
-    if v_file_count>30 or v_file_bytes>5242880 then
+    if v_file_count>200 or v_file_bytes>5242880 then
       update sumaf_ai.tasks set status='escalated',
         escalation_reason='PROJECT_SNAPSHOT_LIMIT_EXCEEDED', updated_at=now()
       where id=v_task.id;
@@ -146,11 +151,6 @@ begin
       and pf.path !~* '(^|/)(\.git|\.ssh|\.aws|\.config|\.secrets|secrets|credentials|node_modules|\.env([^/]*)?)($|/)'
       and pf.path !~* '\.(pem|key|p12|pfx|jks|keystore)$';
   end if;
-
-  v_authorized := v_task.execution_mode='scoped_write' and exists (
-    select 1 from sumaf_ai.approvals a
-    where a.task_id=v_task.id and a.decision='approved'
-  );
 
   update sumaf_ai.tasks
   set status='running', claimed_by_worker_id=p_worker_id,
@@ -239,7 +239,7 @@ begin
   if not found then raise exception 'EXECUTION_RUN_NOT_FOUND' using errcode='P0002'; end if;
 
   if p_file_changes is not null then
-    if jsonb_typeof(p_file_changes)<>'array' or jsonb_array_length(p_file_changes)>30 then
+    if jsonb_typeof(p_file_changes)<>'array' or jsonb_array_length(p_file_changes)>200 then
       raise exception 'INVALID_FILE_CHANGE_BATCH' using errcode='22023';
     end if;
     if jsonb_array_length(p_file_changes)>0 and v_task.project_id is null then
