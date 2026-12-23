@@ -12,7 +12,7 @@ function displayMessageText(value:string){return value.split(/(\`\`\`[\s\S]*?\`\
 
 const INTEGRATION_CATALOG = [
   {id:"supabase",name:"Supabase",group:"البنية الخلفية",kind:"api",description:"ربط مشروع وقاعدة بيانات Supabase باستخدام Personal Access Token."},
-  {id:"github",name:"GitHub",group:"التطوير",kind:"provider_oauth",description:"ربط حساب GitHub والوصول إلى المستودعات الخاصة والعامة عبر Fine-grained PAT."},
+  {id:"github",name:"GitHub",group:"التطوير",kind:"api",description:"ربط حساب GitHub والوصول إلى المستودعات الخاصة والعامة عبر Fine-grained PAT."},
   {id:"google",name:"Google",group:"الحسابات والملفات",kind:"oauth",provider:"google",description:"ربط هوية Google عبر OAuth."},
   {id:"google_drive",name:"Google Drive",group:"الحسابات والملفات",kind:"provider_oauth",description:"طلب صلاحية الملفات التي ينشئها أو يفتحها التطبيق عبر Google Drive."},
   {id:"mega",name:"MEGA Cloud",group:"التخزين",kind:"mega",description:"ربط مساحة MEGA عبر وكيل محلي موثوق وMEGAcmd."},
