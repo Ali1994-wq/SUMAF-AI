@@ -51,7 +51,7 @@ test("main screen keeps chat simple and removes workspace panels", () => {
   assert.match(pdfHelper, /MAX_PDF_PAGES = 20/);
   assert.match(pdfHelper, /MAX_EXTRACTED_CHARS = 18000/);
   assert.match(pdfHelper, /pdfjs-dist@\$\{PDFJS_VERSION\}\/build/);
-  assert.match(pdfHelper, /OCR غير مدعوم حالياً/);
+  assert.match(pdfHelper, /TESSERACT_VERSION = "6.0.1"/);\n  assert.match(pdfHelper, /createWorker\("ara\\+eng"/);\n  assert.match(pdfHelper, /extractScannedPdfText/);\n  assert.match(pdfHelper, /MAX_OCR_PAGES = 5/);\n  assert.match(pdfHelper, /extractImageText/);\n  assert.match(source, /extractImageText\(file/);\n  assert.match(source, /aria-live="polite"/);
   assert.match(source, /imageMimeByType/);
   assert.match(source, /file.type\|\|""/);
   assert.match(source, /imageMimeByExt\[ext\]\|\|imageMimeByType/);
