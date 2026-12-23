@@ -389,7 +389,9 @@ Deno.serve(async(req:Request)=>{
   const {data:secret}=await admin.schema("sumaf_ai").rpc("read_integration_secret",{p_workspace_id:workspace.id,p_user_id:userData.user.id,p_provider:server.provider});
   if(typeof secret!=="string"||secret.length<8)return json(409,{ok:false,code:"PROVIDER_CREDENTIAL_UNAVAILABLE"});
   let available:any;try{available=await callMcp(server.endpoint_url,secret,"tools/list",{});}catch(e){return json(502,{ok:false,code:"MCP_DISCOVERY_FAILED",detail:String((e as Error).message??"MCP_ERROR").slice(0,160)});}
-  if(!(available.tools??[]).some((tool:any)=>tool.name===toolName))return json(404,{ok:false,code:"MCP_TOOL_NOT_FOUND"});
+  const selectedTool=(available.tools??[]).find((tool:any)=>tool.name===toolName);
+  if(!selectedTool)return json(404,{ok:false,code:"MCP_TOOL_NOT_FOUND"});
+  if(accessMode==="read"&&selectedTool.annotations?.readOnlyHint!==true)return json(403,{ok:false,code:"MCP_TOOL_NOT_DECLARED_READ_ONLY",message:"Only tools explicitly marked readOnlyHint=true can receive direct read grants."});
   const {data:permission,error}=await admin.schema("sumaf_ai").from("mcp_tool_permissions").upsert({server_id:serverId,tool_name:toolName,access_mode:accessMode,enabled:true,granted_by:userData.user.id},{onConflict:"server_id,tool_name"}).select("id,server_id,tool_name,access_mode,enabled").single();
   if(error)return json(500,{ok:false,code:"MCP_PERMISSION_SAVE_FAILED"});
   await admin.schema("sumaf_ai").from("audit_events").insert({actor_user_id:userData.user.id,event_type:"mcp.permission.granted",resource_type:"mcp_tool",resource_id:permission.id,details:{provider:server.provider,tool_name:toolName,access_mode:accessMode}});
@@ -560,7 +562,7 @@ Deno.serve(async(req:Request)=>{
        const available=await callMcp(server.endpoint_url,secret,"tools/list",{});
        const {data:grants}=await admin.schema("sumaf_ai").from("mcp_tool_permissions").select("tool_name,access_mode").eq("server_id",server.id).eq("enabled",true);
        const allowed=new Set((grants??[]).filter((grant:any)=>grant.access_mode==="read").map((grant:any)=>grant.tool_name));
-       discovered.push({server_id:server.id,provider:server.provider,tools:(available.tools??[]).filter((tool:any)=>allowed.has(tool.name)).map((tool:any)=>({name:tool.name,description:tool.description,inputSchema:tool.inputSchema}))});
+       discovered.push({server_id:server.id,provider:server.provider,tools:(available.tools??[]).filter((tool:any)=>allowed.has(tool.name)&&tool.annotations?.readOnlyHint===true).map((tool:any)=>({name:tool.name,description:tool.description,inputSchema:tool.inputSchema,annotations:tool.annotations}))});
       }
       result={ok:true,servers:discovered,write_tools_require_approval:true};status="succeeded";
      }else if(fn==="mcp_call_tool"){
@@ -569,12 +571,16 @@ Deno.serve(async(req:Request)=>{
       if(serverError||!server)throw new Error("MCP_SERVER_NOT_FOUND");
       const {data:grant,error:grantError}=await admin.schema("sumaf_ai").from("mcp_tool_permissions").select("access_mode,enabled").eq("server_id",serverId).eq("tool_name",toolName).maybeSingle();
       if(grantError||!grant?.enabled)throw new Error("MCP_TOOL_NOT_GRANTED");
+      const {data:secret}=await admin.schema("sumaf_ai").rpc("read_integration_secret",{p_workspace_id:workspace.id,p_user_id:userData.user.id,p_provider:server.provider});
+      if(typeof secret!=="string"||secret.length<8)throw new Error("MCP_PROVIDER_CREDENTIAL_MISSING");
+      const advertised=await callMcp(server.endpoint_url,secret,"tools/list",{});
+      const selected=(advertised.tools??[]).find((tool:any)=>tool.name===toolName);
+      if(!selected)throw new Error("MCP_TOOL_NOT_FOUND");
+      if(grant.access_mode==="read"&&selected.annotations?.readOnlyHint!==true)throw new Error("MCP_TOOL_NOT_DECLARED_READ_ONLY");
       if(grant.access_mode!=="read"){
        const {data:task,error:taskError}=await admin.schema("sumaf_ai").rpc("create_task_request",{p_workspace_id:workspace.id,p_user_id:userData.user.id,p_project_id:null,p_title:"طلب تنفيذ MCP: "+toolName,p_task_type:"command",p_execution_mode:"scoped_write",p_input_context:{provider:server.provider,server_id:server.id,tool_name:toolName,arguments:scrub(toolArgs)}});
        if(taskError)throw new Error("MCP_WRITE_APPROVAL_REQUEST_FAILED");result={ok:false,code:"MCP_WRITE_REQUIRES_APPROVAL",approval_task:task};status="blocked";
       }else{
-       const {data:secret}=await admin.schema("sumaf_ai").rpc("read_integration_secret",{p_workspace_id:workspace.id,p_user_id:userData.user.id,p_provider:server.provider});
-       if(typeof secret!=="string"||secret.length<8)throw new Error("MCP_PROVIDER_CREDENTIAL_MISSING");
        const response=await callMcp(server.endpoint_url,secret,"tools/call",{name:toolName,arguments:toolArgs});
        result={ok:true,provider:server.provider,tool_name:toolName,result:scrub(response)};status="succeeded";
       }
