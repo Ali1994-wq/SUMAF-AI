@@ -77,7 +77,7 @@ export default function App() {
   const [remoteDevices,setRemoteDevices]=useState<RemoteDevice[]>([]); const [remoteWorkers,setRemoteWorkers]=useState<RemoteWorker[]>([]); const [remoteLoading,setRemoteLoading]=useState(false); const [remoteError,setRemoteError]=useState(""); const [localCheckBusy,setLocalCheckBusy]=useState(false); const [localCheckOutput,setLocalCheckOutput]=useState(""); const [localCheckError,setLocalCheckError]=useState("");
   const [historyItems,setHistoryItems] = useState<Array<{id:string;title:string;updated_at:string;is_pinned:boolean;is_locked:boolean;project_id:string|null}>>([]); const [historyBusy,setHistoryBusy] = useState(false); const [historySelectedId,setHistorySelectedId] = useState<string|null>(null); const [historyProjectId,setHistoryProjectId] = useState(""); const [historyActionBusy,setHistoryActionBusy] = useState(false); const [historyNotice,setHistoryNotice] = useState(""); const [currentConversationLocked,setCurrentConversationLocked] = useState(false);
   const [busy,setBusy] = useState(false); const [error,setError] = useState("");
-  const [chatSplit,setChatSplit]=useState(36); const [studioSplit,setStudioSplit]=useState(68);
+  const [chatSplit,setChatSplit]=useState(28); const [studioSplit,setStudioSplit]=useState(80);
   const [workspaces,setWorkspaces] = useState<Workspace[]>([]); const [workspaceId,setWorkspaceId] = useState("");
   const [projects,setProjects] = useState<Project[]>([]); const [projectId,setProjectId] = useState("");
   const [newProjectName,setNewProjectName] = useState("");
