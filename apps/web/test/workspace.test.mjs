@@ -178,7 +178,12 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(styles, /\.sumaf-side-menu/);
   assert.match(styles, /\.menu-trigger/);
 
-  assert.match(source, /إنشاء مشروع/);
+  assert.match(source, /const fileIntent=/);
+  assert.match(source, /const databaseIntent=/);
+  assert.match(source, /const liveDatabaseIntent=/);
+  assert.match(source, /const implementationIntent=/);
+  assert.match(source, /supabase\\/migrations/);
+  assert.doesNotMatch(source, /newProjectFormOpen/);
   assert.match(source, /توليد فيديو بالوصف/);
   assert.match(source, /SUMAF IMAGE STUDIO/);
   assert.match(source, /searchImages\(token,workspaceId,imagePrompt.trim\(\)\)/);
