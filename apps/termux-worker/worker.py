@@ -137,7 +137,7 @@ HANDLERS={"static_code_review":static_code_review,"static_data_profile":static_d
           "python_version":python_version,"git_version":git_version}
 
 PROJECT_TASK_KEYS = {"workspace_operation", "project_command"}
-MAX_SYNC_FILES = 30
+MAX_SYNC_FILES = 200
 MAX_SYNC_BYTES = 5 * 1024 * 1024
 IGNORED_SYNC_DIRS = {".git", ".ssh", ".aws", ".config", ".secrets", "secrets",
                      "credentials", "node_modules", ".cache", ".next", ".turbo",
@@ -173,10 +173,30 @@ def _safe_sync_path(path):
     return path
 
 
+def clean_untracked_project_files(root, tracked_paths):
+    for current, dirs, filenames in os.walk(root, topdown=True, followlinks=False):
+        dirs[:] = [d for d in dirs if d.lower() not in IGNORED_SYNC_DIRS
+                   and not os.path.islink(os.path.join(current, d))]
+        for filename in filenames:
+            full = os.path.join(current, filename)
+            if os.path.islink(full) or filename.lower() in IGNORED_SYNC_NAMES:
+                continue
+            path = os.path.relpath(full, root).replace(os.sep, "/")
+            try:
+                _safe_sync_path(path)
+            except ExecutorError:
+                continue
+            if path not in tracked_paths:
+                try:
+                    os.remove(full)
+                except OSError:
+                    raise ExecutorError("UNTRACKED_PROJECT_FILE_CLEANUP_FAILED")
+
+
 def materialize_project_snapshot(root, files):
     if not isinstance(files, list) or len(files) > MAX_SYNC_FILES:
         raise ExecutorError("PROJECT_SNAPSHOT_LIMIT_EXCEEDED")
-    snapshot = {}
+    validated = []
     total = 0
     for item in files:
         if not isinstance(item, dict):
@@ -189,6 +209,10 @@ def materialize_project_snapshot(root, files):
         total += size
         if size > 1_000_000 or total > MAX_SYNC_BYTES:
             raise ExecutorError("PROJECT_SNAPSHOT_LIMIT_EXCEEDED")
+        validated.append((path, content))
+    clean_untracked_project_files(root, {path for path, _ in validated})
+    snapshot = {}
+    for path, content in validated:
         workspace_operation(str(root), "write", path, content=content)
         snapshot[path] = hashlib.sha256(content.encode("utf-8")).hexdigest()
     return snapshot
