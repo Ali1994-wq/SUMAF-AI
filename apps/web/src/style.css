@@ -274,3 +274,14 @@
 .studio-create-project-inline{width:100%;max-width:none;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;align-items:center;padding:7px 10px;margin:0;background:#101a29;border-bottom:1px solid #263449}
 .studio-create-project-inline button{grid-column:auto;white-space:nowrap}
 @media(max-width:420px){.studio-create-project-inline{grid-template-columns:1fr 1fr}.studio-create-project-inline button{grid-column:1/-1}}
+
+/* Draggable workspace dividers */
+.splitter{position:relative;z-index:5;display:flex;align-items:center;justify-content:center;touch-action:none;user-select:none;background:#101c2c;outline:none;transition:background .15s;}
+.splitter:hover,.splitter:active{background:#29415d;}
+.splitter-chat{width:7px;cursor:col-resize;border-left:1px solid #263449;border-right:1px solid #263449;}
+.splitter-studio{height:7px;cursor:row-resize;border-top:1px solid #263449;border-bottom:1px solid #263449;}
+.splitter span{display:block;border-radius:5px;background:#7186a2;opacity:.65;}
+.splitter-chat span{width:3px;height:34px;}
+.splitter-studio span{width:42px;height:3px;}
+.splitter:hover span,.splitter:active span{opacity:1;background:#d1b16e;}
+@media(max-width:760px){.ide-body{grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(250px,${chatSplit}fr) 7px minmax(390px,${100-chatSplit}fr)!important;}.splitter-chat{width:100%;height:7px;cursor:row-resize;border:0;border-top:1px solid #263449;border-bottom:1px solid #263449;}.splitter-chat span{width:42px;height:3px;}.workspace-right{grid-template-rows:minmax(245px,${studioSplit}fr) 7px minmax(145px,${100-studioSplit}fr)!important;}}
