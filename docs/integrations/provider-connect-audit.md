@@ -90,3 +90,30 @@ The route is a design target only, not a live endpoint. Each provider console mu
 6. Run unit/security tests, provider sandbox tests, CI, and production callback smoke tests before marking any provider as connected.
 
 **Status:** audit and design baseline only. No live OAuth callback, provider app registration, Client ID, Client Secret, or provider connection is claimed by this document.
+
+
+## Phase 1 OAuth implementation scope
+
+The first server implementation intentionally enables only the providers whose current authorization flow has been explicitly configured in code:
+
+- Google Drive (Google OAuth; confidential web client)
+- OneDrive (Microsoft identity platform; confidential web client)
+- Slack (OAuth v2; PKCE must be enabled in the Slack app configuration)
+- Dropbox (OAuth code + PKCE public-client flow)
+- Zoom (OAuth code + PKCE public-client flow)
+- Spotify (Authorization Code with PKCE)
+
+GitHub remains on the existing fine-grained personal access token path in this phase because a generic GitHub OAuth App `repo` scope would grant broader write access than the read-first integration policy. Discord, Notion, Figma, Twitch, Vercel, and Cloudflare remain unimplemented until their provider-specific authorization model and scope policy are verified.
+
+The new function expects server-side environment variables:
+- `SUMAF_OAUTH_GOOGLE_DRIVE_CLIENT_ID` and `SUMAF_OAUTH_GOOGLE_DRIVE_CLIENT_SECRET`
+- `SUMAF_OAUTH_ONEDRIVE_CLIENT_ID` and `SUMAF_OAUTH_ONEDRIVE_CLIENT_SECRET`
+- `SUMAF_OAUTH_SLACK_CLIENT_ID` and `SUMAF_OAUTH_SLACK_CLIENT_SECRET`
+- `SUMAF_OAUTH_DROPBOX_CLIENT_ID`
+- `SUMAF_OAUTH_ZOOM_CLIENT_ID`
+- `SUMAF_OAUTH_SPOTIFY_CLIENT_ID`
+
+Callback URIs are provider-specific:
+`https://<SUPABASE_PROJECT_REF>.supabase.co/functions/v1/sumaf-ai-oauth/callback/<provider>`
+
+The Edge Function must be deployed with JWT verification disabled at the gateway because the callback is an unauthenticated provider redirect; its `/start` route independently validates the caller's Supabase JWT and workspace membership, and callback requests must pass a one-time, expiring, provider-bound state transaction before token exchange. Do not deploy until all configured callback URLs have been registered exactly at their providers.
