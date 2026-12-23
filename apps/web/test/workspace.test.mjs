@@ -58,6 +58,7 @@ test("main screen keeps chat simple and removes workspace panels", () => {
   assert.match(source, /disconnectApiIntegration/);
   assert.match(source, /unlinkIdentity/);
   assert.match(source, /disconnectOAuthIdentity/);
+  assert.match(source, /setIntegrationMessage\(result\.nextStep\)/);
   assert.match(source, /IntegrationIcon/);
   assert.match(api, /sumaf-ai-integrations/);
   assert.match(source, /savePreferences/);
