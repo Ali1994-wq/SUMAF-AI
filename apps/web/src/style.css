@@ -196,3 +196,71 @@
 .side-menu-project-switch{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border:1px solid #334964;border-radius:8px;background:#101d30}.side-menu-project-switch small{color:#8fa3bd;font-size:9px}.side-menu-project-switch select{width:100%;border:1px solid #3c526f;background:#0a1422;color:#edf3fa;border-radius:6px;padding:8px;font:inherit;font-size:10px}:root[data-theme="light"] .side-menu-project-switch{background:#edf2f8;border-color:#cbd7e5}:root[data-theme="light"] .side-menu-project-switch select{background:#fff;color:#152238;border-color:#cbd7e5}
 
 .integration-state.identity-only{color:#aab6c7;background:rgba(148,163,184,.10);border:1px solid rgba(148,163,184,.24)}
+
+
+/* Unified three-panel development workspace */
+.ide-body{grid-template-columns:minmax(285px,.82fr) minmax(0,1.38fr);direction:ltr;min-height:0;overflow:hidden}
+.chat-pane{direction:rtl;min-width:0;min-height:0;border-left:1px solid #263449;border-right:0}
+.chat-title{direction:rtl}
+.chat-scroll{direction:rtl}
+.workspace-right{display:grid;grid-template-rows:minmax(0,1.38fr) minmax(175px,.62fr);min-width:0;min-height:0;overflow:hidden;direction:ltr;background:#0b1422}
+.studio-pane,.terminal-pane{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;background:#0b1422;border-bottom:1px solid #263449}
+.studio-toolbar{height:43px;flex:0 0 43px;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 10px;background:#111e30;border-bottom:1px solid #263449;direction:rtl}
+.studio-heading,.studio-actions{display:flex;align-items:center;gap:7px;min-width:0}
+.studio-heading{color:#d7e3f2;font-size:11px}
+.studio-heading select{width:min(210px,24vw);min-width:90px;max-width:210px;padding:6px 8px;border:1px solid #30445e;border-radius:5px;background:#0c192a;color:#dbe7f6;font-size:10px;direction:ltr;text-align:left}
+.studio-actions{flex-shrink:0}
+.studio-tab,.studio-action,.studio-run{height:29px;display:flex;align-items:center;justify-content:center;gap:5px;padding:0 9px;border:1px solid #30445e;border-radius:5px;background:#17263a;color:#aebed2;font-size:9px;white-space:nowrap}
+.studio-tab.active{background:#263d59;color:#f0d59b;border-color:#8e7448}
+.studio-action{color:#d9e5f4}
+.studio-run{background:#c9a45f;color:#172131;border-color:#c9a45f;font-weight:800}
+.studio-run>span{font-size:10px}
+.studio-filebar{height:27px;flex:0 0 27px;display:flex;align-items:center;justify-content:space-between;padding:0 11px;background:#0e1929;border-bottom:1px solid #263449;color:#b6c6dc;font:9px 'DM Mono',monospace;direction:ltr}
+.studio-filebar small{color:#7286a2;font:8px system-ui,sans-serif}
+.studio-content{flex:1;min-height:0;overflow:hidden;background:#0b1422;direction:ltr}
+.studio-preview{display:block;width:100%;height:100%;border:0;background:#fff}
+.studio-empty{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:#8ea3bf;text-align:center;padding:20px}
+.studio-empty b{font-size:13px;color:#d8e3f1}
+.studio-empty span{font-size:10px;line-height:1.7;max-width:280px}
+.studio-status{height:22px;flex:0 0 22px;display:flex;align-items:center;justify-content:space-between;padding:0 10px;background:#111d2e;border-top:1px solid #263449;color:#7186a4;font-size:8px}
+.terminal-pane{background:#080f1b;border-bottom:0}
+.terminal-toolbar{height:35px;flex:0 0 35px;display:flex;align-items:center;gap:10px;padding:0 10px;background:#101a29;border-bottom:1px solid #263449;color:#c6d5e8;font-size:10px}
+.terminal-toolbar>div{display:flex;align-items:center;gap:7px}
+.terminal-mode{padding:3px 6px;border-radius:4px;background:#1b2d44;color:#8da7c5;font-size:8px}
+.terminal-runtime-offline{margin-right:auto;display:flex;align-items:center;gap:5px;color:#d3ae72;font-size:8px}
+.terminal-runtime-offline i{width:6px;height:6px;border-radius:50%;background:#d5a451}
+.terminal-output{flex:1;min-height:0;overflow:auto;padding:8px 11px;color:#b9cbe0;font:10px/1.6 'DM Mono',monospace;direction:ltr;text-align:left}
+.terminal-output pre{margin:0 0 4px;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;color:#b9cbe0}
+.terminal-output pre:nth-child(odd){color:#8fd8a6}
+.terminal-input-row{height:38px;flex:0 0 38px;display:flex;align-items:center;gap:8px;padding:4px 9px;border-top:1px solid #263449;background:#101a29;direction:ltr}
+.terminal-input-row>span{color:#8fe0a7;font:16px 'DM Mono',monospace}
+.terminal-input-row input{flex:1;min-width:0;height:28px;border:0;outline:0;background:transparent;color:#e3edf8;font:10px 'DM Mono',monospace}
+.terminal-input-row input::placeholder{color:#60748f}
+.terminal-input-row button{height:27px;padding:0 11px;border:0;border-radius:5px;background:#294766;color:#e6f0fc;font-size:9px}
+@media(max-width:760px){
+  .ide-shell{height:100dvh;min-height:680px;overflow:hidden}
+  .ide-body{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(250px,.78fr) minmax(390px,1.22fr);min-height:0;overflow:auto}
+  .chat-pane{min-height:250px;border-left:0;border-bottom:1px solid #263449}
+  .workspace-right{min-height:390px;grid-template-rows:minmax(245px,1.3fr) minmax(145px,.7fr);overflow:hidden}
+  .studio-toolbar{padding:0 6px;gap:4px}
+  .studio-heading{gap:4px}
+  .studio-heading select{width:105px;min-width:70px;font-size:9px}
+  .studio-actions{gap:3px}
+  .studio-tab,.studio-action,.studio-run{height:27px;padding:0 5px;font-size:8px}
+  .terminal-runtime-offline{font-size:7px}
+  .chat-scroll{min-height:120px}
+  .ide-topbar{padding:0 8px}
+}
+@media(max-width:420px){
+  .ide-brand b{font-size:10px}
+  .ide-brand span{display:none}
+  .ide-project{max-width:42%;padding:5px}
+  .ide-project select{min-width:55px;max-width:95px}
+  .studio-heading>b{display:none}
+  .studio-heading select{width:85px}
+  .studio-tab{font-size:0}
+  .studio-tab svg{width:14px;height:14px}
+  .studio-action{font-size:0}
+  .studio-action svg{width:14px;height:14px}
+  .terminal-mode{display:none}
+}
