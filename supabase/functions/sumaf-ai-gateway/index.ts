@@ -561,8 +561,8 @@ Deno.serve(async(req:Request)=>{
        if(typeof secret!=="string"||secret.length<8)continue;
        const available=await callMcp(server.endpoint_url,secret,"tools/list",{});
        const {data:grants}=await admin.schema("sumaf_ai").from("mcp_tool_permissions").select("tool_name,access_mode").eq("server_id",server.id).eq("enabled",true);
-       const allowed=new Set((grants??[]).filter((grant:any)=>grant.access_mode==="read").map((grant:any)=>grant.tool_name));
-       discovered.push({server_id:server.id,provider:server.provider,tools:(available.tools??[]).filter((tool:any)=>allowed.has(tool.name)&&tool.annotations?.readOnlyHint===true).map((tool:any)=>({name:tool.name,description:tool.description,inputSchema:tool.inputSchema,annotations:tool.annotations}))});
+       const grantsByName=new Map((grants??[]).map((grant:any)=>[grant.tool_name,grant]));
+       discovered.push({server_id:server.id,provider:server.provider,tools:(available.tools??[]).filter((tool:any)=>{const grant=grantsByName.get(tool.name);return Boolean(grant)&&(grant.access_mode==="write"||tool.annotations?.readOnlyHint===true);}).map((tool:any)=>({name:tool.name,description:tool.description,inputSchema:tool.inputSchema,annotations:tool.annotations,requires_approval:grantsByName.get(tool.name)?.access_mode==="write"}))});
       }
       result={ok:true,servers:discovered,write_tools_require_approval:true};status="succeeded";
      }else if(fn==="mcp_call_tool"){
