@@ -30,7 +30,8 @@ const INTEGRATION_CATALOG = [
   {id:"discord_oauth",name:"Discord Sign-in",group:"الحسابات",kind:"oauth",provider:"discord",description:"ربط هوية Discord عبر OAuth."},
   {id:"notion_oauth",name:"Notion Sign-in",group:"الحسابات",kind:"oauth",provider:"notion",description:"ربط هوية Notion عبر OAuth."},
   {id:"figma_oauth",name:"Figma Sign-in",group:"الحسابات",kind:"oauth",provider:"figma",description:"ربط هوية Figma عبر OAuth."},
-  {id:"microsoft",name:"Microsoft",group:"الحسابات والملفات",kind:"oauth",provider:"azure",description:"ربط هوية Microsoft عبر OAuth."},\n  {id:"onedrive",name:"OneDrive",group:"الحسابات والملفات",kind:"oauth",provider:"azure",scopes:"openid profile email offline_access https://graph.microsoft.com/Files.ReadWrite.AppFolder",description:"ربط مساحة OneDrive بصلاحية مجلد التطبيق."},
+  {id:"microsoft",name:"Microsoft",group:"الحسابات والملفات",kind:"oauth",provider:"azure",description:"ربط هوية Microsoft عبر OAuth."},
+  {id:"onedrive",name:"OneDrive",group:"الحسابات والملفات",kind:"oauth",provider:"azure",scopes:"openid profile email offline_access https://graph.microsoft.com/Files.ReadWrite.AppFolder",description:"ربط مساحة OneDrive بصلاحية مجلد التطبيق."},
   {id:"zoom",name:"Zoom",group:"التواصل",kind:"oauth",provider:"zoom",description:"ربط هوية Zoom عبر OAuth."},
   {id:"spotify",name:"Spotify",group:"الوسائط",kind:"oauth",provider:"spotify",description:"ربط هوية Spotify عبر OAuth."},
   {id:"twitch",name:"Twitch",group:"الوسائط",kind:"oauth",provider:"twitch",description:"ربط هوية Twitch عبر OAuth."}
