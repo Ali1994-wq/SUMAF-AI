@@ -65,6 +65,8 @@ test("gateway automatically selects specialists and refreshes orchestration heal
   assert.match(gateway, /eq\("agent_type",specialistType\)/);
   assert.match(gateway, /agent_routing:agent\?\(agentId\?"explicit":"automatic"\):"general"/);
   assert.match(gateway, /eq\("service_key","agent_orchestration"\)/);
+  assert.match(gateway, /eq\("service_key","local_agent"\)/);
+  assert.match(gateway, /eq\("service_key","task_worker"\)/);
   assert.match(gateway, /request_intent:requestIntent/);
 });
 
