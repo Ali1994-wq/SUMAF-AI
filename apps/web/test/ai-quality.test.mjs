@@ -344,3 +344,17 @@ test("agent retries a failed read-only tool once only when explicitly transient"
   assert.equal(result.toolAudit[0].attempts, 2);
   assert.equal(result.toolAudit[1].attempts, 1);
 });
+
+test("authenticated app connections are exposed through a bounded REST bridge", async () => {
+  const fs = await import("node:fs");
+  const gateway = fs.readFileSync(new URL("../../../supabase/functions/sumaf-ai-gateway/index.ts", import.meta.url), "utf8");
+  const integrations = fs.readFileSync(new URL("../../../supabase/functions/sumaf-ai-integrations/index.ts", import.meta.url), "utf8");
+  assert.match(gateway, /name:"integration_api_request"/);
+  assert.match(gateway, /INTEGRATION_API_BASES/);
+  assert.match(gateway, /INTEGRATION_PATH_INVALID/);
+  assert.match(gateway, /SENSITIVE_QUERY_KEY_NOT_ALLOWED/);
+  assert.match(gateway, /redirect:"error"/);
+  assert.match(gateway, /p_execution_mode:"scoped_write"/);
+  assert.match(gateway, /integration\.api\.executed/);
+  assert.match(integrations, /agent_tools:\{available:true,mode:"provider_rest_api"\}/);
+});
