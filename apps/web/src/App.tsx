@@ -516,6 +516,8 @@ export default function App() {
     }catch(error:any){setError(error?.message||"تعذر تطبيق تعديل الاستديو.");return null;}
     finally{setStudioRequestBusy(false);}
   }
+  async function transcribeVoice(blob:Blob):Promise<string>{
+    if(blob.size>5*1024*1024)throw new Error("التسجيل يتجاوز الحد المسموح 5MB.");
     if(!AudioContextClass)throw new Error("المتصفح لا يدعم معالجة الصوت.");
     const context=new AudioContextClass();let samples:Float32Array;
     try{
