@@ -363,7 +363,10 @@ export default function App() {
     await updateConversation({project_id:historyProjectId,updated_at:new Date().toISOString()},"تمت إضافة الدردشة إلى المشروع.");
   }
 
-  async function deleteAllChats(){if(!client||!userId||!window.confirm("سيتم حذف جميع محادثاتك ورسائلها نهائياً. هل تريد المتابعة؟"))return;setPreferencesBusy(true);try{const result=await client.schema("sumaf_ai").from("conversations").delete().eq("user_id",userId);if(result.error)throw result.error;setHistoryItems([]);newChat();setSettingsMessage("تم حذف جميع المحادثات.");}catch(e:any){setSettingsMessage("تعذر حذف المحادثات: "+e.message);}finally{setPreferencesBusy(false);}}\  useEffect(()=>{if(integrationOpen&&token&&workspaceId){void refreshIntegrationList();void refreshMegaStatus();}},[integrationOpen,token,workspaceId]);\nn\n  async function generateProjectCode(spec:string){
+  async function deleteAllChats(){if(!client||!userId||!window.confirm("سيتم حذف جميع محادثاتك ورسائلها نهائياً. هل تريد المتابعة؟"))return;setPreferencesBusy(true);try{const result=await client.schema("sumaf_ai").from("conversations").delete().eq("user_id",userId);if(result.error)throw result.error;setHistoryItems([]);newChat();setSettingsMessage("تم حذف جميع المحادثات.");}catch(e:any){setSettingsMessage("تعذر حذف المحادثات: "+e.message);}finally{setPreferencesBusy(false);}}
+  useEffect(()=>{if(integrationOpen&&token&&workspaceId){void refreshIntegrationList();void refreshMegaStatus();}},[integrationOpen,token,workspaceId]);
+
+  async function generateProjectCode(spec:string){
     const project=projects.find(item=>item.id===projectId);
     if(!project||!client||!token||!userId)throw new Error("اختر مشروعاً قبل توليد الملفات.");
     const currentFiles=await loadProjectFiles(client,workspaceId,projectId);
