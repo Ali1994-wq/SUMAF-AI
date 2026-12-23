@@ -67,6 +67,10 @@ test("gateway automatically selects specialists and refreshes orchestration heal
   assert.match(gateway, /eq\("service_key","agent_orchestration"\)/);
   assert.match(gateway, /eq\("service_key","local_agent"\)/);
   assert.match(gateway, /eq\("service_key","task_worker"\)/);
+  assert.match(gateway, /deviceAge<=120000/);
+  assert.match(gateway, /workerAge<=90000/);
+  assert.match(gateway, /local_agent:deviceCheck\.error\?"unknown"/);
+  assert.match(gateway, /version:48/);
   assert.match(gateway, /request_intent:requestIntent/);
   assert.match(gateway, /retrieval_mode:"postgres_full_text_search"/);
   assert.match(gateway, /semantic_embeddings:false/);
