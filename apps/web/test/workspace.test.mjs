@@ -58,7 +58,7 @@ test("main screen keeps chat simple and removes workspace panels", () => {
   assert.match(source, /IntegrationIcon/);
   assert.match(api, /sumaf-ai-integrations/);
   assert.match(source, /savePreferences/);
-  assert.match(source, /changePassword/);
+  assert.match(source, /changePassword/);\n  assert.match(source, /changeEmail/);\n  assert.match(source, /clearVoiceModelCache/);
   assert.match(source, /deleteAllChats/);
   assert.match(source, /preferences\.saveHistory/);
   assert.match(source, /preferences\.enterToSend/);
