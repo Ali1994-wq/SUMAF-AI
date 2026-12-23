@@ -9,7 +9,7 @@ export const supabase: any = configurationReady ? createClient(supabaseUrl!, sup
 export type Workspace = { id: string; name: string; slug: string };
 export type Project = { id: string; workspace_id: string; name: string; project_type?: string; repository_url?: string | null; default_branch?: string };
 export type ProjectFile = { id?: string; workspace_id: string; project_id: string | null; path: string; content: string; language: string; created_by?: string; updated_by?: string };
-export type ChatMessage = { role: "user" | "assistant"; text: string };
+export type ChatMessage = { role: "user" | "assistant"; text: string; contextText?: string };
 export type InferenceResponse = { ok: boolean; reply: string; trace_id: string; model?: string; usage?: { input_tokens: number; output_tokens: number; total_tokens: number }; latency_ms?: number; tool_invocations?: Array<{ tool_name: string; status: string; latency_ms: number }> };
 
 export async function gateway<T>(path: string, token: string, init: RequestInit = {}): Promise<T> {
