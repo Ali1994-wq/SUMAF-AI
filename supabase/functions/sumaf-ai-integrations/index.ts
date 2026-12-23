@@ -1,0 +1,130 @@
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
+const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
+const admin = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+const authClient = createClient(SUPABASE_URL, ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+const providers = new Set(["supabase","github","vercel","cloudflare","stripe","openai","openrouter","huggingface","notion","slack","discord","dropbox","figma","gitlab","bitbucket","linear"]);
+const cors = { "access-control-allow-origin":"*", "access-control-allow-headers":"authorization, content-type", "access-control-allow-methods":"GET, POST, DELETE, OPTIONS", "access-control-max-age":"86400" };
+function json(body: unknown, status=200) { return new Response(JSON.stringify(body), { status, headers:{...cors,"content-type":"application/json; charset=utf-8","cache-control":"no-store"} }); }
+function fail(status:number, code:string, message:string) { return json({error:{code,message}},status); }
+function bearer(req:Request) { return (req.headers.get("authorization")||"").match(/^Bearer\s+(.+)$/i)?.[1]||""; }
+function validUuid(v:unknown) { return typeof v==="string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v); }
+async function getUser(req:Request) { const token=bearer(req); if(!token)return null; const {data,error}=await authClient.auth.getUser(token); return error?null:data.user||null; }
+async function isMember(userId:string,workspaceId:string) {
+  const {data,error}=await admin.schema("sumaf_ai").from("memberships").select("role").eq("user_id",userId).eq("status","active").maybeSingle();
+  if(error||!data)return false;
+  const {data:workspace,error:workspaceError}=await admin.schema("sumaf_ai").from("workspaces").select("id").eq("id",workspaceId).maybeSingle();
+  return !workspaceError && Boolean(workspace);
+}
+async function requestJson(url:string,init:RequestInit) {
+  const response=await fetch(url,{...init,signal:AbortSignal.timeout(12000)});
+  const payload=await response.json().catch(()=>({}));
+  return {ok:response.ok,status:response.status,payload};
+}
+async function verifyCredential(provider:string,token:string):Promise<{accountLabel:string;scopes:string[]}|null> {
+  const auth={authorization:"Bearer "+token};
+  let result:any;
+  switch(provider) {
+    case "supabase":
+      result=await requestJson("https://api.supabase.com/v1/projects",{headers:{authorization:"Bearer "+token,accept:"application/json"}});
+      if(!result.ok||!Array.isArray(result.payload))return null;
+      return {accountLabel:"Supabase account",scopes:["projects:read"]};
+    case "github":
+      result=await requestJson("https://api.github.com/user",{headers:{...auth,accept:"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"}});
+      if(!result.ok||!result.payload?.login)return null;
+      return {accountLabel:String(result.payload.login),scopes:["token:verified"]};
+    case "vercel":
+      result=await requestJson("https://api.vercel.com/v2/user",{headers:auth});
+      if(!result.ok||!result.payload?.user?.id)return null;
+      return {accountLabel:String(result.payload.user.username||result.payload.user.email||"Vercel account"),scopes:["user:verified"]};
+    case "cloudflare":
+      result=await requestJson("https://api.cloudflare.com/client/v4/user/tokens/verify",{headers:auth});
+      if(!result.ok||result.payload?.success!==true)return null;
+      return {accountLabel:String(result.payload?.result?.status||"Cloudflare token"),scopes:["token:verified"]};
+    case "stripe":
+      result=await requestJson("https://api.stripe.com/v1/account",{headers:{authorization:"Basic "+btoa(token+":" )}});
+      if(!result.ok||!result.payload?.id)return null;
+      return {accountLabel:String(result.payload.business_profile?.name||result.payload.email||result.payload.id),scopes:["account:read"]};
+    case "openai":
+      result=await requestJson("https://api.openai.com/v1/models",{headers:auth});
+      if(!result.ok||!Array.isArray(result.payload?.data))return null;
+      return {accountLabel:"OpenAI API key",scopes:["models:read"]};
+    case "openrouter":
+      result=await requestJson("https://openrouter.ai/api/v1/auth/key",{headers:auth});
+      if(!result.ok||!result.payload?.data)return null;
+      return {accountLabel:String(result.payload.data.label||"OpenRouter API key"),scopes:["key:verified"]};
+    case "huggingface":
+      result=await requestJson("https://huggingface.co/api/whoami-v2",{headers:auth});
+      if(!result.ok||!result.payload?.name)return null;
+      return {accountLabel:String(result.payload.fullname||result.payload.name),scopes:["identity:read"]};
+    case "notion":
+      result=await requestJson("https://api.notion.com/v1/users/me",{headers:{...auth,"Notion-Version":"2022-06-28"}});
+      if(!result.ok||!result.payload?.id)return null;
+      return {accountLabel:String(result.payload.name||result.payload.bot?.owner?.workspace_name||"Notion integration"),scopes:["user:read"]};
+    case "slack":
+      result=await requestJson("https://slack.com/api/auth.test",{method:"POST",headers:{...auth,"content-type":"application/x-www-form-urlencoded"},body:""});
+      if(!result.ok||result.payload?.ok!==true)return null;
+      return {accountLabel:String(result.payload.team||result.payload.user||"Slack workspace"),scopes:["auth:test"]};
+    case "discord":
+      result=await requestJson("https://discord.com/api/v10/users/@me",{headers:{authorization:token.startsWith("Bot ")?token:"Bot "+token}});
+      if(!result.ok||!result.payload?.id)return null;
+      return {accountLabel:String(result.payload.global_name||result.payload.username||"Discord bot"),scopes:["bot:verified"]};
+    case "dropbox":
+      result=await requestJson("https://api.dropboxapi.com/2/users/get_current_account",{method:"POST",headers:{...auth,"content-type":"application/json"},body:"{}"});
+      if(!result.ok||!result.payload?.account_id)return null;
+      return {accountLabel:String(result.payload.name?.display_name||result.payload.email||"Dropbox account"),scopes:["account:read"]};
+    case "figma":
+      result=await requestJson("https://api.figma.com/v1/me",{headers:{"X-Figma-Token":token}});
+      if(!result.ok||!result.payload?.id)return null;
+      return {accountLabel:String(result.payload.handle||result.payload.email||"Figma account"),scopes:["user:read"]};
+    case "gitlab":
+      result=await requestJson("https://gitlab.com/api/v4/user",{headers:{"PRIVATE-TOKEN":token}});
+      if(!result.ok||!result.payload?.id)return null;
+      return {accountLabel:String(result.payload.username||result.payload.name||"GitLab account"),scopes:["api:verified"]};
+    case "bitbucket":
+      result=await requestJson("https://api.bitbucket.org/2.0/user",{headers:auth});
+      if(!result.ok||!result.payload?.uuid)return null;
+      return {accountLabel:String(result.payload.display_name||result.payload.username||"Bitbucket account"),scopes:["user:read"]};
+    case "linear":
+      result=await requestJson("https://api.linear.app/graphql",{method:"POST",headers:{...auth,"content-type":"application/json"},body:JSON.stringify({query:"query { viewer { id name } }"})});
+      if(!result.ok||!result.payload?.data?.viewer?.id)return null;
+      return {accountLabel:String(result.payload.data.viewer.name||"Linear account"),scopes:["viewer:read"]};
+    default:return null;
+  }
+}
+async function handle(req:Request) {
+  if(req.method==="OPTIONS")return new Response(null,{status:204,headers:cors});
+  const user=await getUser(req);if(!user)return fail(401,"AUTH_REQUIRED","A valid SUMAF AI session is required.");
+  const url=new URL(req.url);
+  if(req.method==="GET"&&url.pathname.endsWith("/connections")) {
+    const workspaceId=url.searchParams.get("workspaceId")||"";
+    if(!validUuid(workspaceId)||!await isMember(user.id,workspaceId))return fail(403,"WORKSPACE_FORBIDDEN","Workspace access is not available.");
+    const {data,error}=await admin.schema("sumaf_ai").from("integration_connections").select("provider,status,account_label,scopes,last_verified_at,updated_at").eq("workspace_id",workspaceId).eq("user_id",user.id).order("provider");
+    if(error)return fail(500,"CONNECTION_LIST_FAILED","Could not load integrations.");
+    return json({connections:data||[]});
+  }
+  if(req.method==="POST"&&url.pathname.endsWith("/connections")) {
+    let body:any;try{body=await req.json();}catch{return fail(400,"INVALID_JSON","A JSON body is required.");}
+    const workspaceId=String(body?.workspaceId||""),provider=String(body?.provider||""),credential=typeof body?.credential==="string"?body.credential.trim():"";
+    if(!validUuid(workspaceId)||!providers.has(provider)||credential.length<8||credential.length>8192)return fail(422,"INVALID_CONNECTION_INPUT","Choose a supported app and provide its API token.");
+    if(!await isMember(user.id,workspaceId))return fail(403,"WORKSPACE_FORBIDDEN","Workspace access is not available.");
+    let verified:{accountLabel:string;scopes:string[]}|null=null;
+    try{verified=await verifyCredential(provider,credential);}catch{return fail(502,"PROVIDER_UNREACHABLE","Could not verify the provider token. Try again later.");}
+    if(!verified)return fail(401,"PROVIDER_AUTH_FAILED","The provider rejected this credential or it lacks the required read permission.");
+    const {data,error}=await admin.schema("sumaf_ai").rpc("store_integration_secret",{p_workspace_id:workspaceId,p_user_id:user.id,p_provider:provider,p_secret:credential,p_account_label:verified.accountLabel,p_scopes:verified.scopes});
+    if(error||!data)return fail(500,"SECRET_STORE_FAILED","The credential was verified but could not be stored securely.");
+    return json({ok:true,connection:{provider,status:"connected",account_label:verified.accountLabel,scopes:verified.scopes,last_verified_at:new Date().toISOString()}});
+  }
+  if(req.method==="DELETE"&&url.pathname.endsWith("/connections")) {
+    const workspaceId=url.searchParams.get("workspaceId")||"",provider=url.searchParams.get("provider")||"";
+    if(!validUuid(workspaceId)||!providers.has(provider)||!await isMember(user.id,workspaceId))return fail(403,"WORKSPACE_FORBIDDEN","Workspace access is not available.");
+    const {data,error}=await admin.schema("sumaf_ai").rpc("delete_integration_secret",{p_workspace_id:workspaceId,p_user_id:user.id,p_provider:provider});
+    if(error||data!==true)return fail(500,"DISCONNECT_FAILED","Could not securely disconnect this integration.");
+    return json({ok:true,provider,disconnected:true});
+  }
+  return fail(404,"NOT_FOUND","Integration endpoint not found.");
+}
+Deno.serve(handle);
