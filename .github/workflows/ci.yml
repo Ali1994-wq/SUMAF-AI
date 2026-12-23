@@ -219,6 +219,7 @@ jobs:
           psql -h localhost -U postgres -d sumaf_ai_ui_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261223093000_sumaf_ai_secure_integration_connections.sql
           psql -h localhost -U postgres -d sumaf_ai_ui_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261223100000_sumaf_ai_google_drive_and_onedrive_tokens.sql
           psql -h localhost -U postgres -d sumaf_ai_ui_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261223102000_sumaf_ai_expand_app_integration_catalog.sql
+          psql -h localhost -U postgres -d sumaf_ai_ui_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261223103000_sumaf_ai_lock_integration_credentials_to_service_role.sql
           psql -h localhost -U postgres -d sumaf_ai_ui_test -v ON_ERROR_STOP=1 <<'SQL'
           do $$
           begin
