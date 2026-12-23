@@ -298,13 +298,14 @@ export default function App() {
     }finally{setBusy(false);}
   }
   async function startVoiceRecording(){
+    if(!window.confirm("سيُرسل التسجيل الصوتي إلى مزوّد نموذج SUMAF AI عبر OpenRouter لمعالجته. قد تُطبق تكلفة استخدام النموذج، ولن يظهر تفريغ صوتي نصي. هل تريد المتابعة؟"))return;
     if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){setError("تسجيل الصوت غير مدعوم في هذا المتصفح. استخدم متصفحاً حديثاً واتصال HTTPS.");return;}
     try{
       const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});voiceStreamRef.current=stream;voiceChunksRef.current=[];
       const recorder=new MediaRecorder(stream);voiceRecorderRef.current=recorder;
       recorder.ondataavailable=event=>{if(event.data.size)voiceChunksRef.current.push(event.data);};
       recorder.onstop=()=>{const blob=new Blob(voiceChunksRef.current,{type:recorder.mimeType||"audio/webm"});stream.getTracks().forEach(track=>track.stop());voiceStreamRef.current=null;voiceRecorderRef.current=null;setVoiceProcessing(true);void sendVoiceRecording(blob).catch((e:any)=>setError(e.message||"تعذرت معالجة الرسالة الصوتية.")).finally(()=>setVoiceProcessing(false));};
-      recorder.start(250);setVoiceRecording(true);setError("");
+      recorder.start(250);setVoiceRecording(true);setError("");window.setTimeout(()=>{if(recorder.state==="recording"){recorder.stop();setVoiceRecording(false);}},45000);
     }catch(e:any){setError(e.name==="NotAllowedError"?"يرجى السماح باستخدام الميكروفون.":e.message||"تعذر تشغيل الميكروفون.");}
   }
   function stopVoiceRecording(){if(voiceRecorderRef.current?.state==="recording"){voiceRecorderRef.current.stop();setVoiceRecording(false);}}
