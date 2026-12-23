@@ -72,7 +72,9 @@ test("main screen keeps chat simple and removes workspace panels", () => {
   assert.match(chatMigration, /user_preferences/);
   assert.match(integrationsMigration, /vault\.create_secret/);
   assert.match(integrationsMigration, /read_integration_secret/);
-  assert.match(integrationsMigration, /delete_integration_secret/);\n  assert.match(integrationSecurityMigration, /revoke all on sumaf_ai\\.integration_connections from anon,authenticated/);\n  assert.match(integrationSecurityMigration, /grant all on sumaf_ai\\.integration_connections to service_role/);
+  assert.match(integrationsMigration, /delete_integration_secret/);
+  assert.match(integrationSecurityMigration, /revoke all on sumaf_ai\.integration_connections from anon,authenticated/);
+  assert.match(integrationSecurityMigration, /grant all on sumaf_ai\.integration_connections to service_role/);
   assert.match(integrations, /verifyCredential/);
   assert.match(integrations, /store_integration_secret/);
   assert.match(integrations, /PROVIDER_AUTH_FAILED/);
