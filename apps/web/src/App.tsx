@@ -266,41 +266,39 @@ export default function App() {
     setFiles(refreshed);setSelectedPath(files[0]?.path||"");setActiveWorkTab("editor");
     return {count:files.length,result};
   }
-  async function blobToWav(blob:Blob):Promise<Blob>{
+  async function transcribeVoice(blob:Blob):Promise<string>{
+    if(blob.size>5*1024*1024)throw new Error("التسجيل يتجاوز الحد المسموح 5MB.");
     const AudioContextClass=window.AudioContext||((window as any).webkitAudioContext as typeof AudioContext);
-    if(!AudioContextClass)throw new Error("المتصفح لا يدعم معالجة التسجيل الصوتي.");
-    const context=new AudioContextClass();
+    if(!AudioContextClass)throw new Error("المتصفح لا يدعم معالجة الصوت.");
+    const context=new AudioContextClass();let samples:Float32Array;
     try{
       const decoded=await context.decodeAudioData(await blob.arrayBuffer());
-      const sampleRate=24000,offline=new OfflineAudioContext(1,Math.ceil(decoded.duration*sampleRate),sampleRate);
+      const offline=new OfflineAudioContext(1,Math.ceil(decoded.duration*16000),16000);
       const source=offline.createBufferSource();source.buffer=decoded;source.connect(offline.destination);source.start();
-      const rendered=await offline.startRendering(),samples=rendered.getChannelData(0),buffer=new ArrayBuffer(44+samples.length*2),view=new DataView(buffer);
-      const write=(offset:number,value:string)=>{for(let i=0;i<value.length;i++)view.setUint8(offset+i,value.charCodeAt(i));};
-      write(0,"RIFF");view.setUint32(4,36+samples.length*2,true);write(8,"WAVE");write(12,"fmt ");view.setUint32(16,16,true);view.setUint16(20,1,true);view.setUint16(22,1,true);view.setUint32(24,sampleRate,true);view.setUint32(28,sampleRate*2,true);view.setUint16(32,2,true);view.setUint16(34,16,true);write(36,"data");view.setUint32(40,samples.length*2,true);
-      for(let i=0;i<samples.length;i++){const value=Math.max(-1,Math.min(1,samples[i]??0));view.setInt16(44+i*2,value<0?value*0x8000:value*0x7fff,true);}
-      return new Blob([buffer],{type:"audio/wav"});
+      samples=(await offline.startRendering()).getChannelData(0).slice();
     }finally{await context.close();}
+    if(!voiceWorkerRef.current)voiceWorkerRef.current=new Worker(new URL("./lib/voice-transcriber.worker.ts",import.meta.url),{type:"module"});
+    const worker=voiceWorkerRef.current,requestId=++voiceRequestRef.current;
+    setVoiceModelStatus("جارٍ تحميل نموذج Whisper المفتوح أو تشغيله محلياً…");
+    return await new Promise((resolve,reject)=>{
+      const timeout=window.setTimeout(()=>{worker.removeEventListener("message",listener);reject(new Error("تجاوز التعرف الصوتي المهلة المحددة. حاول بتسجيل أقصر."));},180000);
+      const listener=(event:MessageEvent)=>{
+        const data=event.data||{};if(data.requestId!==requestId)return;
+        if(data.type==="progress"){setVoiceModelStatus(data.message||"جارٍ تجهيز نموذج الصوت…");return;}
+        if(data.type==="result"){window.clearTimeout(timeout);worker.removeEventListener("message",listener);setVoiceModelStatus("");resolve(String(data.text||"").trim());}
+        if(data.type==="error"){window.clearTimeout(timeout);worker.removeEventListener("message",listener);setVoiceModelStatus("");reject(new Error(data.message||"تعذر التعرف على الكلام."));}
+      };
+      worker.addEventListener("message",listener);worker.postMessage({requestId,type:"transcribe",audio:samples,language:"arabic"},[samples.buffer]);
+    });
   }
   async function sendVoiceRecording(blob:Blob){
-    if(!client||!token||!workspaceId||busy)return;
-    if(blob.size>5*1024*1024)throw new Error("التسجيل يتجاوز الحد المسموح 5MB. اختصر الرسالة الصوتية.");
-    const wav=await blobToWav(blob);if(wav.size>5*1024*1024)throw new Error("حجم الصوت بعد المعالجة يتجاوز 5MB.");
-    const bytes=new Uint8Array(await wav.arrayBuffer());let binary="";for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode(...bytes.subarray(i,i+0x8000));
-    const audioData=btoa(binary),voiceLabel="[رسالة صوتية]";setMessages(v=>[...v,{role:"user",text:voiceLabel}]);setBusy(true);setError("");
-    try{
-      let currentConversation=conversationId;
-      if(!currentConversation){const {data,error}=await client.schema("sumaf_ai").from("conversations").insert({workspace_id:workspaceId,user_id:userId,title:"رسالة صوتية",model_name:"sumaf-core"}).select("id").single();if(error)throw error;currentConversation=data.id;setConversationId(data.id);}
-      const {error:userMessageError}=await client.schema("sumaf_ai").from("conversation_messages").insert({conversation_id:currentConversation,workspace_id:workspaceId,user_id:userId,role:"user",content:voiceLabel,model_name:"sumaf-core"});if(userMessageError)throw userMessageError;
-      const history=[...messages.slice(-18).map(m=>({role:m.role,content:m.text})),{role:"user",content:"استمع إلى التسجيل الصوتي المرفق وافهم الأمر باللغة التي تحدث بها المستخدم. أجب كتابةً فقط، ونفّذ ما تستطيع عبر أدوات SUMAF المتاحة. لا تعرض تفريغاً حرفياً للتسجيل."}];
-      const inference=await gateway<InferenceResponse>("/inference",token,{method:"POST",body:JSON.stringify({messages:history,audio:{data:audioData,format:"wav"},max_tokens:1536,temperature:0.2})});
-      const assistantReply=inference.reply||"لم أتمكن من فهم التسجيل الصوتي. أعد المحاولة بوضوح أكبر.";setLastInference(inference);
-      const {error:assistantMessageError}=await client.schema("sumaf_ai").from("conversation_messages").insert({conversation_id:currentConversation,workspace_id:workspaceId,user_id:userId,role:"assistant",content:assistantReply,model_name:"sumaf-core",trace_id:inference.trace_id,usage:inference.usage||{}});if(assistantMessageError)throw assistantMessageError;
-      await client.schema("sumaf_ai").from("conversations").update({updated_at:new Date().toISOString()}).eq("id",currentConversation);
-      setMessages(v=>[...v,{role:"assistant",text:assistantReply}]);
-    }finally{setBusy(false);}
+    if(currentConversationLocked)throw new Error("هذه الدردشة مقفلة. افتحها من سجل الدردشات ثم ألغِ القفل للمتابعة.");
+    const transcript=await transcribeVoice(blob);
+    if(!transcript)throw new Error("لم يتم التعرف على كلام واضح. أعد التسجيل.");
+    await send(undefined,transcript,true);
   }
   async function startVoiceRecording(){
-    if(!window.confirm("سيُرسل التسجيل الصوتي إلى مزوّد نموذج SUMAF AI عبر OpenRouter لمعالجته. قد تُطبق تكلفة استخدام النموذج، ولن يظهر تفريغ صوتي نصي. هل تريد المتابعة؟"))return;
+    
     if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){setError("تسجيل الصوت غير مدعوم في هذا المتصفح. استخدم متصفحاً حديثاً واتصال HTTPS.");return;}
     try{
       const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});voiceStreamRef.current=stream;voiceChunksRef.current=[];
@@ -311,10 +309,10 @@ export default function App() {
     }catch(e:any){setError(e.name==="NotAllowedError"?"يرجى السماح باستخدام الميكروفون.":e.message||"تعذر تشغيل الميكروفون.");}
   }
   function stopVoiceRecording(){if(voiceRecorderRef.current?.state==="recording"){voiceRecorderRef.current.stop();setVoiceRecording(false);}}
-  async function send(e?:FormEvent){e?.preventDefault();const text=prompt.trim();if(!text||!client||!token||!workspaceId||busy)return;setPrompt("");setMessages(v=>[...v,{role:"user",text}]);setBusy(true);setError("");try{
+  async function send(e?:FormEvent,forcedText?:string,isVoice=false){e?.preventDefault();const text=(forcedText??prompt).trim();if(!text||!client||!token||!workspaceId||busy||currentConversationLocked)return;setPrompt("");setMessages(v=>[...v,{role:"user",text:isVoice?"[رسالة صوتية]":text,...(isVoice?{contextText:text}:{})}]);setBusy(true);setError("");try{
     let currentConversation=conversationId;
-    if(!currentConversation){const {data,error}=await client.schema("sumaf_ai").from("conversations").insert({workspace_id:workspaceId,user_id:userId,title:text.slice(0,80),model_name:"sumaf-core"}).select("id").single();if(error)throw error;currentConversation=data.id;setConversationId(data.id);}
-    const {error:userMessageError}=await client.schema("sumaf_ai").from("conversation_messages").insert({conversation_id:currentConversation,workspace_id:workspaceId,user_id:userId,role:"user",content:text,model_name:"sumaf-core"});if(userMessageError)throw userMessageError;
+    if(!currentConversation){const {data,error}=await client.schema("sumaf_ai").from("conversations").insert({workspace_id:workspaceId,user_id:userId,title:text.slice(0,80),model_name:"sumaf-core",project_id:projectId||null}).select("id").single();if(error)throw error;currentConversation=data.id;setConversationId(data.id);setCurrentConversationLocked(false);}
+    const {error:userMessageError}=await client.schema("sumaf_ai").from("conversation_messages").insert({conversation_id:currentConversation,workspace_id:workspaceId,user_id:userId,role:"user",content:text,model_name:"sumaf-core",usage:isVoice?{input_mode:"voice"}:{}});if(userMessageError)throw userMessageError;
     const buildIntent=Boolean(projectId)&&(/(?:\b(?:build|create|generate|implement|develop|make)\b).{0,80}\b(?:app|game|project|feature|module|website|system|screen)\b|\b(?:app|game|project|feature|module|website|system|screen)\b.{0,80}\b(?:build|create|generate|implement|develop|make)\b|(?:ابن|ابني|بناء|أنشئ|انشئ|إنشاء|انشاء|اصنع|طوّر|طور|برمج|صمم).{0,60}(?:تطبيق|لعبة|مشروع|نظام|موقع|ميزة|وحدة|صفحة)|(?:تطبيق|لعبة|مشروع|نظام|موقع|ميزة|وحدة|صفحة).{0,60}(?:ابن|ابني|بناء|أنشئ|انشئ|إنشاء|انشاء|اصنع|طوّر|طور|برمج|صمم)/i.test(text));
     let assistantReply:string;let inference:InferenceResponse;
     const imageIntent=/(?:أنشئ|انشئ|ولد|ولّد|صمم|ارسم|اصنع|generate|create|draw|design).{0,45}(?:صورة|صور|image|picture|illustration)|(?:صورة|image).{0,35}(?:أنشئ|انشئ|ولد|ولّد|صمم|ارسم|generate|create)/i.test(text);
@@ -345,7 +343,7 @@ export default function App() {
       const generated=await generateProjectCode(text);inference=generated.result;
       assistantReply="تم توليد وحفظ "+generated.count+" ملفاً في المشروع. راجع الملفات في المستكشف والمحرر. لم يتم تشغيل الكود أو إجراء build بعد؛ يلزم توصيل Sandbox آمن لاختبار المشروع.";
     }else{
-      const history:Array<{role:string;content:string}>=[...messages.slice(-18).map(m=>({role:m.role,content:m.text})),{role:"user",content:text}];
+      const history:Array<{role:string;content:string}>=[...messages.slice(-18).map(m=>({role:m.role,content:(m as any).contextText||m.text})),{role:"user",content:text}];
       const latestMessage=history.at(-1);if(selectedFile&&latestMessage){latestMessage.content+=selectedFile.language==="image"?"\n\nSelected project asset: "+selectedFile.path+" (image asset stored in the project; visual image analysis is not enabled in this chat request).":"\n\nSelected project file: "+selectedFile.path+"\n"+selectedFile.content.slice(0,5000);}
       const searchIntent=/(ابحث|بحث|مصادر|مراجع|روابط|آخر|احدث|أحدث|حديث|حالياً|حاليا|اليوم|هذا الأسبوع|هذا الشهر|تحقق من|تأكد من|ما الجديد|آخر الأخبار|according to|sources|citations|references|latest|current|today|this week|research|look up|search the web)/i.test(text);
       let sourceBlock="";
