@@ -22,6 +22,10 @@ const INTEGRATION_CATALOG = [
   {id:"discord",name:"Discord",group:"التواصل",kind:"api",description:"ربط Discord bot token."},
   {id:"dropbox",name:"Dropbox",group:"التخزين",kind:"api",description:"ربط Dropbox access token."},
   {id:"linear",name:"Linear",group:"إدارة العمل",kind:"api",description:"ربط Linear API key."},
+  {id:"canva",name:"Canva",group:"التصميم",kind:"api",description:"ربط Canva Connect OAuth access token للتحقق من الحساب والفريق."},
+  {id:"airtable",name:"Airtable",group:"البيانات",kind:"api",description:"ربط Airtable Personal Access Token."},
+  {id:"asana",name:"Asana",group:"إدارة العمل",kind:"api",description:"ربط Asana Personal Access Token."},
+  {id:"jira",name:"Jira",group:"إدارة العمل",kind:"api",description:"أدخل عنوان موقع Atlassian ثم البريد ورمز API بالتنسيق https://team.atlassian.net|email:api_token."}
   {id:"stripe",name:"Stripe",group:"المدفوعات",kind:"api",description:"ربط Stripe restricted أو secret API key."},
   {id:"openai",name:"OpenAI",group:"الذكاء الاصطناعي",kind:"api",description:"ربط OpenAI API key."},
   {id:"openrouter",name:"OpenRouter",group:"الذكاء الاصطناعي",kind:"api",description:"ربط OpenRouter API key."},
@@ -43,14 +47,14 @@ function IntegrationIcon({id}:{id:string}) {
   if(id==="github")return <Github size={size}/>;
   if(id==="google"||id==="google_drive"||id==="microsoft")return <Chrome size={size}/>;
   if(id==="mega"||id==="dropbox")return <HardDrive size={size}/>;
-  if(id==="vercel"||id==="linear")return <Layers size={size}/>;
+  if(id==="vercel"||id==="linear"||id==="airtable")return <Layers size={size}/>;
   if(id==="cloudflare")return <Cloud size={size}/>;
   if(id==="stripe")return <CreditCard size={size}/>;
   if(id==="openai"||id==="huggingface"||id==="openrouter")return <Brain size={size}/>;
   if(id==="notion"||id==="notion_oauth")return <FileText size={size}/>;
   if(id==="slack"||id==="slack_oidc")return <Slack size={size}/>;
   if(id==="discord"||id==="discord_oauth")return <MessageCircle size={size}/>;
-  if(id==="figma"||id==="figma_oauth")return <Figma size={size}/>;
+  if(id==="figma"||id==="figma_oauth"||id==="canva")return <Figma size={size}/>;\n  if(id==="asana")return <Workflow size={size}/>;\n  if(id==="jira")return <GitBranch size={size}/>;
   if(id==="gitlab"||id==="bitbucket")return <GitBranch size={size}/>;
   if(id==="zoom"||id==="spotify"||id==="twitch")return <CalendarDays size={size}/>;
   return <Server size={size}/>;
