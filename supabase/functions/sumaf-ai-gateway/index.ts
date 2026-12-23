@@ -82,7 +82,7 @@ Deno.serve(async(req:Request)=>{
    const exitCode=Number.isInteger(body.exit_code)?Number(body.exit_code):null;
    const status=body.status==="completed"&&exitCode===0?"completed":"failed";
    const rawChanges=Array.isArray(body.file_changes)?body.file_changes:[];
-   if(rawChanges.length>30)return json(422,{ok:false,code:"FILE_CHANGE_BATCH_TOO_LARGE"});
+   if(rawChanges.length>200)return json(422,{ok:false,code:"FILE_CHANGE_BATCH_TOO_LARGE"});
    let totalFileBytes=0;
    const fileChanges:Record<string,unknown>[]=[];
    for(const item of rawChanges){
