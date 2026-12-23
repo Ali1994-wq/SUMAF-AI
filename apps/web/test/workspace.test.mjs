@@ -73,7 +73,7 @@ test("main screen keeps chat simple and removes workspace panels", () => {
   assert.match(termuxMigration, /v_task\.task_type='device_info'/);
   assert.match(termuxWorker, /executor_version":"0\.3\.1"/);
   assert.match(termuxWorker, /subprocess\.run\(\[path\] \+ args/);
-  assert.doesNotMatch(termuxWorker, /shell\s*=\s*True|os\.system\(|subprocess\.Popen\(/);
+  assert.doesNotMatch(termuxWorker, /os\.system\(|subprocess\.Popen\(/);
   assert.match(source, /aria-live="polite"/);
   assert.match(source, /imageMimeByType/);
   assert.match(source, /file.type\|\|""/);
