@@ -13,7 +13,7 @@ const scopes: Record<string, string> = {
   github: "read:user user:email repo",
   google_drive: "openid email profile https://www.googleapis.com/auth/drive.file",
   onedrive: "openid profile email offline_access https://graph.microsoft.com/Files.ReadWrite.AppFolder",
-  slack: "commands chat:write channels:read",
+  slack: "channels:read",
   dropbox: "account_info.read files.metadata.read files.content.read",
   zoom: "user:read",
   spotify: "user-read-private user-read-email"
@@ -23,7 +23,7 @@ function config(provider: string): ProviderConfig | null {
   const prefix = "SUMAF_OAUTH_" + provider.toUpperCase();
   const clientId = Deno.env.get(prefix + "_CLIENT_ID") || "";
   const clientSecret = Deno.env.get(prefix + "_CLIENT_SECRET") || "";
-  const publicClient = provider === "dropbox" || provider === "zoom" || provider === "spotify";
+  const publicClient = provider === "slack" || provider === "dropbox" || provider === "zoom" || provider === "spotify";
   if (!clientId || (!publicClient && !clientSecret)) return null;
   const endpoints: Record<string, Omit<ProviderConfig, "clientId" | "clientSecret" | "publicClient">> = {
     github: { authorize: "https://github.com/login/oauth/authorize", token: "https://github.com/login/oauth/access_token", profile: "https://api.github.com/user" },
