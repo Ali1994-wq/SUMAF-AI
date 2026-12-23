@@ -119,8 +119,8 @@ test("gateway exposes direct Studio project writes without approval tasks", asyn
   assert.match(gateway, /code_executed:false,build_executed:false/);
   assert.match(gateway, /PROJECT_FILE_INDEX_VERIFY_FAILED/);
   assert.match(gateway, /create_project","write_project_files","queue_task/);
-  assert.match(gateway, /Never queue ordinary file or project generation for approval/);
-  assert.ok(gateway.indexOf("agent?.system_prompt?") < gateway.indexOf("Never queue ordinary file or project generation for approval"));
+  assert.match(gateway, /For ordinary Studio project creation and file generation or editing/);
+  assert.ok(gateway.indexOf("agent?.system_prompt?") < gateway.indexOf("For ordinary Studio project creation and file generation or editing"));
 });
 
 test("newly generated projects always refresh and activate Studio state", async () => {
