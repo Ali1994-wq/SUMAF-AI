@@ -184,7 +184,7 @@ export default function App() {
         const isImage=Boolean(imageMime);
         if(isImage&&file.size>5*1024*1024)throw new Error("حجم الصورة يتجاوز 5MB: "+path);
         if(!isImage&&file.size>200*1024)throw new Error("حجم الملف يتجاوز 200KB: "+path);
-        if(isImage){images.push(file.type===imageMime?file:new File([file],file.name,{type:imageMime}));continue;}
+        if(isImage){images.push(file.type===imageMime?file:new File([file],file.name,{type:imageMime??file.type}));continue;}
         documents.push(file);
         let content:string;
         if(isImage){
