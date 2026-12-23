@@ -88,7 +88,7 @@ test("main screen keeps chat simple and removes workspace panels", () => {
   assert.match(integrations, /api.canva.com/);
   assert.match(integrations, /api.airtable.com/);
   assert.match(integrations, /app.asana.com/);
-  assert.match(integrations, /atlassian.net/);
+  assert.match(integrations, /atlassian\\.net/);
   assert.match(source, /INTEGRATION_CATALOG/);
   assert.match(source, /menu-trigger/);
   assert.match(source, /setMenuSection\("history"\)/);
