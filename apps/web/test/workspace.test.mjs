@@ -10,7 +10,8 @@ test("main screen keeps chat simple and removes workspace panels", () => {
   const gateway = readFileSync(new URL("../../../supabase/functions/sumaf-ai-gateway/index.ts", import.meta.url), "utf8");
   const integrations = readFileSync(new URL("../../../supabase/functions/sumaf-ai-integrations/index.ts", import.meta.url), "utf8");
   const chatMigration = readFileSync(new URL("../../../supabase/migrations/20261223090000_sumaf_ai_chat_actions_and_user_preferences.sql", import.meta.url), "utf8");
-  const integrationsMigration = readFileSync(new URL("../../../supabase/migrations/20261223093000_sumaf_ai_secure_integration_connections.sql", import.meta.url), "utf8");\n  const integrationSecurityMigration = readFileSync(new URL("../../../supabase/migrations/20261223103000_sumaf_ai_lock_integration_credentials_to_service_role.sql", import.meta.url), "utf8");
+  const integrationsMigration = readFileSync(new URL("../../../supabase/migrations/20261223093000_sumaf_ai_secure_integration_connections.sql", import.meta.url), "utf8");
+  const integrationSecurityMigration = readFileSync(new URL("../../../supabase/migrations/20261223103000_sumaf_ai_lock_integration_credentials_to_service_role.sql", import.meta.url), "utf8");
   assert.match(source, /المحادثة/);
   assert.match(source, /\/inference/);
   assert.match(source, /searchIntent/);
