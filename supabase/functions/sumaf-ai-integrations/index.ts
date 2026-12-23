@@ -72,8 +72,10 @@ async function verifyCredential(provider:string,token:string):Promise<{accountLa
       return {accountLabel:String(result.payload.fullname||result.payload.name),scopes:["identity:read"]};
     case "notion":
       result=await requestJson("https://api.notion.com/v1/users/me",{headers:{...auth,"Notion-Version":"2022-06-28"}});
-      if(!result.ok||!result.payload?.id)return null;
-      return {accountLabel:String(result.payload.name||result.payload.bot?.owner?.workspace_name||"Notion integration"),scopes:["user:read"]};
+      if(!result.payload?.id)return null;
+      const contentAccess=await requestJson("https://api.notion.com/v1/search",{method:"POST",headers:{...auth,"Notion-Version":"2022-06-28","content-type":"application/json"},body:JSON.stringify({page_size:1})});
+      if(!Array.isArray(contentAccess.payload?.results))return null;
+      return {accountLabel:String(result.payload.name||result.payload.bot?.owner?.workspace_name||"Notion integration"),scopes:["user:read","content:search"]};
     case "slack":
       result=await requestJson("https://slack.com/api/auth.test",{method:"POST",headers:{...auth,"content-type":"application/x-www-form-urlencoded"},body:""});
       if(result.payload?.ok!==true)throw new ProviderVerificationError(result.payload?.error==="missing_scope"?403:401);
@@ -93,9 +95,9 @@ async function verifyCredential(provider:string,token:string):Promise<{accountLa
       if(!result.ok||!result.payload?.id)return null;
       return {accountLabel:String(result.payload.handle||result.payload.email||"Figma account"),scopes:["user:read"]};
     case "gitlab":
-      result=await requestJson("https://gitlab.com/api/v4/user",{headers:{"PRIVATE-TOKEN":token}});
-      if(!result.ok||!result.payload?.id)return null;
-      return {accountLabel:String(result.payload.username||result.payload.name||"GitLab account"),scopes:["api:verified"]};
+      result=await requestJson("https://gitlab.com/api/v4/projects?membership=true&per_page=1",{headers:{"PRIVATE-TOKEN":token}});
+      if(!Array.isArray(result.payload))return null;
+      return {accountLabel:"GitLab account",scopes:["read_api","projects:read"]};
     case "bitbucket":
       {
         const [email,apiToken]=token.includes(":")?token.split(":",2):["",token];
@@ -105,25 +107,26 @@ async function verifyCredential(provider:string,token:string):Promise<{accountLa
         return {accountLabel:String(result.payload.display_name||result.payload.username||"Bitbucket account"),scopes:["user:read"]};
       }
     case "canva":
-      result=await requestJson("https://api.canva.com/rest/v1/users/me",{headers:auth});
-      if(!result.ok||!result.payload?.team_user?.user_id)return null;
-      return {accountLabel:"Canva team "+String(result.payload.team_user.team_id||""),scopes:["profile:read"]};
+      result=await requestJson("https://api.canva.com/rest/v1/designs?limit=1",{headers:auth});
+      if(!Array.isArray(result.payload?.items))return null;
+      const owner=result.payload.items[0]?.owner;
+      return {accountLabel:owner?.team_id?"Canva team "+String(owner.team_id):"Canva account",scopes:["design:meta:read"]};
     case "airtable":
-      result=await requestJson("https://api.airtable.com/v0/meta/whoami",{headers:auth});
-      if(!result.ok||!result.payload?.id)return null;
-      return {accountLabel:String(result.payload.email||result.payload.id),scopes:Array.isArray(result.payload.scopes)?result.payload.scopes:["identity:read"]};
+      result=await requestJson("https://api.airtable.com/v0/meta/bases?pageSize=1",{headers:auth});
+      if(!Array.isArray(result.payload?.bases))return null;
+      return {accountLabel:"Airtable account",scopes:["schema.bases:read"]};
     case "asana":
-      result=await requestJson("https://app.asana.com/api/1.0/users/me",{headers:auth});
-      if(!result.ok||!result.payload?.data?.gid)return null;
-      return {accountLabel:String(result.payload.data.name||result.payload.data.email||"Asana account"),scopes:["users:read"]};
+      result=await requestJson("https://app.asana.com/api/1.0/workspaces?limit=1",{headers:auth});
+      if(!Array.isArray(result.payload?.data))return null;
+      return {accountLabel:"Asana account",scopes:["workspaces:read"]};
     case "jira": {
       const [baseUrl,login]=token.split("|",2);
       const [email,apiToken]=String(login||"").split(":",2);
       let parsed:URL;try{parsed=new URL(baseUrl);}catch{return null;}
       if(parsed.protocol!=="https:"||!/^([a-z0-9-]+\.)?atlassian\.net$/i.test(parsed.hostname)||!email||!apiToken)return null;
-      result=await requestJson(parsed.origin+"/rest/api/3/myself",{headers:{authorization:"Basic "+btoa(email+":"+apiToken),accept:"application/json"}});
-      if(!result.ok||!result.payload?.accountId)return null;
-      return {accountLabel:String(result.payload.displayName||result.payload.emailAddress||"Jira account"),scopes:["user:read"]};
+      result=await requestJson(parsed.origin+"/rest/api/3/project/search?maxResults=1",{headers:{authorization:"Basic "+btoa(email+":"+apiToken),accept:"application/json"}});
+      if(!Array.isArray(result.payload?.values))return null;
+      return {accountLabel:"Jira account",scopes:["projects:read"]};
     }
     case "google_drive":
       result=await requestJson("https://www.googleapis.com/drive/v3/files?pageSize=1&fields=files(id,name)",{headers:auth});
@@ -134,10 +137,10 @@ async function verifyCredential(provider:string,token:string):Promise<{accountLa
       if(!result.payload?.id)return null;
       return {accountLabel:String(result.payload.name||"OneDrive app folder"),scopes:["Files.ReadWrite.AppFolder"]};
     case "linear":
-      result=await requestJson("https://api.linear.app/graphql",{method:"POST",headers:{authorization:token,"content-type":"application/json"},body:JSON.stringify({query:"query { viewer { id name } }"})});
+      result=await requestJson("https://api.linear.app/graphql",{method:"POST",headers:{authorization:token,"content-type":"application/json"},body:JSON.stringify({query:"query { viewer { id name } issues(first: 1) { nodes { id } } }"})});
       if(result.payload?.errors?.length)throw new ProviderVerificationError(403);
-      if(!result.payload?.data?.viewer?.id)return null;
-      return {accountLabel:String(result.payload.data.viewer.name||"Linear account"),scopes:["viewer:read"]};
+      if(!result.payload?.data?.viewer?.id||!Array.isArray(result.payload?.data?.issues?.nodes))return null;
+      return {accountLabel:String(result.payload.data.viewer.name||"Linear account"),scopes:["viewer:read","issues:read"]};
     default:return null;
   }
 }
