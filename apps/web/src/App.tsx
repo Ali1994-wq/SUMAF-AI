@@ -488,16 +488,16 @@ export default function App() {
     const result=await gateway<InferenceResponse>("/inference",token,{method:"POST",body:JSON.stringify({messages:[{role:"user",content:system+"\n\nImplement this request in the existing project. Preserve unrelated files. Request: "+spec+"\nExisting file paths: "+currentFiles.map(file=>file.path).slice(0,40).join(", ")+"\nSelected file: "+(currentFiles[0]?.path||"none")}],max_tokens:4096,temperature:0.1})});
     const files=parseGeneratedProjectFiles(result.reply);
     for(const file of files){
-      const existing=await client.schema("sumaf_ai").from("project_files").select("id").eq("workspace_id",workspaceId).eq("project_id",projectId).eq("path",file.path).maybeSingle();
+      const existing=await client.schema("sumaf_ai").from("project_files").select("id").eq("workspace_id",workspaceId).eq("project_id",targetProjectId).eq("path",file.path).maybeSingle();
       if(existing.error)throw existing.error;
-      const base={workspace_id:workspaceId,project_id:projectId,path:file.path,content:file.content,language:file.language,updated_by:userId};
+      const base={workspace_id:workspaceId,project_id:targetProjectId,path:file.path,content:file.content,language:file.language,updated_by:userId};
       const saved=existing.data?.id
         ? await client.schema("sumaf_ai").from("project_files").update(base).eq("id",existing.data.id).select("id").single()
         : await client.schema("sumaf_ai").from("project_files").insert({...base,created_by:userId}).select("id").single();
       if(saved.error)throw saved.error;
     }
-    const refreshed=await loadProjectFiles(client,workspaceId,projectId);
-    setFiles(refreshed);setSelectedPath(files[0]?.path||"");setStudioView("editor");
+    const refreshed=await loadProjectFiles(client,workspaceId,targetProjectId);
+    if(targetProjectId===projectId){setFiles(refreshed);setSelectedPath(files[0]?.path||"");setStudioView("editor");}
     return {count:files.length,result};
   }
   async function transcribeVoice(blob:Blob):Promise<string>{
