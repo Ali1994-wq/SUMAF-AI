@@ -116,4 +116,18 @@ The new function expects server-side environment variables:
 Callback URIs are provider-specific:
 `https://<SUPABASE_PROJECT_REF>.supabase.co/functions/v1/sumaf-ai-oauth/callback/<provider>`
 
-The Edge Function must be deployed with JWT verification disabled at the gateway because the callback is an unauthenticated provider redirect; its `/start` route independently validates the caller's Supabase JWT and workspace membership, and callback requests must pass a one-time, expiring, provider-bound state transaction before token exchange. Do not deploy until all configured callback URLs have been registered exactly at their providers.
+The Edge Function must be deployed with `verify_jwt=false` because the provider callback is an unauthenticated redirect; its `/start` route independently validates the caller's Supabase JWT and workspace membership, and callback requests must pass a one-time, expiring, provider-bound state transaction before token exchange. Set `SUMAF_APP_ORIGIN=https://sumaf-ai.vercel.app`. Do not deploy until all configured callback URLs have been registered exactly at their providers.
+
+
+### Exact production redirect URIs
+
+Register these exact HTTPS callback URLs in the corresponding provider developer consoles:
+
+- Google Drive: `https://bafggqlzhykdjejvbcko.supabase.co/functions/v1/sumaf-ai-oauth/callback/google_drive`
+- Microsoft OneDrive: `https://bafggqlzhykdjejvbcko.supabase.co/functions/v1/sumaf-ai-oauth/callback/onedrive`
+- Slack: `https://bafggqlzhykdjejvbcko.supabase.co/functions/v1/sumaf-ai-oauth/callback/slack`
+- Dropbox: `https://bafggqlzhykdjejvbcko.supabase.co/functions/v1/sumaf-ai-oauth/callback/dropbox`
+- Zoom: `https://bafggqlzhykdjejvbcko.supabase.co/functions/v1/sumaf-ai-oauth/callback/zoom`
+- Spotify: `https://bafggqlzhykdjejvbcko.supabase.co/functions/v1/sumaf-ai-oauth/callback/spotify`
+
+For Slack, enable PKCE in the Slack app settings before testing. For Zoom, enable its public-client OAuth/PKCE option. Dropbox and Spotify use their PKCE authorization-code flow. Google and Microsoft use confidential web clients; their client secrets must remain Edge Function secrets.
