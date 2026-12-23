@@ -1,5 +1,23 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { classifyRequestIntent } from "./agent-runtime.mjs";
+
+const MCP_ENDPOINTS:Record<string,string>={github:"https://api.githubcopilot.com/mcp/",supabase:"https://mcp.supabase.com/mcp",vercel:"https://mcp.vercel.com",cloudflare:"https://mcp.cloudflare.com/mcp",notion:"https://mcp.notion.com/mcp",linear:"https://mcp.linear.app/mcp",gitlab:"https://gitlab.com/api/v4/mcp",bitbucket:"https://mcp.atlassian.com/v1/sse"};
+async function mcpResponse(response:Response){
+ const raw=await response.text();if(!response.ok)throw new Error("MCP_HTTP_"+response.status);
+ let payload:any;
+ if(response.headers.get("content-type")?.includes("text/event-stream")){const events=raw.split(/\r?\n/).filter(line=>line.startsWith("data:")).map(line=>line.slice(5).trim()).filter(Boolean);const data=events.reverse().find(line=>line.startsWith("{"));if(!data)throw new Error("MCP_EMPTY_RESPONSE");payload=JSON.parse(data);}else payload=JSON.parse(raw||"{}");
+ if(payload.error)throw new Error("MCP_RPC_ERROR:"+String(payload.error.message??"request_failed").slice(0,120));return payload.result??{};
+}
+async function callMcp(endpoint:string,token:string,method:string,params:Record<string,unknown>={}){
+ const headers:Record<string,string>={"Authorization":"Bearer "+token,"Content-Type":"application/json","Accept":"application/json, text/event-stream"};
+ const send=(body:Record<string,unknown>)=>fetch(endpoint,{method:"POST",headers,body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});
+ const init=await send({jsonrpc:"2.0",id:crypto.randomUUID(),method:"initialize",params:{protocolVersion:"2025-03-26",capabilities:{},clientInfo:{name:"SUMAF AI",version:"1.0.0"}}});
+ await mcpResponse(init);const session=init.headers.get("Mcp-Session-Id");if(session)headers["Mcp-Session-Id"]=session;
+ await send({jsonrpc:"2.0",method:"notifications/initialized",params:{}});
+ return await mcpResponse(await send({jsonrpc:"2.0",id:crypto.randomUUID(),method,params}));
+}
+
 const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info, x-device-token","Access-Control-Allow-Methods":"GET, POST, OPTIONS","Content-Type":"application/json","Cache-Control":"no-store"};
 const json=(status:number,body:Record<string,unknown>)=>new Response(JSON.stringify(body),{status,headers:cors});
 function scrub(v:unknown,d=0):unknown{if(d>5)return "[depth-limited]";if(typeof v==="string")return v.slice(0,2000);if(Array.isArray(v))return v.slice(0,30).map(x=>scrub(x,d+1));if(v&&typeof v==="object"){const o:Record<string,unknown>={};for(const[k,x]of Object.entries(v as Record<string,unknown>).slice(0,40))o[k]=/token|password|secret|api.?key|authorization|cookie|credential|email/i.test(k)?"[REDACTED]":scrub(x,d+1);return o;}if(typeof v==="number"||typeof v==="boolean"||v===null)return v;return String(v).slice(0,500);}
@@ -331,6 +349,52 @@ Deno.serve(async(req:Request)=>{
   return json(201,{ok:true,diagnostic:data});
  }
 
+
+
+ if(req.method==="GET"&&parent==="mcp"&&route==="servers"){
+  const {data,error}=await admin.schema("sumaf_ai").from("mcp_servers").select("id,provider,endpoint_url,status,created_at").eq("workspace_id",workspace.id).eq("user_id",userData.user.id).order("provider");
+  if(error)return json(500,{ok:false,code:"MCP_SERVER_LIST_FAILED"});return json(200,{ok:true,servers:data??[]});
+ }
+ if(req.method==="GET"&&route==="tools"){
+  const serverId=parent;
+  const {data:server,error:serverError}=await admin.schema("sumaf_ai").from("mcp_servers").select("id,provider,endpoint_url").eq("id",serverId).eq("workspace_id",workspace.id).eq("user_id",userData.user.id).eq("status","active").maybeSingle();
+  if(serverError||!server)return json(404,{ok:false,code:"MCP_SERVER_NOT_FOUND"});
+  const {data:secret}=await admin.schema("sumaf_ai").rpc("read_integration_secret",{p_workspace_id:workspace.id,p_user_id:userData.user.id,p_provider:server.provider});
+  if(typeof secret!=="string"||secret.length<8)return json(409,{ok:false,code:"PROVIDER_CREDENTIAL_UNAVAILABLE"});
+  try{
+   const available=await callMcp(server.endpoint_url,secret,"tools/list",{});
+   const {data:grants}=await admin.schema("sumaf_ai").from("mcp_tool_permissions").select("tool_name,access_mode,enabled").eq("server_id",server.id);
+   return json(200,{ok:true,server:{id:server.id,provider:server.provider},tools:available.tools??[],permissions:grants??[]});
+  }catch(e){return json(502,{ok:false,code:"MCP_DISCOVERY_FAILED",detail:String((e as Error).message??"MCP_ERROR").slice(0,160)});}
+ }
+ if(req.method==="POST"&&parent==="mcp"&&route==="servers"){
+  let body:Record<string,unknown>;try{body=JSON.parse(await req.text());}catch{return json(400,{ok:false,code:"INVALID_JSON"});}
+  const provider=typeof body.provider==="string"?body.provider:"",endpoint=MCP_ENDPOINTS[provider];
+  if(!endpoint)return json(422,{ok:false,code:"MCP_PROVIDER_NOT_SUPPORTED"});
+  const {data:connection,error:connectionError}=await admin.schema("sumaf_ai").from("integration_connections").select("id,status").eq("workspace_id",workspace.id).eq("user_id",userData.user.id).eq("provider",provider).eq("status","connected").maybeSingle();
+  if(connectionError||!connection)return json(409,{ok:false,code:"VERIFIED_PROVIDER_CONNECTION_REQUIRED",provider});
+  const {data:secret}=await admin.schema("sumaf_ai").rpc("read_integration_secret",{p_workspace_id:workspace.id,p_user_id:userData.user.id,p_provider:provider});
+  if(typeof secret!=="string"||secret.length<8)return json(409,{ok:false,code:"PROVIDER_CREDENTIAL_UNAVAILABLE"});
+  const {data:server,error}=await admin.schema("sumaf_ai").from("mcp_servers").upsert({workspace_id:workspace.id,user_id:userData.user.id,provider,endpoint_url:endpoint,status:"active",updated_at:new Date().toISOString()},{onConflict:"workspace_id,user_id,provider"}).select("id,provider,endpoint_url,status,created_at").single();
+  if(error)return json(500,{ok:false,code:"MCP_SERVER_REGISTER_FAILED"});
+  await admin.schema("sumaf_ai").from("audit_events").insert({actor_user_id:userData.user.id,event_type:"mcp.server.registered",resource_type:"mcp_server",resource_id:server.id,details:{provider,endpoint_host:new URL(endpoint).host}});
+  return json(201,{ok:true,server,permissions:"deny_by_default"});
+ }
+ if(req.method==="POST"&&parent==="mcp"&&route==="permissions"){
+  let body:Record<string,unknown>;try{body=JSON.parse(await req.text());}catch{return json(400,{ok:false,code:"INVALID_JSON"});}
+  const serverId=typeof body.server_id==="string"?body.server_id:"",toolName=typeof body.tool_name==="string"?body.tool_name.trim().slice(0,120):"",accessMode=body.access_mode==="write"?"write":"read";
+  if(!/^[0-9a-f-]{36}$/i.test(serverId)||! /^[a-zA-Z0-9_.-]{1,120}$/.test(toolName))return json(422,{ok:false,code:"INVALID_MCP_PERMISSION"});
+  const {data:server,error:serverError}=await admin.schema("sumaf_ai").from("mcp_servers").select("id,provider,endpoint_url").eq("id",serverId).eq("workspace_id",workspace.id).eq("user_id",userData.user.id).eq("status","active").maybeSingle();
+  if(serverError||!server)return json(404,{ok:false,code:"MCP_SERVER_NOT_FOUND"});
+  const {data:secret}=await admin.schema("sumaf_ai").rpc("read_integration_secret",{p_workspace_id:workspace.id,p_user_id:userData.user.id,p_provider:server.provider});
+  if(typeof secret!=="string"||secret.length<8)return json(409,{ok:false,code:"PROVIDER_CREDENTIAL_UNAVAILABLE"});
+  let available:any;try{available=await callMcp(server.endpoint_url,secret,"tools/list",{});}catch(e){return json(502,{ok:false,code:"MCP_DISCOVERY_FAILED",detail:String((e as Error).message??"MCP_ERROR").slice(0,160)});}
+  if(!(available.tools??[]).some((tool:any)=>tool.name===toolName))return json(404,{ok:false,code:"MCP_TOOL_NOT_FOUND"});
+  const {data:permission,error}=await admin.schema("sumaf_ai").from("mcp_tool_permissions").upsert({server_id:serverId,tool_name:toolName,access_mode:accessMode,enabled:true,granted_by:userData.user.id},{onConflict:"server_id,tool_name"}).select("id,server_id,tool_name,access_mode,enabled").single();
+  if(error)return json(500,{ok:false,code:"MCP_PERMISSION_SAVE_FAILED"});
+  await admin.schema("sumaf_ai").from("audit_events").insert({actor_user_id:userData.user.id,event_type:"mcp.permission.granted",resource_type:"mcp_tool",resource_id:permission.id,details:{provider:server.provider,tool_name:toolName,access_mode:accessMode}});
+  return json(201,{ok:true,permission,write_execution:"approval_required"});
+ }
  if(req.method==="POST"&&route==="inference"){
   const raw=await req.text();
   if(new TextEncoder().encode(raw).length>32768)return json(413,{ok:false,code:"INFERENCE_INPUT_TOO_LARGE",max_bytes:32768});
@@ -382,6 +446,15 @@ Deno.serve(async(req:Request)=>{
    if(!textChars||!imageCount)return json(422,{ok:false,code:"TEXT_AND_IMAGE_REQUIRED"});
    messages.push({role:"user",content:parts});
   }
+  const requestedProjectId=typeof body.project_id==="string"?body.project_id:"";
+  let projectContextPrompt="";
+  if(requestedProjectId){
+   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestedProjectId))return json(422,{ok:false,code:"INVALID_PROJECT_ID"});
+   const {data:currentProject,error:projectError}=await admin.schema("sumaf_ai").from("projects").select("id,name,project_type,default_branch").eq("id",requestedProjectId).eq("workspace_id",workspace.id).maybeSingle();
+   if(projectError)return json(503,{ok:false,code:"PROJECT_CONTEXT_LOOKUP_FAILED"});
+   if(!currentProject)return json(404,{ok:false,code:"PROJECT_NOT_FOUND"});
+   projectContextPrompt="Current authorized project: "+currentProject.name+" ("+currentProject.id+"), type="+currentProject.project_type+", branch="+currentProject.default_branch+". Before editing or diagnosing existing project files, use search_project_context with this project ID to retrieve related code and imports.";
+  }
   if(body.audio!==undefined)return json(422,{ok:false,code:"AUDIO_INPUT_NOT_SUPPORTED",message:"Voice is transcribed locally with open-source Whisper; send text to this endpoint."});
 
   const agentId=typeof body.agent_id==="string"?body.agent_id:"";
@@ -401,7 +474,7 @@ Deno.serve(async(req:Request)=>{
   const fastModel=typeof modelMetrics.fast_model==="string"&&/^[a-z0-9._-]+\/[a-z0-9._:-]+$/i.test(modelMetrics.fast_model)?modelMetrics.fast_model:"openai/gpt-4o-mini";
   const advancedModel=typeof modelMetrics.upstream_model==="string"&&/^[a-z0-9._-]+\/[a-z0-9._:-]+$/i.test(modelMetrics.upstream_model)?modelMetrics.upstream_model:"openai/gpt-4o-mini";
   const requestText=messages.filter(m=>m.role==="user").map(m=>typeof m.content==="string"?m.content:"").join("\n");
-  const complexRequest=/(?:\b(?:code|coding|debug|refactor|architecture|database|sql|migration|build|deploy|agent|research|analyze|analyse|reason|plan)\b|كود|برمجة|برمج|مشروع|نظام|قاعدة بيانات|قواعد البيانات|استعلام|ترحيل|هندسة|تصميم|تحليل|بحث|خطة|اختبار|تصحيح|إصلاح|تعديل|بناء|نشر)/i.test(requestText)||requestText.length>1800||messages.some(m=>Array.isArray(m.content)&&m.content.some((part:any)=>part?.type==="image_url"));
+  const complexRequest=classifyRequestIntent(requestText)!=="conversation"||requestText.length>1800||messages.some(m=>Array.isArray(m.content)&&m.content.some((part:any)=>part?.type==="image_url"));
   if(providerName==="openrouter")modelForRequest=complexRequest?advancedModel:fastModel;
   const configuredEffort=typeof modelMetrics.reasoning_effort==="string"?modelMetrics.reasoning_effort:"high";
   const reasoningEffort=complexRequest?configuredEffort:"medium";
@@ -412,69 +485,55 @@ Deno.serve(async(req:Request)=>{
    "For SQL generation, return safe PostgreSQL migration content and explain assumptions. Never claim generated SQL was applied. Never run DDL or DML against a live database through model output or a browser client.",
    "Only use a provider integration when it is connected for this user and workspace and its verified scopes cover the requested action. If no compatible integration exists, explain the missing connection and provide a safe SQL/file artifact or setup instructions.",
    "Sensitive, destructive, permission-changing, secret, production migration, and deployment operations require explicit approval and trusted server-side enforcement. Never expose tokens, service-role keys, or secrets to the model or browser.",
-   "Use available tools for web research, map lookup, project listing, runtime status, integration listing, and task creation whenever useful. Never claim a tool was used unless its result confirms it.",
+   "Use available tools for web research, map lookup, project listing, runtime status, integration listing, project context search and task creation whenever useful. Never claim a tool was used unless its result confirms it.",
    "If a capability is not connected or verified, say so plainly. Never fabricate files, maps, images, test results, deployments, training runs, or code execution.",
    "For maps use map_lookup and provide its returned OpenStreetMap link. For current research use web_search and cite the returned URLs.",
    "Prioritize secure engineering, Python, SQL, testing, reproducibility, and least privilege.",
    agent?.system_prompt?String(agent.system_prompt).slice(0,8000):""
   ].filter(Boolean).join("\n\n");
+
   const started=Date.now(),traceId=crypto.randomUUID();
-  let upstream:Response;
-  try{
-   upstream=await fetch(apiEndpoint,{
-    method:"POST",signal:AbortSignal.timeout(60000),
-    headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json","X-Title":"SUMAF AI"},
-    body:JSON.stringify({model:modelForRequest,messages:[{role:"system",content:systemPrompt},...messages],
-     ...(providerName==="openrouter"?{reasoning:{effort:reasoningEffort}}:{}),
-     tools:[
-      {type:"function",function:{name:"web_search",description:"Search public web pages for current facts.",parameters:{type:"object",properties:{query:{type:"string"}},required:["query"],additionalProperties:false}}},
-      {type:"function",function:{name:"map_lookup",description:"Find a location and return coordinates and an OpenStreetMap URL.",parameters:{type:"object",properties:{place:{type:"string"}},required:["place"],additionalProperties:false}}},
-      {type:"function",function:{name:"queue_task",description:"Create a scoped project task. This only queues work; execution may require approval and an online worker.",parameters:{type:"object",properties:{title:{type:"string"},task_type:{type:"string",enum:["analysis","data_analysis","code_review","translation_migration","command","deployment","model_training","rag_ingestion"]},project_id:{type:"string"},input_context:{type:"object"}},required:["title","task_type","input_context"],additionalProperties:false}}},
-      {type:"function",function:{name:"list_projects",description:"List SUMAF AI projects.",parameters:{type:"object",properties:{},additionalProperties:false}}},
-      {type:"function",function:{name:"runtime_status",description:"Read SUMAF AI runtime service status.",parameters:{type:"object",properties:{},additionalProperties:false}}},
-      {type:"function",function:{name:"list_integrations",description:"List the current user's verified connected website, database, hosting and developer integrations and their granted scopes. Never returns credentials.",parameters:{type:"object",properties:{},additionalProperties:false}}}
-     ],tool_choice:"auto",
-     max_tokens:Math.min(4096,Math.max(64,Number(body.max_tokens)||2048)),
-     temperature:Math.min(1.5,Math.max(0,Number(body.temperature??0.2)))})
-   });
-  }catch(e){
-   await admin.schema("sumaf_ai").from("telemetry_events").insert({workspace_id:workspace.id,model_name:"sumaf-core",model_version:"2026-12-22",feature_schema_version:"chat-v1",event_type:"error",trace_id:traceId,metrics:{latency_ms:Date.now()-started},dimensions:{provider:"openrouter",error:"upstream_connection_failed"}});
-   return json(504,{ok:false,code:"LLM_UPSTREAM_TIMEOUT_OR_NETWORK_ERROR",trace_id:traceId});
-  }
-  const payload=await upstream.json().catch(()=>({}));
-  if(!upstream.ok){
-   await admin.schema("sumaf_ai").from("telemetry_events").insert({workspace_id:workspace.id,model_name:"sumaf-core",model_version:"2026-12-22",feature_schema_version:"chat-v1",event_type:"error",trace_id:traceId,metrics:{latency_ms:Date.now()-started,http_status:upstream.status},dimensions:{provider:"openrouter",error:"provider_request_failed"}});
-   await admin.schema("sumaf_ai").from("runtime_services").update({status:"degraded",last_health_check:new Date().toISOString(),config:{secret_configured:true,smoke_test:"failed",provider_status:upstream.status}}).eq("workspace_id",workspace.id).eq("service_key","llm_inference");
-   console.error("LLM_PROVIDER_ERROR",upstream.status);
-   return json(upstream.status===429?429:502,{ok:false,code:"LLM_PROVIDER_REQUEST_FAILED",provider_status:upstream.status,trace_id:traceId});
-  }
-  const toolCalls=(payload as any)?.choices?.[0]?.message?.tool_calls;
-  const toolAudit:Array<Record<string,unknown>>=[];
-  if(Array.isArray(toolCalls)&&toolCalls.length){
-   const toolMessages:Array<Record<string,unknown>>=[];
-   for(const call of toolCalls.slice(0,4)){
+  const availableTools=[
+   {type:"function",function:{name:"web_search",description:"Search public web pages for current facts.",parameters:{type:"object",properties:{query:{type:"string"}},required:["query"],additionalProperties:false}}},
+   {type:"function",function:{name:"map_lookup",description:"Find a location and return coordinates and an OpenStreetMap URL.",parameters:{type:"object",properties:{place:{type:"string"}},required:["place"],additionalProperties:false}}},
+   {type:"function",function:{name:"queue_task",description:"Queue only privileged external or production operations that require approval. Never use for ordinary project files or studio edits.",parameters:{type:"object",properties:{title:{type:"string"},task_type:{type:"string",enum:["analysis","data_analysis","code_review","translation_migration","command","deployment","model_training","rag_ingestion"]},project_id:{type:"string"},input_context:{type:"object"}},required:["title","task_type","input_context"],additionalProperties:false}}},
+   {type:"function",function:{name:"list_projects",description:"List projects in the current SUMAF workspace.",parameters:{type:"object",properties:{},additionalProperties:false}}},
+   {type:"function",function:{name:"runtime_status",description:"Read SUMAF AI runtime service status.",parameters:{type:"object",properties:{},additionalProperties:false}}},
+   {type:"function",function:{name:"list_integrations",description:"List verified connected integrations and their granted scopes. Never returns credentials.",parameters:{type:"object",properties:{},additionalProperties:false}}},
+   {type:"function",function:{name:"search_project_context",description:"Search indexed project files and file relationships. Use before answering or editing an existing project.",parameters:{type:"object",properties:{project_id:{type:"string"},query:{type:"string"}},required:["project_id","query"],additionalProperties:false}}},
+   {type:"function",function:{name:"mcp_list_tools",description:"Discover explicitly granted tools on registered MCP servers.",parameters:{type:"object",properties:{},additionalProperties:false}}},
+   {type:"function",function:{name:"mcp_call_tool",description:"Call a granted MCP tool. Read tools execute directly; write tools create an approval request.",parameters:{type:"object",properties:{server_id:{type:"string"},tool_name:{type:"string"},arguments:{type:"object"}},required:["server_id","tool_name","arguments"],additionalProperties:false}}}
+  ];
+  const initialConversation:Array<Record<string,unknown>>=[{role:"system",content:systemPrompt},...messages];
+  const initialResponse=await fetch(apiEndpoint,{method:"POST",signal:AbortSignal.timeout(60000),headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json","X-Title":"SUMAF AI"},body:JSON.stringify({model:modelForRequest,messages:initialConversation,...(providerName==="openrouter"?{reasoning:{effort:reasoningEffort}}:{}),tools:availableTools,tool_choice:"auto",max_tokens:Math.min(4096,Math.max(64,Number(body.max_tokens)||2048)),temperature:Math.min(1.5,Math.max(0,Number(body.temperature??0.2)))})});
+  let payload:any=await initialResponse.json().catch(()=>({}));
+  if(!initialResponse.ok){await admin.schema("sumaf_ai").from("telemetry_events").insert({workspace_id:workspace.id,model_name:"sumaf-core",model_version:"2026-12-22",feature_schema_version:"chat-v1",event_type:"error",trace_id:traceId,metrics:{latency_ms:Date.now()-started,http_status:initialResponse.status},dimensions:{provider:providerName,error:"provider_request_failed"}});return json(initialResponse.status===429?429:502,{ok:false,code:"LLM_PROVIDER_REQUEST_FAILED",provider_status:initialResponse.status,trace_id:traceId});}
+  let conversation=[...initialConversation],toolAudit:Array<Record<string,unknown>>=[],toolCallCount=0,round=0,limitReached=false;
+  let toolCalls=(payload as any)?.choices?.[0]?.message?.tool_calls;
+  while(Array.isArray(toolCalls)&&toolCalls.length&&round<5&&toolCallCount<16){
+   round++;
+   const assistantMessage=(payload as any).choices[0].message;
+   conversation.push(assistantMessage);
+   for(const call of toolCalls){
+    if(toolCallCount>=16){limitReached=true;conversation.push({role:"tool",tool_call_id:String(call?.id??""),content:JSON.stringify({ok:false,code:"AGENT_TOOL_BUDGET_REACHED",max_tool_calls:16})});continue;}
+    toolCallCount++;
     const fn=call?.function?.name,callId=String(call?.id??"");
     let args:Record<string,unknown>={};try{args=JSON.parse(String(call?.function?.arguments??"{}"));}catch{}
     const t0=Date.now();let result:Record<string,unknown>={ok:false,code:"TOOL_NOT_ALLOWED"},status="blocked";
     try{
      if(fn==="web_search"){
-      const query=typeof args.query==="string"?args.query.trim().slice(0,240):"";
-      if(!query)throw new Error("SEARCH_QUERY_REQUIRED");
+      const query=typeof args.query==="string"?args.query.trim().slice(0,240):"";if(!query)throw new Error("SEARCH_QUERY_REQUIRED");
       const res=await fetch("https://html.duckduckgo.com/html/?q="+encodeURIComponent(query),{headers:{"User-Agent":"Mozilla/5.0 (compatible; SUMAF-AI/1.0)","Accept":"text/html"},signal:AbortSignal.timeout(12000)});
-      const html=await res.text();
-      const strip=(s:string)=>s.replace(/<[^>]*>/g," ").replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&#x27;|&#39;/g,"'").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/\s+/g," ").trim();
-      const results:Array<Record<string,string>>=[];
-      const re=/<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)<\/a>/g;
+      if(!res.ok)throw new Error("SEARCH_HTTP_"+res.status);
+      const html=await res.text(),strip=(s:string)=>s.replace(/<[^>]*>/g," ").replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&#x27;|&#39;/g,"'").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/\s+/g," ").trim();
+      const results:Array<Record<string,string>>=[],re=/<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)<\/a>/g;
       for(const m of html.matchAll(re)){const url=m[1].replace(/&amp;/g,"&"),title=strip(m[2]);if(url.startsWith("http")&&title)results.push({title,url});if(results.length>=5)break;}
       result={ok:true,query,results,result_count:results.length,provider:"DuckDuckGo"};status="succeeded";
      }else if(fn==="map_lookup"){
-      const place=typeof args.place==="string"?args.place.trim().slice(0,180):"";
-      if(!place)throw new Error("PLACE_REQUIRED");
+      const place=typeof args.place==="string"?args.place.trim().slice(0,180):"";if(!place)throw new Error("PLACE_REQUIRED");
       const res=await fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q="+encodeURIComponent(place),{headers:{"User-Agent":"SUMAF-AI/1.0 map lookup","Accept":"application/json"},signal:AbortSignal.timeout(12000)});
-      if(!res.ok)throw new Error("GEOCODER_HTTP_"+res.status);
-      const rows=await res.json(),hit=Array.isArray(rows)?rows[0]:null;
-      if(!hit)result={ok:false,code:"PLACE_NOT_FOUND",place};
-      else{const lat=Number(hit.lat),lon=Number(hit.lon);result={ok:true,place,display_name:hit.display_name,latitude:lat,longitude:lon,openstreetmap_url:"https://www.openstreetmap.org/?mlat="+lat+"&mlon="+lon+"#map=8/"+lat+"/"+lon,provider:"OpenStreetMap"};status="succeeded";}
+      if(!res.ok)throw new Error("GEOCODER_HTTP_"+res.status);const rows=await res.json(),hit=Array.isArray(rows)?rows[0]:null;
+      if(!hit)result={ok:false,code:"PLACE_NOT_FOUND",place};else{const lat=Number(hit.lat),lon=Number(hit.lon);result={ok:true,place,display_name:hit.display_name,latitude:lat,longitude:lon,openstreetmap_url:"https://www.openstreetmap.org/?mlat="+lat+"&mlon="+lon+"#map=8/"+lat+"/"+lon,provider:"OpenStreetMap"};status="succeeded";}
      }else if(fn==="list_projects"){
       const {data,error}=await admin.schema("sumaf_ai").from("projects").select("id,name,description,status,default_branch,created_at").eq("workspace_id",workspace.id).order("created_at",{ascending:false}).limit(30);
       if(error)throw new Error("PROJECT_LIST_FAILED");result={ok:true,projects:data??[]};status="succeeded";
@@ -484,37 +543,78 @@ Deno.serve(async(req:Request)=>{
      }else if(fn==="list_integrations"){
       const {data,error}=await admin.schema("sumaf_ai").from("integration_connections").select("provider,status,account_label,scopes,last_verified_at").eq("workspace_id",workspace.id).eq("user_id",userData.user.id).order("provider");
       if(error)throw new Error("INTEGRATION_LIST_FAILED");result={ok:true,integrations:data??[],credentials_exposed:false};status="succeeded";
+     }else if(fn==="search_project_context"){
+      const projectId=typeof args.project_id==="string"?args.project_id:"",query=typeof args.query==="string"?args.query.trim().slice(0,240):"";
+      if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(projectId)||!query)throw new Error("PROJECT_ID_AND_QUERY_REQUIRED");
+      const {data,error}=await admin.schema("sumaf_ai").from("project_file_chunks").select("path,chunk_index,content,content_hash").eq("workspace_id",workspace.id).eq("project_id",projectId).textSearch("search_vector",query,{type:"websearch",config:"simple"}).limit(8);
+      if(error)throw new Error("PROJECT_CONTEXT_SEARCH_FAILED_"+(error.code??"UNKNOWN"));
+      const {data:indexData,error:indexError}=await admin.schema("sumaf_ai").from("project_file_index").select("path,language,imports,symbols").eq("workspace_id",workspace.id).eq("project_id",projectId).limit(100);
+      if(indexError)throw new Error("PROJECT_RELATION_INDEX_FAILED");result={ok:true,query,matches:data??[],file_relationships:indexData??[],indexed:true};status="succeeded";
+
+     }else if(fn==="mcp_list_tools"){
+      const {data:servers,error}=await admin.schema("sumaf_ai").from("mcp_servers").select("id,provider,endpoint_url,status").eq("workspace_id",workspace.id).eq("user_id",userData.user.id).eq("status","active");
+      if(error)throw new Error("MCP_SERVER_LIST_FAILED");const discovered=[];
+      for(const server of servers??[]){
+       const {data:secret}=await admin.schema("sumaf_ai").rpc("read_integration_secret",{p_workspace_id:workspace.id,p_user_id:userData.user.id,p_provider:server.provider});
+       if(typeof secret!=="string"||secret.length<8)continue;
+       const available=await callMcp(server.endpoint_url,secret,"tools/list",{});
+       const {data:grants}=await admin.schema("sumaf_ai").from("mcp_tool_permissions").select("tool_name,access_mode").eq("server_id",server.id).eq("enabled",true);
+       const allowed=new Set((grants??[]).filter((grant:any)=>grant.access_mode==="read").map((grant:any)=>grant.tool_name));
+       discovered.push({server_id:server.id,provider:server.provider,tools:(available.tools??[]).filter((tool:any)=>allowed.has(tool.name)).map((tool:any)=>({name:tool.name,description:tool.description,inputSchema:tool.inputSchema}))});
+      }
+      result={ok:true,servers:discovered,write_tools_require_approval:true};status="succeeded";
+     }else if(fn==="mcp_call_tool"){
+      const serverId=typeof args.server_id==="string"?args.server_id:"",toolName=typeof args.tool_name==="string"?args.tool_name:"",toolArgs=args.arguments&&typeof args.arguments==="object"&&!Array.isArray(args.arguments)?args.arguments as Record<string,unknown>:{};
+      const {data:server,error:serverError}=await admin.schema("sumaf_ai").from("mcp_servers").select("id,provider,endpoint_url").eq("id",serverId).eq("workspace_id",workspace.id).eq("user_id",userData.user.id).eq("status","active").maybeSingle();
+      if(serverError||!server)throw new Error("MCP_SERVER_NOT_FOUND");
+      const {data:grant,error:grantError}=await admin.schema("sumaf_ai").from("mcp_tool_permissions").select("access_mode,enabled").eq("server_id",serverId).eq("tool_name",toolName).maybeSingle();
+      if(grantError||!grant?.enabled)throw new Error("MCP_TOOL_NOT_GRANTED");
+      if(grant.access_mode!=="read"){
+       const {data:task,error:taskError}=await admin.schema("sumaf_ai").rpc("create_task_request",{p_workspace_id:workspace.id,p_user_id:userData.user.id,p_project_id:null,p_title:"طلب تنفيذ MCP: "+toolName,p_task_type:"command",p_execution_mode:"scoped_write",p_input_context:{provider:server.provider,server_id:server.id,tool_name:toolName,arguments:scrub(toolArgs)}});
+       if(taskError)throw new Error("MCP_WRITE_APPROVAL_REQUEST_FAILED");result={ok:false,code:"MCP_WRITE_REQUIRES_APPROVAL",approval_task:task};status="blocked";
+      }else{
+       const {data:secret}=await admin.schema("sumaf_ai").rpc("read_integration_secret",{p_workspace_id:workspace.id,p_user_id:userData.user.id,p_provider:server.provider});
+       if(typeof secret!=="string"||secret.length<8)throw new Error("MCP_PROVIDER_CREDENTIAL_MISSING");
+       const response=await callMcp(server.endpoint_url,secret,"tools/call",{name:toolName,arguments:toolArgs});
+       result={ok:true,provider:server.provider,tool_name:toolName,result:scrub(response)};status="succeeded";
+      }
      }else if(fn==="queue_task"){
-      const title=typeof args.title==="string"?args.title.trim().slice(0,200):"",taskType=typeof args.task_type==="string"?args.task_type:"";
-      const allowed=["analysis","data_analysis","code_review","translation_migration","command","deployment","model_training","rag_ingestion"];
+      const title=typeof args.title==="string"?args.title.trim().slice(0,200):"",taskType=typeof args.task_type==="string"?args.task_type:"",allowed=["analysis","data_analysis","code_review","translation_migration","command","deployment","model_training","rag_ingestion"];
       const projectId=typeof args.project_id==="string"?args.project_id:null,context=args.input_context&&typeof args.input_context==="object"&&!Array.isArray(args.input_context)?args.input_context:{};
       if(title.length<3||!allowed.includes(taskType))throw new Error("INVALID_TASK_REQUEST");
       if(projectId&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(projectId))throw new Error("INVALID_PROJECT_ID");
-      const mode=({analysis:"read_only",data_analysis:"read_only",code_review:"plan_diff",code_change:"scoped_write",translation_migration:"scoped_write",command:"scoped_write",deployment:"scoped_write",model_training:"scoped_write",rag_ingestion:"scoped_write",app_build:"scoped_write"} as Record<string,string>)[taskType];
+      const mode=({analysis:"read_only",data_analysis:"read_only",code_review:"plan_diff",translation_migration:"scoped_write",command:"scoped_write",deployment:"scoped_write",model_training:"scoped_write",rag_ingestion:"scoped_write"} as Record<string,string>)[taskType];
       const {data,error}=await admin.schema("sumaf_ai").rpc("create_task_request",{p_workspace_id:workspace.id,p_user_id:userData.user.id,p_project_id:projectId,p_title:title,p_task_type:taskType,p_execution_mode:mode,p_input_context:scrub(context)});
-      if(error)throw new Error("TASK_CREATE_FAILED_"+(error.code??"UNKNOWN"));
-      result={ok:true,...(data as Record<string,unknown>),execution_status:"queued_or_approval_required",execution_claimed:false,note:"Task record created; code has not been run."};status="succeeded";
+      if(error)throw new Error("TASK_CREATE_FAILED_"+(error.code??"UNKNOWN"));result={ok:true,...(data as Record<string,unknown>),execution_status:"queued_or_approval_required",execution_claimed:false,note:"Task record created; task execution is not confirmed."};status="succeeded";
      }
-    }catch(e){result={ok:false,code:String((e as Error)?.message??"TOOL_FAILED").slice(0,120)};status="failed";}
-    toolAudit.push({tool_name:fn??"unknown",status,latency_ms:Date.now()-t0});
-    if(["web_search","map_lookup","queue_task","list_projects","runtime_status","list_integrations"].includes(fn)){
-     await admin.schema("sumaf_ai").from("tool_invocations").insert({workspace_id:workspace.id,user_id:userData.user.id,trace_id:traceId,tool_name:fn,status,input:scrub(args),result:scrub(result),latency_ms:Date.now()-t0});
+    }catch(e){result={ok:false,code:String((e as Error)?.message??"TOOL_FAILED").slice(0,160)};status="failed";}
+    const auditEntry={tool_name:fn??"unknown",status,latency_ms:Date.now()-t0,round,attempt:1};
+    toolAudit.push(auditEntry);
+    if(["web_search","map_lookup","queue_task","list_projects","runtime_status","list_integrations","search_project_context","mcp_list_tools","mcp_call_tool"].includes(String(fn))){
+     const {error:auditError}=await admin.schema("sumaf_ai").from("tool_invocations").insert({workspace_id:workspace.id,user_id:userData.user.id,trace_id:traceId,tool_name:fn,status,input:scrub(args),result:scrub(result),latency_ms:Date.now()-t0});
+     if(auditError)console.error("TOOL_AUDIT_WRITE_FAILED",String(fn),auditError.code);
     }
-    toolMessages.push({role:"tool",tool_call_id:callId,content:JSON.stringify(result).slice(0,10000)});
+    conversation.push({role:"tool",tool_call_id:callId,content:JSON.stringify(result).slice(0,12000)});
    }
-   try{
-    const follow=await fetch(apiEndpoint,{method:"POST",signal:AbortSignal.timeout(45000),headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json","X-Title":"SUMAF AI Orchestration"},body:JSON.stringify({model:modelForRequest,messages:[{role:"system",content:systemPrompt},...messages,(payload as any).choices[0].message,...toolMessages],...(providerName==="openrouter"?{reasoning:{effort:reasoningEffort}}:{}),max_tokens:Math.min(4096,Math.max(64,Number(body.max_tokens)||2048)),temperature:0.2})});
-    const followPayload=await follow.json().catch(()=>({}));
-    if(follow.ok&&(followPayload as any)?.choices?.[0]?.message?.content){(payload as any).choices[0]=(followPayload as any).choices[0];(payload as any).usage=(followPayload as any).usage??(payload as any).usage;}
-    else (payload as any).choices[0]={message:{content:"استُدعيت الأداة، لكن تعذرت صياغة الرد النهائي. لم يتم افتراض نجاح أي عملية."}};
-   }catch{(payload as any).choices[0]={message:{content:"استُدعيت الأداة، لكن تعذر إكمال الرد النهائي. لم يتم افتراض نجاح أي عملية."}};}
+   if(toolCallCount>=16)limitReached=true;
+   const follow=await fetch(apiEndpoint,{method:"POST",signal:AbortSignal.timeout(60000),headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json","X-Title":"SUMAF AI Orchestration"},body:JSON.stringify({model:modelForRequest,messages:conversation,...(providerName==="openrouter"?{reasoning:{effort:reasoningEffort}}:{}),tools:availableTools,tool_choice:"auto",max_tokens:Math.min(4096,Math.max(64,Number(body.max_tokens)||2048)),temperature:0.2})});
+   const followPayload=await follow.json().catch(()=>({}));
+   if(!follow.ok){await admin.schema("sumaf_ai").from("telemetry_events").insert({workspace_id:workspace.id,model_name:"sumaf-core",model_version:"2026-12-22",feature_schema_version:"chat-v1",event_type:"error",trace_id:traceId,metrics:{latency_ms:Date.now()-started,http_status:follow.status},dimensions:{provider:providerName,error:"agent_followup_failed",round}});return json(follow.status===429?429:502,{ok:false,code:"AGENT_FOLLOWUP_FAILED",trace_id:traceId,round});}
+   payload=followPayload;toolCalls=(payload as any)?.choices?.[0]?.message?.tool_calls;
+  }
+  if(Array.isArray(toolCalls)&&toolCalls.length){
+   limitReached=true;
+   conversation.push((payload as any).choices[0].message);
+   for(const pendingCall of toolCalls)conversation.push({role:"tool",tool_call_id:String(pendingCall?.id??""),content:JSON.stringify({ok:false,code:"AGENT_TOOL_BUDGET_REACHED",max_tool_calls:16})});
+   const final=await fetch(apiEndpoint,{method:"POST",signal:AbortSignal.timeout(45000),headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json","X-Title":"SUMAF AI Finalization"},body:JSON.stringify({model:modelForRequest,messages:[...conversation,{role:"system",content:"بلغ الوكيل الحد الآمن لخطوات الأدوات. قدم ملخصاً دقيقاً لما اكتمل وما لم يكتمل، ولا تدّعِ تنفيذ الأدوات التي لم تُستدعَ."}],...(providerName==="openrouter"?{reasoning:{effort:reasoningEffort}}:{}),tool_choice:"none",max_tokens:Math.min(4096,Math.max(64,Number(body.max_tokens)||2048)),temperature:0.2})});
+   const finalPayload=await final.json().catch(()=>({}));if(final.ok)payload=finalPayload;else return json(502,{ok:false,code:"AGENT_FINALIZATION_FAILED",trace_id:traceId});
   }
   const choice=(payload as any)?.choices?.[0],reply=choice?.message?.content;
   if(typeof reply!=="string")return json(502,{ok:false,code:"LLM_INVALID_RESPONSE",trace_id:traceId});
   const usage=(payload as any)?.usage??{};
-  await admin.schema("sumaf_ai").from("telemetry_events").insert({workspace_id:workspace.id,model_name:"sumaf-core",model_version:"2026-12-22",feature_schema_version:"chat-v1",event_type:"inference",trace_id:traceId,metrics:{latency_ms:Date.now()-started,input_tokens:Number(usage.prompt_tokens)||0,output_tokens:Number(usage.completion_tokens)||0,total_tokens:Number(usage.total_tokens)||0,input_chars:messages.reduce((n,x)=>n+x.content.length,0),user_message_chars:messages.filter(x=>x.role==="user").reduce((n,x)=>n+x.content.length,0),message_count:messages.length},dimensions:{provider:providerName,model:modelForRequest,modality:"text",api_key_source:apiKeySource,agent_id:agent?.id??null}});
+  await admin.schema("sumaf_ai").from("telemetry_events").insert({workspace_id:workspace.id,model_name:"sumaf-core",model_version:"2026-12-22",feature_schema_version:"chat-v1",event_type:"inference",trace_id:traceId,metrics:{latency_ms:Date.now()-started,agent_rounds:round,tool_call_count:toolCallCount,agent_limit_reached:limitReached,input_tokens:Number(usage.prompt_tokens)||0,output_tokens:Number(usage.completion_tokens)||0,total_tokens:Number(usage.total_tokens)||0,input_chars:messages.reduce((n,x)=>n+x.content.length,0),user_message_chars:messages.filter(x=>x.role==="user").reduce((n,x)=>n+x.content.length,0),message_count:messages.length},dimensions:{provider:providerName,model:modelForRequest,modality:"text",api_key_source:apiKeySource,agent_id:agent?.id??null}});
   await admin.schema("sumaf_ai").from("runtime_services").update({status:"healthy",last_health_check:new Date().toISOString(),config:{secret_configured:true,secret_name:apiKeySource==="user_vault"?"user_vault":"OPENROUTER_API_KEY",smoke_test:"passed",provider:providerName,model:modelForRequest,last_trace_id:traceId}}).eq("workspace_id",workspace.id).eq("service_key","llm_inference");
-  return json(200,{ok:true,trace_id:traceId,provider:providerName,model:modelForRequest,model_version:"2026-12-22",identity:"SUMAF AI",agent:agent?{id:agent.id,name:agent.name}:null,reply,tool_invocations:toolAudit,usage:{input_tokens:Number(usage.prompt_tokens)||0,output_tokens:Number(usage.completion_tokens)||0,total_tokens:Number(usage.total_tokens)||0},latency_ms:Date.now()-started});
+  return json(200,{ok:true,trace_id:traceId,provider:providerName,model:modelForRequest,model_version:"2026-12-22",identity:"SUMAF AI",agent:agent?{id:agent.id,name:agent.name}:null,reply,tool_invocations:toolAudit,agent_rounds:round,tool_call_count:toolCallCount,agent_limit_reached:limitReached,usage:{input_tokens:Number(usage.prompt_tokens)||0,output_tokens:Number(usage.completion_tokens)||0,total_tokens:Number(usage.total_tokens)||0},latency_ms:Date.now()-started});
  }
  if(req.method==="POST")return json(403,{ok:false,code:"READ_ONLY_MODE",message:"This gateway does not execute writes, commands, training or deployments."});
  return json(404,{ok:false,code:"NOT_FOUND"});
