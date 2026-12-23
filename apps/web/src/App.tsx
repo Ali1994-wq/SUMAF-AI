@@ -578,8 +578,8 @@ export default function App() {
       let targetProject=projects.find(item=>item.id===targetProjectId);
       let projectSpec=text;
       if(!targetProject){
-        const htmlAttachment=pendingAttachments.find(file=>/\\.html?$/i.test(file.name)||/text\\/html/i.test(file.type));
-        const inferredName=(htmlAttachment?.name||text).replace(/\\.[^.]+$/,"").replace(/[\\/\\\\:*?"<>|]/g," ").trim().slice(0,70)||"مشروع جديد";
+        const htmlAttachment=pendingAttachments.find(file=>/\.html?$/i.test(file.name)||/text\/html/i.test(file.type));
+        const inferredName=(htmlAttachment?.name||text).replace(/\.[^.]+$/,"").replace(/[\/\\:*?"<>|]/g," ").trim().slice(0,70)||"مشروع جديد";
         const created=await withFreshAuth(()=>client.schema("sumaf_ai").from("projects").insert({workspace_id:workspaceId,name:inferredName,project_type:"web_app",created_by:userId}).select("id,workspace_id,name,project_type,repository_url,default_branch").single());
         targetProject=created.data as Project;targetProjectId=targetProject.id;
         const template=getProjectTemplate("web_app");
@@ -588,8 +588,8 @@ export default function App() {
         setProjects(current=>[...current,targetProject!]);setProjectId(targetProjectId);
         const seededFiles=await loadProjectFiles(client,workspaceId,targetProjectId);setFiles(seededFiles);setSelectedPath(seededFiles[0]?.path||"");setStudioView("editor");
       }
-      const htmlAttachment=pendingAttachments.find(file=>/\\.html?$/i.test(file.name)||/text\\/html/i.test(file.type));
-      if(htmlAttachment){const html=await htmlAttachment.text();if(html.length>20000)throw new Error("HTML_ATTACHMENT_TOO_LARGE");projectSpec+="\\n\\nSOURCE HTML FILE ("+htmlAttachment.name+") — use this as the source design and migrate its content into the project implementation:\\n"+html;}
+      const htmlAttachment=pendingAttachments.find(file=>/\.html?$/i.test(file.name)||/text\/html/i.test(file.type));
+      if(htmlAttachment){const html=await htmlAttachment.text();if(html.length>20000)throw new Error("HTML_ATTACHMENT_TOO_LARGE");projectSpec+="\n\nSOURCE HTML FILE ("+htmlAttachment.name+") — use this as the source design and migrate its content into the project implementation:\n"+html;}
       const generated=await generateProjectCode(projectSpec,targetProjectId,targetProject);inference=generated.result;
       assistantReply="تم تحليل الطلب وإنشاء/استخدام المشروع «"+targetProject.name+"» وتوليد وحفظ "+generated.count+" ملفاً. راجع الملفات في الاستديو. لم يتم تشغيل الكود أو إجراء build فعلي؛ يلزم توصيل Linux Sandbox آمن.";
     }else{
