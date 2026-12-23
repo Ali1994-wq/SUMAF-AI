@@ -407,7 +407,7 @@ export default function App() {
     if(!client)return;setHistoryActionBusy(true);
     try{const result=await client.schema("sumaf_ai").from("conversation_messages").select("role,content,usage").eq("conversation_id",item.id).order("created_at",{ascending:true}).limit(100);if(result.error)throw result.error;
       setConversationId(item.id);setProjectId(item.project_id||"");setCurrentConversationLocked(Boolean(item.is_locked));
-      setMessages((result.data||[]).filter((m:any)=>m.role==="user"||m.role==="assistant").map((m:any)=>({role:m.role,text:m.usage?.input_mode==="voice"?"[رسالة صوتية]":m.content,contextText:m.content})));
+      setMessages((result.data||[]).filter((m:any)=>m.role==="user"||m.role==="assistant").map((m:any)=>({role:m.role,text:m.usage?.input_mode==="voice"?"[رسالة صوتية]":m.content,contextText:m.content,attachments:Array.isArray(m.usage?.attachments)?m.usage.attachments.filter((item:any)=>item&&typeof item.name==="string").map((item:any)=>({name:item.name,mime_type:typeof item.mime_type==="string"?item.mime_type:"application/octet-stream"})):[]})));
       setHistorySelectedId(null);setMenuOpen(false);
     }catch(e:any){setError(e.message);}finally{setHistoryActionBusy(false);}
   }
