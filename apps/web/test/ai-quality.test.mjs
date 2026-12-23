@@ -123,6 +123,12 @@ test("gateway exposes direct Studio project writes without approval tasks", asyn
   assert.ok(gateway.indexOf("agent?.system_prompt?") < gateway.indexOf("Never queue ordinary file or project generation for approval"));
 });
 
+test("newly generated projects always refresh and activate Studio state", async () => {
+  const app = (await import("node:fs")).readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
+  assert.match(app, /setProjectId\(targetProjectId\);setFiles\(refreshed\);setSelectedPath\(files\[0\]\?\.path\|\|refreshed\[0\]\?\.path\|\|""\)/);
+  assert.doesNotMatch(app, /if\(targetProjectId===projectId\)\{setFiles\(refreshed\)/);
+});
+
 test("project file chunking covers the source with deterministic overlap", () => {
   const source = "0123456789".repeat(800);
   const chunks = chunkProjectFile("src/large.ts", source, 1000, 100);
