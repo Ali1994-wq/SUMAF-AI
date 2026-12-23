@@ -1,6 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { classifyRequestIntent, agentTypeForIntent, extractAssistantText } from "./agent-runtime.mjs";
+import { validateProjectFileBatch, validateProjectName, isProjectType } from "./project-files.mjs";
 
 const MCP_ENDPOINTS:Record<string,string>={github:"https://api.githubcopilot.com/mcp/",supabase:"https://mcp.supabase.com/mcp",vercel:"https://mcp.vercel.com",cloudflare:"https://mcp.cloudflare.com/mcp",notion:"https://mcp.notion.com/mcp",linear:"https://mcp.linear.app/mcp",gitlab:"https://gitlab.com/api/v4/mcp",bitbucket:"https://mcp.atlassian.com/v1/sse"};
 async function mcpResponse(response:Response){
@@ -514,7 +515,7 @@ Deno.serve(async(req:Request)=>{
    "Ask at most one focused clarification only when an essential detail prevents a useful answer. Otherwise make a reasonable, explicitly stated assumption and proceed.",
    "For coding and project work, inspect the existing project context before proposing changes; preserve unrelated files and explain exactly what changed and what remains untested.",
    "Classify requests as conversation/research, project or website generation, file/code editing, SQL/schema generation, live database migration, connected-platform operation, deployment, or local-device execution.",
-   "For ordinary project creation, website generation, file creation or editing, code changes, and SQL migration-file generation, use the client project builder directly; never create an approval task with queue_task for these artifact-generation requests. queue_task is reserved for live external-platform changes, production database migrations, deployments, arbitrary device commands, or other privileged operations. A queued task is not execution; state worker and approval requirements clearly.",
+   "For ordinary project creation and file generation or editing, use create_project and write_project_files to save changes directly in the selected workspace project so they appear in Studio. If no project is selected, list_projects and ask one focused clarification or create a clearly named project when the user requested a new one. Inspect existing files with search_project_context before editing. Never queue ordinary file or project generation for approval. queue_task is only for privileged external-platform changes, production database migrations, deployments, arbitrary device commands, or other operations requiring elevated permissions.",
    "For SQL generation, return safe PostgreSQL migration content and explain assumptions. Never claim generated SQL was applied. Never run DDL or DML against a live database through model output or a browser client.",
    "Only use a provider integration when it is connected for this user and workspace and its verified scopes cover the requested action. If no compatible integration exists, explain the missing connection and provide a safe SQL/file artifact or setup instructions.",
    "Sensitive, destructive, permission-changing, secret, production migration, and deployment operations require explicit approval and trusted server-side enforcement. Never expose tokens, service-role keys, or secrets to the model or browser.",
@@ -529,6 +530,8 @@ Deno.serve(async(req:Request)=>{
   const availableTools=[
    {type:"function",function:{name:"web_search",description:"Search public web pages for current facts.",parameters:{type:"object",properties:{query:{type:"string"}},required:["query"],additionalProperties:false}}},
    {type:"function",function:{name:"map_lookup",description:"Find a location and return coordinates and an OpenStreetMap URL.",parameters:{type:"object",properties:{place:{type:"string"}},required:["place"],additionalProperties:false}}},
+    {type:"function",function:{name:"create_project",description:"Create a project in the authenticated workspace. Use for ordinary project creation; this does not connect a Git repository or deploy anything.",parameters:{type:"object",properties:{name:{type:"string"},description:{type:"string"},project_type:{type:"string",enum:["web_app","large_web_app","game_2d","game_3d","godot_2d","flutter_app"]}},required:["name"],additionalProperties:false}}},
+    {type:"function",function:{name:"write_project_files",description:"Create or update bounded text files directly in an authorized Studio project. Use for ordinary code and file generation; this does not execute code, run builds, deploy, or apply SQL.",parameters:{type:"object",properties:{project_id:{type:"string"},mode:{type:"string",enum:["create","update","upsert"]},files:{type:"array",minItems:1,maxItems:30,items:{type:"object",properties:{path:{type:"string"},content:{type:"string"},language:{type:"string"}},required:["path","content"],additionalProperties:false}}},required:["project_id","files"],additionalProperties:false}}},
    {type:"function",function:{name:"queue_task",description:"Queue only privileged external or production operations that require approval. Never use for ordinary project files or studio edits.",parameters:{type:"object",properties:{title:{type:"string"},task_type:{type:"string",enum:["analysis","data_analysis","code_review","translation_migration","command","deployment","model_training","rag_ingestion"]},project_id:{type:"string"},input_context:{type:"object"}},required:["title","task_type","input_context"],additionalProperties:false}}},
    {type:"function",function:{name:"list_projects",description:"List projects in the current SUMAF workspace.",parameters:{type:"object",properties:{},additionalProperties:false}}},
    {type:"function",function:{name:"runtime_status",description:"Read SUMAF AI runtime service status.",parameters:{type:"object",properties:{},additionalProperties:false}}},
@@ -570,7 +573,49 @@ Deno.serve(async(req:Request)=>{
       const res=await fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q="+encodeURIComponent(place),{headers:{"User-Agent":"SUMAF-AI/1.0 map lookup","Accept":"application/json"},signal:AbortSignal.timeout(12000)});
       if(!res.ok)throw new Error("GEOCODER_HTTP_"+res.status);const rows=await res.json(),hit=Array.isArray(rows)?rows[0]:null;
       if(!hit)result={ok:false,code:"PLACE_NOT_FOUND",place};else{const lat=Number(hit.lat),lon=Number(hit.lon);result={ok:true,place,display_name:hit.display_name,latitude:lat,longitude:lon,openstreetmap_url:"https://www.openstreetmap.org/?mlat="+lat+"&mlon="+lon+"#map=8/"+lat+"/"+lon,provider:"OpenStreetMap"};status="succeeded";}
-     }else if(fn==="list_projects"){
+     }else if(fn==="create_project"){
+       const name=validateProjectName(args.name);
+       const projectType=args.project_type===undefined?"web_app":(isProjectType(args.project_type)?String(args.project_type):"");
+       if(!projectType)throw new Error("PROJECT_TYPE_UNSUPPORTED");
+       const description=typeof args.description==="string"?args.description.trim().slice(0,2000):"";
+       const {data:existing,error:lookupError}=await admin.schema("sumaf_ai").from("projects").select("id,name,description,project_type,status,default_branch").eq("workspace_id",workspace.id).eq("name",name).eq("status","active").maybeSingle();
+       if(lookupError)throw new Error("PROJECT_LOOKUP_FAILED");
+       if(existing){result={ok:true,created:false,project:existing,note:"An active project with this exact name already exists; it was reused."};status="succeeded";}
+       else{
+        const {data:created,error:createError}=await admin.schema("sumaf_ai").from("projects").insert({workspace_id:workspace.id,name,description,project_type:projectType,status:"active",created_by:userData.user.id}).select("id,name,description,project_type,status,default_branch,created_at").single();
+        if(createError||!created)throw new Error("PROJECT_CREATE_FAILED");
+        result={ok:true,created:true,project:created};status="succeeded";
+       }
+      }else if(fn==="write_project_files"){
+       const projectId=typeof args.project_id==="string"?args.project_id:"";
+       const mode=args.mode===undefined?"upsert":String(args.mode);
+       if(!["create","update","upsert"].includes(mode))throw new Error("PROJECT_FILE_MODE_INVALID");
+       const files=validateProjectFileBatch(projectId,args.files);
+       const {data:project,error:projectError}=await admin.schema("sumaf_ai").from("projects").select("id,name,status").eq("id",projectId).eq("workspace_id",workspace.id).eq("status","active").maybeSingle();
+       if(projectError)throw new Error("PROJECT_FILE_PROJECT_LOOKUP_FAILED");
+       if(!project)throw new Error("PROJECT_NOT_FOUND_OR_INACTIVE");
+       const saved:Array<Record<string,unknown>>=[];
+       for(const file of files){
+        const {data:existing,error:existingError}=await admin.schema("sumaf_ai").from("project_files").select("id").eq("workspace_id",workspace.id).eq("project_id",projectId).eq("path",file.path).maybeSingle();
+        if(existingError)throw new Error("PROJECT_FILE_LOOKUP_FAILED");
+        if(mode==="create"&&existing)throw new Error("PROJECT_FILE_ALREADY_EXISTS:"+file.path);
+        if(mode==="update"&&!existing)throw new Error("PROJECT_FILE_NOT_FOUND:"+file.path);
+        let stored:any=null,writeError:any=null,operation="created";
+        if(existing){
+         operation="updated";
+         const response=await admin.schema("sumaf_ai").from("project_files").update({content:file.content,language:file.language,updated_by:userData.user.id,updated_at:new Date().toISOString()}).eq("id",existing.id).eq("workspace_id",workspace.id).eq("project_id",projectId).select("id,path,language,updated_at").single();
+         stored=response.data;writeError=response.error;
+        }else{
+         const response=await admin.schema("sumaf_ai").from("project_files").insert({workspace_id:workspace.id,project_id:projectId,path:file.path,content:file.content,language:file.language,created_by:userData.user.id,updated_by:userData.user.id}).select("id,path,language,updated_at").single();
+         stored=response.data;writeError=response.error;
+        }
+        if(writeError||!stored)throw new Error("PROJECT_FILE_WRITE_FAILED:"+file.path);
+        saved.push({id:stored.id,path:stored.path,language:stored.language,operation,content_bytes:file.contentBytes,updated_at:stored.updated_at});
+       }
+       const {data:indexRows,error:indexError}=await admin.schema("sumaf_ai").from("project_file_index").select("path,file_id").eq("workspace_id",workspace.id).eq("project_id",projectId).in("path",files.map((file:any)=>file.path));
+       if(indexError)throw new Error("PROJECT_FILE_INDEX_VERIFY_FAILED");
+       result={ok:true,project_id:projectId,project_name:project.name,created_count:saved.filter((file:any)=>file.operation==="created").length,updated_count:saved.filter((file:any)=>file.operation==="updated").length,files:saved,indexed_count:indexRows?.length??0,indexing_complete:(indexRows?.length??0)===files.length,execution:"saved_to_studio",code_executed:false,build_executed:false};status="succeeded";
+      }else if(fn==="list_projects"){
       const {data,error}=await admin.schema("sumaf_ai").from("projects").select("id,name,description,status,default_branch,created_at").eq("workspace_id",workspace.id).order("created_at",{ascending:false}).limit(30);
       if(error)throw new Error("PROJECT_LIST_FAILED");result={ok:true,projects:data??[]};status="succeeded";
      }else if(fn==="runtime_status"){
@@ -633,7 +678,7 @@ Deno.serve(async(req:Request)=>{
     }while(status==="failed"&&attempts<2&&retryableReadOnly.has(String(fn))&&/(?:FETCH|NETWORK|TIMEOUT|HTTP_5\d\d|HTTP_429|CONNECTION|FAILED_5\d\d)/i.test(String(result.code??"")));
     const auditEntry={tool_name:fn??"unknown",status,latency_ms:Date.now()-t0,round,attempt:attempts};
     toolAudit.push(auditEntry);
-    if(["web_search","map_lookup","queue_task","list_projects","runtime_status","list_integrations","search_project_context","mcp_list_tools","mcp_call_tool"].includes(String(fn))){
+    if(["web_search","map_lookup","create_project","write_project_files","queue_task","list_projects","runtime_status","list_integrations","search_project_context","mcp_list_tools","mcp_call_tool"].includes(String(fn))){
      const {error:auditError}=await admin.schema("sumaf_ai").from("tool_invocations").insert({workspace_id:workspace.id,user_id:userData.user.id,trace_id:traceId,tool_name:fn,status,input:scrub(args),result:scrub(result),latency_ms:Date.now()-t0});
      if(auditError)console.error("TOOL_AUDIT_WRITE_FAILED",String(fn),auditError.code);
     }
