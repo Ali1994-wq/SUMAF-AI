@@ -116,6 +116,18 @@ class TermuxProjectBridgeTests(unittest.TestCase):
         with self.assertRaisesRegex(worker.ExecutorError, "PROTECTED_PROJECT_PATH"):
             worker.materialize_project_snapshot(root, [{"path": "../outside.txt", "content": "x"}])
 
+    def test_snapshot_cleans_untracked_files_but_keeps_dependency_cache(self):
+        root = worker.project_workspace(self.PROJECT_ID)
+        stale = root / "stale.txt"
+        stale.write_text("stale", encoding="utf-8")
+        dependency = root / "node_modules" / "package" / "index.js"
+        dependency.parent.mkdir(parents=True)
+        dependency.write_text("cached", encoding="utf-8")
+        worker.materialize_project_snapshot(root, [{"path": "src/main.py", "content": "print('ok')\\n"}])
+        self.assertFalse(stale.exists())
+        self.assertTrue(dependency.exists())
+        self.assertTrue((root / "src/main.py").exists())
+
     def test_unapproved_delete_is_rejected(self):
         root = worker.project_workspace(self.PROJECT_ID)
         with self.assertRaisesRegex(worker.ExecutorError, "APPROVAL_REQUIRED"):
