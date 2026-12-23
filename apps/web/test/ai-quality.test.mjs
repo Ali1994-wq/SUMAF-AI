@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classifyRequestIntent, chunkProjectFile, toolPermissionDecision, runAgentLoop } from "../../../packages/agent-core/src/agent-runtime.mjs";
+import { classifyRequestIntent, extractAssistantText, chunkProjectFile, toolPermissionDecision, runAgentLoop } from "../../../packages/agent-core/src/agent-runtime.mjs";
 
 const qualityCases = [
   ["اشرح لي الفرق بين الذاكرة والتخزين", "conversation"],
@@ -161,4 +161,32 @@ test("studio writes and deletes are persisted then reloaded before success is re
   assert.match(studio, /persisted\.content!==changed\.content/);
   assert.match(studio, /remainingDeleted\.length/);
   assert.doesNotMatch(studio, /queue_task|create_task_request/);
+});
+
+
+test("ordinary questions stay conversational and latest-message intent is independently classifiable", () => {
+  assert.equal(classifyRequestIntent("اشرح لي كيف تعمل قواعد البيانات العلائقية"), "database");
+  assert.equal(classifyRequestIntent("ما الفرق بين REST و GraphQL؟"), "conversation");
+  assert.equal(classifyRequestIntent("كيف أبدأ في تعلم البرمجة؟"), "conversation");
+  assert.equal(classifyRequestIntent("ابحث عن أحدث إصدار من Node.js"), "research");
+  assert.equal(classifyRequestIntent(""), "conversation");
+});
+
+test("assistant response extraction accepts text blocks and refusal content, rejects empty payloads", () => {
+  assert.equal(extractAssistantText({ content: "  إجابة مباشرة  " }), "إجابة مباشرة");
+  assert.equal(extractAssistantText({ content: [{ type: "text", text: "الجزء الأول" }, { type: "text", text: "الجزء الثاني" }] }), "الجزء الأول\\nالجزء الثاني");
+  assert.equal(extractAssistantText({ content: null, refusal: "لا أستطيع تنفيذ هذا الطلب." }), "لا أستطيع تنفيذ هذا الطلب.");
+  assert.equal(extractAssistantText({ content: null }), null);
+  assert.equal(extractAssistantText(null), null);
+});
+
+test("gateway uses latest user request for intent and has explicit conversational response policy", async () => {
+  const { readFileSync } = await import("node:fs");
+  const gateway = readFileSync(new URL("../../../supabase/functions/sumaf-ai-gateway/index.ts", import.meta.url), "utf8");
+  assert.match(gateway, /latestUserMessage/);
+  assert.match(gateway, /classifyRequestIntent\(requestText\)/);
+  assert.match(gateway, /Do not force every message into project creation/);
+  assert.match(gateway, /extractAssistantText\(choice\?\.message\)/);
+  assert.match(gateway, /LLM_EMPTY_RESPONSE/);
+  assert.match(gateway, /SUMAF AI Response Recovery/);
 });
