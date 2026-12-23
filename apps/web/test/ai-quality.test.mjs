@@ -59,6 +59,15 @@ test("request intents select the correct specialist agent in both runtimes", () 
   }
 });
 
+test("gateway automatically selects specialists and refreshes orchestration health after success", async () => {
+  const gateway = (await import("node:fs")).readFileSync(new URL("../../../supabase/functions/sumaf-ai-gateway/index.ts", import.meta.url), "utf8");
+  assert.match(gateway, /const specialistType=agentTypeForIntent\(requestIntent\)/);
+  assert.match(gateway, /eq\("agent_type",specialistType\)/);
+  assert.match(gateway, /agent_routing:agent\?\(agentId\?"explicit":"automatic"\):"general"/);
+  assert.match(gateway, /eq\("service_key","agent_orchestration"\)/);
+  assert.match(gateway, /request_intent:requestIntent/);
+});
+
 test("project file chunking covers the source with deterministic overlap", () => {
   const source = "0123456789".repeat(800);
   const chunks = chunkProjectFile("src/large.ts", source, 1000, 100);
