@@ -1,0 +1,94 @@
+export function classifyRequestIntent(input) {
+  const text = String(input ?? "").toLowerCase();
+  if (/(?:\b(?:sql|database|schema|migration|query)\b|قاعدة بيانات|قواعد البيانات|استعلام|ترحيل|مخطط قاعدة)/i.test(text)) return "database";
+  if (/(?:\b(?:debug|fix|refactor|edit|modify|insert|remove|delete|code|coding|build|test)\b|إصلاح|تصحيح|تعديل|أضف|اضف|احذف|حذف|إدراج|أدرج|كود|برمجة|اختبار)/i.test(text)) return "code";
+  if (/(?:\b(?:deploy|hosting|release|publish)\b|نشر|استضافة|إطلاق)/i.test(text)) return "deployment";
+  if (/(?:\b(?:research|search|investigate|compare)\b|بحث|ابحث|تحقق|قارن|مصادر)/i.test(text)) return "research";
+  if (/(?:\b(?:project|website|application|app|create|generate)\b|مشروع|موقع|تطبيق|أنشئ|انشئ|إنشاء)/i.test(text)) return "project";
+  return "conversation";
+}
+
+export function chunkProjectFile(path, content, chunkSize = 2400, overlap = 240) {
+  if (!Number.isInteger(chunkSize) || chunkSize < 256 || !Number.isInteger(overlap) || overlap < 0 || overlap >= chunkSize) {
+    throw new Error("INVALID_CHUNK_CONFIGURATION");
+  }
+  const source = String(content ?? "");
+  const chunks = [];
+  const step = chunkSize - overlap;
+  for (let offset = 0, index = 0; offset < source.length; offset += step, index++) {
+    const text = source.slice(offset, offset + chunkSize);
+    if (!text) break;
+    chunks.push({ path: String(path), chunk_index: index, start_offset: offset, end_offset: offset + text.length, content: text });
+  }
+  return chunks;
+}
+
+export function toolPermissionDecision(permission, requestedMode = "read") {
+  if (!permission || permission.enabled !== true) return { allowed: false, reason: "TOOL_NOT_GRANTED" };
+  const mode = permission.access_mode === "write" ? "write" : "read";
+  if (requestedMode === "write" && mode !== "write") return { allowed: false, reason: "WRITE_SCOPE_REQUIRED" };
+  if (mode === "write") return { allowed: false, reason: "WRITE_REQUIRES_APPROVAL" };
+  return { allowed: true, reason: "READ_SCOPE_GRANTED" };
+}
+
+export async function runAgentLoop({ messages, tools, invoke, executeTool, audit = async () => {}, maxRounds = 5, maxToolCalls = 16, retryReadOnly = true }) {
+  const transcript = [...messages];
+  const toolAudit = [];
+  let payload = null;
+  let rounds = 0;
+  let toolCallCount = 0;
+  let limitReached = false;
+  for (; rounds < maxRounds; rounds++) {
+    const response = await invoke(transcript, true);
+    if (!response || response.ok !== true) {
+      const error = new Error("MODEL_UPSTREAM_FAILED");
+      error.status = Number(response?.status) || 502;
+      error.payload = response?.payload ?? null;
+      throw error;
+    }
+    payload = response.payload;
+    const assistant = payload?.choices?.[0]?.message;
+    const calls = Array.isArray(assistant?.tool_calls) ? assistant.tool_calls : [];
+    if (!calls.length) return { payload, transcript, toolAudit, rounds: rounds + 1, toolCallCount, limitReached: false };
+    transcript.push(assistant);
+    for (const call of calls) {
+      if (toolCallCount >= maxToolCalls) {
+        limitReached = true;
+        transcript.push({ role: "tool", tool_call_id: String(call?.id ?? "budget"), content: JSON.stringify({ ok: false, code: "AGENT_TOOL_BUDGET_REACHED", max_tool_calls: maxToolCalls }) });
+        continue;
+      }
+      toolCallCount++;
+      const name = String(call?.function?.name ?? "unknown");
+      const callId = String(call?.id ?? "missing-call-id");
+      let args = {};
+      try {
+        const parsed = JSON.parse(String(call?.function?.arguments ?? "{}"));
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) args = parsed;
+      } catch {
+        args = {};
+      }
+      let execution = await executeTool(name, args);
+      let attempts = 1;
+      if (retryReadOnly && execution?.retryable === true && execution?.readOnly === true) {
+        attempts++;
+        execution = await executeTool(name, args);
+      }
+      const result = execution?.result && typeof execution.result === "object" ? execution.result : { ok: false, code: "INVALID_TOOL_RESULT" };
+      const status = ["succeeded", "failed", "blocked"].includes(execution?.status) ? execution.status : (result.ok ? "succeeded" : "failed");
+      const entry = { tool_name: name, status, attempts, round: rounds + 1 };
+      toolAudit.push(entry);
+      await audit({ ...entry, input: args, result });
+      transcript.push({ role: "tool", tool_call_id: callId, content: JSON.stringify(result).slice(0, 12000) });
+    }
+  }
+  limitReached = true;
+  const finalResponse = await invoke(transcript, false);
+  if (!finalResponse || finalResponse.ok !== true) {
+    const error = new Error("MODEL_FINALIZATION_FAILED");
+    error.status = Number(finalResponse?.status) || 502;
+    error.payload = finalResponse?.payload ?? null;
+    throw error;
+  }
+  payload = finalResponse.payload;
+  return { payload, transcript, toolAudit, rounds, toolCallCount, limitReached };
+}
