@@ -597,7 +597,7 @@ Deno.serve(async(req:Request)=>{
       if(error)throw new Error("TASK_CREATE_FAILED_"+(error.code??"UNKNOWN"));result={ok:true,...(data as Record<string,unknown>),execution_status:"queued_or_approval_required",execution_claimed:false,note:"Task record created; task execution is not confirmed."};status="succeeded";
      }
     }catch(e){result={ok:false,code:String((e as Error)?.message??"TOOL_FAILED").slice(0,160)};status="failed";}
-    }while(status==="failed"&&attempts<2&&retryableReadOnly.has(String(fn))&&/(?:FETCH|NETWORK|TIMEOUT|HTTP_5\\d\\d|HTTP_429|CONNECTION|FAILED_5\\d\\d)/i.test(String(result.code??"")));
+    }while(status==="failed"&&attempts<2&&retryableReadOnly.has(String(fn))&&/(?:FETCH|NETWORK|TIMEOUT|HTTP_5\d\d|HTTP_429|CONNECTION|FAILED_5\d\d)/i.test(String(result.code??"")));
     const auditEntry={tool_name:fn??"unknown",status,latency_ms:Date.now()-t0,round,attempt:attempts};
     toolAudit.push(auditEntry);
     if(["web_search","map_lookup","queue_task","list_projects","runtime_status","list_integrations","search_project_context","mcp_list_tools","mcp_call_tool"].includes(String(fn))){
