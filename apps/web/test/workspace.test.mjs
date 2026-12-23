@@ -249,3 +249,18 @@ test("media Edge Function requires authenticated cost confirmation and keeps MEG
   assert.match(media, /pending_local_auth/);
   assert.doesNotMatch(media, /MEGA_PASSWORD|MEGA_SESSION_TOKEN/);
 });
+
+
+test("studio applies natural-language edits to existing files and confirms explicit file deletions", () => {
+  const source = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
+  const parser = readFileSync(new URL("../src/lib/project-generator.ts", import.meta.url), "utf8");
+  assert.match(source, /async function applyStudioRequest/);
+  assert.match(source, /اطلب تعديلاً على الكود الحالي/);
+  assert.match(source, /parseGeneratedProjectChanges\(result\.reply\)/);
+  assert.match(source, /CURRENT PROJECT FILES/);
+  assert.match(source, /window\.confirm\("سيتم حذف الملفات التالية/);
+  assert.match(source, /\.from\("project_files"\)\.delete\(\)/);
+  assert.match(parser, /export function parseGeneratedProjectChanges/);
+  assert.match(parser, /PROJECT_EDIT_UNSAFE_DELETE_PATH/);
+  assert.match(parser, /PROJECT_EDIT_UNSAFE_CONTENT/);
+});
