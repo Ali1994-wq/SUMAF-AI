@@ -76,7 +76,7 @@ test("gateway automatically selects specialists and refreshes orchestration heal
   assert.match(gateway, /deviceAge<=120000/);
   assert.match(gateway, /workerAge<=90000/);
   assert.match(gateway, /local_agent:deviceCheck\.error\?"unknown"/);
-  assert.match(gateway, /version:48/);
+  assert.match(gateway, /version:50/);
   assert.match(gateway, /request_intent:requestIntent/);
   assert.match(gateway, /retrieval_mode:"postgres_full_text_search"/);
   assert.match(gateway, /semantic_embeddings:false/);
