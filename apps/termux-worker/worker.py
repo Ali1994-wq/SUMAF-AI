@@ -41,7 +41,7 @@ def static_code_review(ctx):
             findings.append({"rule":key,"severity":"high" if key in ("possible-secret","dynamic-eval","python-exec","shell-true") else "medium","line":line,"message":desc})
     lines=code.splitlines()
     return {"summary":f"تم فحص {len(lines)} سطراً من كود {lang} بقواعد ثابتة؛ لم يتم تشغيل الكود.","findings":findings[:100],
-            "checks":{"source_length":len(code),"line_count":len(lines),"static_rules":len(rules),"code_executed":False},
+            "checks":{"input_present":True,"source_length":len(code),"line_count":len(lines),"static_rules":len(rules),"code_executed":False},
             "recommendations":["راجع النتائج قبل اعتماد التغييرات.","شغّل الاختبارات داخل Sandbox مستقل قبل النشر."]}
 
 def static_data_profile(ctx):
