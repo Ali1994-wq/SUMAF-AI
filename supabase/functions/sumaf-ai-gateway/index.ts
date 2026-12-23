@@ -134,8 +134,19 @@ Deno.serve(async(req:Request)=>{
    }
   }
   const inferenceStatus=smoke.status==="passed"||smoke.status==="passed_recently"?"healthy":(ready?"smoke_test_failed":"blocked_by_secret_policy_or_model");
+  const [deviceCheck,workerCheck]=await Promise.all([
+   admin.from("sumaf_ai_device_registry").select("status,last_seen_at").eq("workspace_id",workspace.id).eq("status","online").order("last_seen_at",{ascending:false}).limit(1).maybeSingle(),
+   admin.schema("sumaf_ai").from("worker_credentials").select("status,last_seen_at,expires_at").eq("workspace_id",workspace.id).eq("status","active").order("last_seen_at",{ascending:false}).limit(1).maybeSingle()
+  ]);
+  const checkedAt=Date.now();
+  const deviceAge=deviceCheck.data?.last_seen_at?checkedAt-new Date(deviceCheck.data.last_seen_at).getTime():Infinity;
+  const workerAge=workerCheck.data?.last_seen_at?checkedAt-new Date(workerCheck.data.last_seen_at).getTime():Infinity;
+  const localAgentOnline=!deviceCheck.error&&deviceCheck.data?.status==="online"&&deviceAge<=120000;
+  const taskWorkerOnline=!workerCheck.error&&workerCheck.data?.status==="active"&&workerAge<=90000&&(!workerCheck.data.expires_at||new Date(workerCheck.data.expires_at).getTime()>checkedAt);
+  if(!deviceCheck.error)await admin.schema("sumaf_ai").from("runtime_services").update({status:localAgentOnline?"healthy":"offline",last_health_check:new Date().toISOString(),config:{mode:"read_only",commands_enabled:false,last_seen_at:deviceCheck.data?.last_seen_at??null,heartbeat_age_seconds:Number.isFinite(deviceAge)?Math.floor(deviceAge/1000):null}}).eq("workspace_id",workspace.id).eq("service_key","local_agent");
+  if(!workerCheck.error)await admin.schema("sumaf_ai").from("runtime_services").update({status:taskWorkerOnline?"healthy":"offline",last_health_check:new Date().toISOString(),config:{executor:"static_safe_execution",last_seen_at:workerCheck.data?.last_seen_at??null,heartbeat_age_seconds:Number.isFinite(workerAge)?Math.floor(workerAge/1000):null}}).eq("workspace_id",workspace.id).eq("service_key","task_worker");
   if(!ready)await admin.schema("sumaf_ai").from("runtime_services").update({status:"degraded",last_health_check:new Date().toISOString(),config:{secret_configured:secretPresent,secret_name:"OPENROUTER_API_KEY",policy_enabled:policyCheck.data?.enabled===true,model_active:modelCheck.data?.status==="active",smoke_test:"blocked",mode:"stateless"}}).eq("workspace_id",workspace.id).eq("service_key","llm_inference");
-  return json(200,{ok:true,service:"sumaf-ai-gateway",version:33,inference:inferenceStatus,inference_secret_present:secretPresent,policy_enabled:policyCheck.data?.enabled===true,model_active:modelCheck.data?.status==="active",openrouter_smoke_test:smoke,drift_monitor:"async_queue_pg_cron_5m",concept_drift:"unverifiable_without_outcome_labels",timestamp:new Date().toISOString()});
+  return json(200,{ok:true,service:"sumaf-ai-gateway",version:48,inference:inferenceStatus,local_agent:localAgentOnline?"online_read_only":"offline",task_worker:taskWorkerOnline?"online":"offline",inference_secret_present:secretPresent,policy_enabled:policyCheck.data?.enabled===true,model_active:modelCheck.data?.status==="active",openrouter_smoke_test:smoke,drift_monitor:"async_queue_pg_cron_5m",concept_drift:"unverifiable_without_outcome_labels",timestamp:new Date().toISOString()});
  }
  const authHeader=req.headers.get("Authorization")??"",token=authHeader.startsWith("Bearer ")?authHeader.slice(7):"";
  if(!token)return json(401,{ok:false,code:"AUTH_REQUIRED"});
