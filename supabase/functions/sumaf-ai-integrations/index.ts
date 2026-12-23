@@ -6,7 +6,7 @@ const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
 const admin = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
 const authClient = createClient(SUPABASE_URL, ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
-const providers = new Set(["supabase","github","vercel","cloudflare","stripe","openai","openrouter","huggingface","notion","slack","discord","dropbox","figma","gitlab","bitbucket","linear"]);
+const providers = new Set(["supabase","github","vercel","cloudflare","stripe","openai","openrouter","huggingface","notion","slack","discord","dropbox","figma","gitlab","bitbucket","linear","google_drive","onedrive"]);
 const cors = { "access-control-allow-origin":"*", "access-control-allow-headers":"authorization, content-type", "access-control-allow-methods":"GET, POST, DELETE, OPTIONS", "access-control-max-age":"86400" };
 function json(body: unknown, status=200) { return new Response(JSON.stringify(body), { status, headers:{...cors,"content-type":"application/json; charset=utf-8","cache-control":"no-store"} }); }
 function fail(status:number, code:string, message:string) { return json({error:{code,message}},status); }
@@ -88,6 +88,14 @@ async function verifyCredential(provider:string,token:string):Promise<{accountLa
       result=await requestJson("https://api.bitbucket.org/2.0/user",{headers:auth});
       if(!result.ok||!result.payload?.uuid)return null;
       return {accountLabel:String(result.payload.display_name||result.payload.username||"Bitbucket account"),scopes:["user:read"]};
+    case "google_drive":
+      result=await requestJson("https://www.googleapis.com/drive/v3/files?pageSize=1&fields=files(id,name)",{headers:auth});
+      if(!result.ok||!Array.isArray(result.payload?.files))return null;
+      return {accountLabel:"Google Drive",scopes:["drive.file"]};
+    case "onedrive":
+      result=await requestJson("https://graph.microsoft.com/v1.0/me/drive",{headers:auth});
+      if(!result.ok||!result.payload?.id)return null;
+      return {accountLabel:String(result.payload.name||result.payload.owner?.user?.displayName||"OneDrive"),scopes:["Files.ReadWrite.AppFolder"]};
     case "linear":
       result=await requestJson("https://api.linear.app/graphql",{method:"POST",headers:{...auth,"content-type":"application/json"},body:JSON.stringify({query:"query { viewer { id name } }"})});
       if(!result.ok||!result.payload?.data?.viewer?.id)return null;
