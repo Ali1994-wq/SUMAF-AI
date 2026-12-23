@@ -142,6 +142,7 @@ test("MCP connectors require a verified provider, explicit tool grants, and audi
   assert.match(migration, /access_mode in \('read','write'\)/);
   assert.match(app, /تفعيل MCP/);
   assert.match(app, /منح قراءة/);
+  assert.match(app, /منح كتابة \(بموافقة\)/);
 });
 
 test("studio writes and deletes are persisted then reloaded before success is reported", async () => {
