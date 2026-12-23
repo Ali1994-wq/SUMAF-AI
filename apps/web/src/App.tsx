@@ -1,10 +1,59 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import Editor from "@monaco-editor/react";
 import { Bot, Mic, Square, ChevronDown, CloudUpload, Code2, Download, Eye, FileCode2, Github, Folder, FolderOpen, GitBranch, Link2, Loader2, LogOut, Menu, MessageSquarePlus, PanelLeftClose, PanelRightClose, Plus, RefreshCw, Save, Settings, Sparkles, TerminalSquare, UserCircle, X, Database, Chrome, HardDrive, MessageCircle, FileText, CreditCard, Figma, Slack, Shield, Mail, CalendarDays, Brain, Layers, Server, Workflow, ExternalLink, Pin, Pencil, FolderPlus, Lock, Trash2 } from "lucide-react";
-import { configurationReady, fetchPublicRepoSnapshot, gateway, loadProjectFiles, loadProjects, loadWorkspaces, supabase, type ChatMessage, type InferenceResponse, type Project, type ProjectFile, type Workspace, type AndroidBuildJob, createAndroidBuild, getAndroidBuild, loadLatestAndroidBuild, type VideoGenerationJob, type MegaConnection, createVideoGeneration, getVideoGeneration, prepareMegaConnection, getMegaConnection, loadLatestVideoGeneration, searchWeb, searchImages, generateImage, type ImageSearchResult } from "./lib/api";
+import { configurationReady, fetchPublicRepoSnapshot, gateway, loadProjectFiles, loadProjects, loadWorkspaces, supabase, type ChatMessage, type InferenceResponse, type Project, type ProjectFile, type Workspace, type AndroidBuildJob, createAndroidBuild, getAndroidBuild, loadLatestAndroidBuild, type VideoGenerationJob, type MegaConnection, createVideoGeneration, getVideoGeneration, prepareMegaConnection, getMegaConnection, loadLatestVideoGeneration, searchWeb, searchImages, generateImage, type ImageSearchResult, loadIntegrationConnections, connectApiIntegration, disconnectApiIntegration, type IntegrationConnection } from "./lib/api";
 
 import { PROJECT_TEMPLATE_OPTIONS, getProjectTemplate, type ProjectTemplateKind } from "./lib/project-templates";
 import { parseGeneratedProjectFiles } from "./lib/project-generator";
+
+const INTEGRATION_CATALOG = [
+  {id:"supabase",name:"Supabase",group:"البنية الخلفية",kind:"api",description:"ربط مشروع وقاعدة بيانات Supabase باستخدام Personal Access Token."},
+  {id:"github",name:"GitHub",group:"التطوير",kind:"api",description:"ربط حساب GitHub والوصول إلى المستودعات الخاصة والعامة عبر Fine-grained PAT."},
+  {id:"google",name:"Google",group:"الحسابات والملفات",kind:"oauth",provider:"google",description:"ربط هوية Google عبر OAuth."},
+  {id:"google_drive",name:"Google Drive",group:"الحسابات والملفات",kind:"oauth",provider:"google",scopes:"openid email profile https://www.googleapis.com/auth/drive.file",description:"طلب صلاحية الملفات التي ينشئها أو يفتحها التطبيق عبر Google Drive."},
+  {id:"mega",name:"MEGA Cloud",group:"التخزين",kind:"mega",description:"ربط مساحة MEGA عبر وكيل محلي موثوق وMEGAcmd."},
+  {id:"vercel",name:"Vercel",group:"النشر والاستضافة",kind:"api",description:"ربط حساب Vercel للتحقق من الحساب وإدارة مشاريع النشر."},
+  {id:"cloudflare",name:"Cloudflare",group:"النشر والاستضافة",kind:"api",description:"ربط Cloudflare API Token للتحقق وإدارة الخدمات المصرح بها."},
+  {id:"gitlab",name:"GitLab",group:"التطوير",kind:"api",description:"ربط GitLab Personal Access Token."},
+  {id:"bitbucket",name:"Bitbucket",group:"التطوير",kind:"api",description:"ربط Bitbucket access token."},
+  {id:"figma",name:"Figma",group:"التصميم",kind:"api",description:"ربط Figma Personal Access Token."},
+  {id:"notion",name:"Notion",group:"الإنتاجية",kind:"api",description:"ربط Notion integration secret."},
+  {id:"slack",name:"Slack",group:"التواصل",kind:"api",description:"ربط Slack bot token والتحقق من مساحة العمل."},
+  {id:"discord",name:"Discord",group:"التواصل",kind:"api",description:"ربط Discord bot token."},
+  {id:"dropbox",name:"Dropbox",group:"التخزين",kind:"api",description:"ربط Dropbox access token."},
+  {id:"linear",name:"Linear",group:"إدارة العمل",kind:"api",description:"ربط Linear API key."},
+  {id:"stripe",name:"Stripe",group:"المدفوعات",kind:"api",description:"ربط Stripe restricted أو secret API key."},
+  {id:"openai",name:"OpenAI",group:"الذكاء الاصطناعي",kind:"api",description:"ربط OpenAI API key."},
+  {id:"openrouter",name:"OpenRouter",group:"الذكاء الاصطناعي",kind:"api",description:"ربط OpenRouter API key."},
+  {id:"huggingface",name:"Hugging Face",group:"الذكاء الاصطناعي",kind:"api",description:"ربط Hugging Face access token."},
+  {id:"slack_oidc",name:"Slack Sign-in",group:"الحسابات",kind:"oauth",provider:"slack_oidc",description:"ربط هوية Slack عبر OAuth/OIDC."},
+  {id:"discord_oauth",name:"Discord Sign-in",group:"الحسابات",kind:"oauth",provider:"discord",description:"ربط هوية Discord عبر OAuth."},
+  {id:"notion_oauth",name:"Notion Sign-in",group:"الحسابات",kind:"oauth",provider:"notion",description:"ربط هوية Notion عبر OAuth."},
+  {id:"figma_oauth",name:"Figma Sign-in",group:"الحسابات",kind:"oauth",provider:"figma",description:"ربط هوية Figma عبر OAuth."},
+  {id:"microsoft",name:"Microsoft",group:"الحسابات والملفات",kind:"oauth",provider:"azure",description:"ربط حساب Microsoft عبر OAuth."},
+  {id:"zoom",name:"Zoom",group:"التواصل",kind:"oauth",provider:"zoom",description:"ربط هوية Zoom عبر OAuth."},
+  {id:"spotify",name:"Spotify",group:"الوسائط",kind:"oauth",provider:"spotify",description:"ربط هوية Spotify عبر OAuth."},
+  {id:"twitch",name:"Twitch",group:"الوسائط",kind:"oauth",provider:"twitch",description:"ربط هوية Twitch عبر OAuth."}
+] as const;
+
+function IntegrationIcon({id}:{id:string}) {
+  const size=18;
+  if(id==="supabase")return <Database size={size}/>;
+  if(id==="github")return <Github size={size}/>;
+  if(id==="google"||id==="google_drive"||id==="microsoft")return <Chrome size={size}/>;
+  if(id==="mega"||id==="dropbox")return <HardDrive size={size}/>;
+  if(id==="vercel"||id==="linear")return <Layers size={size}/>;
+  if(id==="cloudflare")return <Cloud size={size}/>;
+  if(id==="stripe")return <CreditCard size={size}/>;
+  if(id==="openai"||id==="huggingface"||id==="openrouter")return <Brain size={size}/>;
+  if(id==="notion"||id==="notion_oauth")return <FileText size={size}/>;
+  if(id==="slack"||id==="slack_oidc")return <Slack size={size}/>;
+  if(id==="discord"||id==="discord_oauth")return <MessageCircle size={size}/>;
+  if(id==="figma"||id==="figma_oauth")return <Figma size={size}/>;
+  if(id==="gitlab"||id==="bitbucket")return <GitBranch size={size}/>;
+  if(id==="zoom"||id==="spotify"||id==="twitch")return <CalendarDays size={size}/>;
+  return <Server size={size}/>;
+}
 
 function languageFor(path: string) { const ext = path.split(".").pop()?.toLowerCase(); return ({ ts:"typescript",tsx:"typescript",js:"javascript",jsx:"javascript",json:"json",py:"python",md:"markdown",css:"css",html:"html",sql:"sql",yml:"yaml",yaml:"yaml",sh:"shell",rs:"rust",go:"go",toml:"toml" } as Record<string,string>)[ext || ""] || "plaintext"; }
 
@@ -12,7 +61,7 @@ export default function App() {
   const [session,setSession] = useState<any>(null);
   const [email,setEmail] = useState(""); const [password,setPassword] = useState("");
   const [authMode,setAuthMode] = useState<"signin"|"signup"|"reset">("signin"); const [authBusy,setAuthBusy] = useState(false);
-  const [integrationOpen,setIntegrationOpen] = useState(false); const [integrationMessage,setIntegrationMessage] = useState(""); const [integrationSearch,setIntegrationSearch] = useState("");
+  const [integrationOpen,setIntegrationOpen] = useState(false); const [integrationMessage,setIntegrationMessage] = useState(""); const [integrationSearch,setIntegrationSearch] = useState(""); const [integrationConnections,setIntegrationConnections]=useState<IntegrationConnection[]>([]); const [integrationLoading,setIntegrationLoading]=useState(false); const [integrationCredentialProvider,setIntegrationCredentialProvider]=useState<string|null>(null); const [integrationCredential,setIntegrationCredential]=useState(""); const [integrationCredentialBusy,setIntegrationCredentialBusy]=useState(false);
   const [menuOpen,setMenuOpen] = useState(false); const [menuSection,setMenuSection] = useState<"main"|"history"|"settings"|"remote"|"scheduled">("main");
   const [historyItems,setHistoryItems] = useState<Array<{id:string;title:string;updated_at:string;is_pinned:boolean;is_locked:boolean;project_id:string|null}>>([]); const [historyBusy,setHistoryBusy] = useState(false); const [historySelectedId,setHistorySelectedId] = useState<string|null>(null); const [historyProjectId,setHistoryProjectId] = useState(""); const [historyActionBusy,setHistoryActionBusy] = useState(false); const [historyNotice,setHistoryNotice] = useState(""); const [currentConversationLocked,setCurrentConversationLocked] = useState(false);
   const [busy,setBusy] = useState(false); const [error,setError] = useState("");
