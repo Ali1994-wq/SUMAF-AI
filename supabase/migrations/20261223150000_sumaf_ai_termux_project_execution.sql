@@ -2,6 +2,16 @@
 -- Project roots are created locally under the worker's fixed workspaces directory.
 -- The model never supplies an absolute path or approval flag.
 
+alter table sumaf_ai.tool_invocations
+  drop constraint if exists tool_invocations_tool_name_check;
+alter table sumaf_ai.tool_invocations
+  add constraint tool_invocations_tool_name_check
+  check (tool_name = any(array[
+    'web_search','map_lookup','queue_task','list_projects','runtime_status',
+    'list_integrations','search_project_context','mcp_list_tools','mcp_call_tool',
+    'integration_api_request'
+  ]::text[]));
+
 insert into sumaf_ai.command_allowlist
   (command_pattern, platform, working_directory_scope, network_required, enabled)
 values
