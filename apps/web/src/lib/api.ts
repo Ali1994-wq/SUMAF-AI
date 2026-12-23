@@ -183,3 +183,21 @@ export async function searchWeb(token: string, workspaceId: string, query: strin
     "/api/v1/search", token, { method: "POST", body: JSON.stringify({ workspaceId, query, limit }) }
   );
 }
+
+export type IntegrationConnection = { provider:string; status:"connected"|"error"|"disconnected"; account_label:string|null; scopes:string[]; last_verified_at:string|null; updated_at:string };
+const integrationApiUrl = supabaseUrl ? (supabaseUrl.endsWith("/")?supabaseUrl.slice(0,-1):supabaseUrl)+"/functions/v1/sumaf-ai-integrations" : "";
+async function integrationRequest<T>(path:string,token:string,init:RequestInit={}):Promise<T>{
+  const response=await fetch(integrationApiUrl+path,{...init,headers:{authorization:"Bearer "+token,"content-type":"application/json",...(init.headers||{})}});
+  const payload=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(payload?.error?.message||payload?.error?.code||"تعذر تنفيذ اتصال التطبيق.");
+  return payload as T;
+}
+export async function loadIntegrationConnections(token:string,workspaceId:string){
+  return integrationRequest<{connections:IntegrationConnection[]}>("/connections?workspaceId="+encodeURIComponent(workspaceId),token);
+}
+export async function connectApiIntegration(token:string,workspaceId:string,provider:string,credential:string){
+  return integrationRequest<{ok:boolean;connection:IntegrationConnection}>("/connections",token,{method:"POST",body:JSON.stringify({workspaceId,provider,credential})});
+}
+export async function disconnectApiIntegration(token:string,workspaceId:string,provider:string){
+  return integrationRequest<{ok:boolean;provider:string;disconnected:boolean}>("/connections?workspaceId="+encodeURIComponent(workspaceId)+"&provider="+encodeURIComponent(provider),token,{method:"DELETE"});
+}
