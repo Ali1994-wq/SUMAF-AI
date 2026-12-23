@@ -48,7 +48,7 @@ test("main screen keeps chat simple and removes workspace panels", () => {
   assert.match(source, /signInWithOAuth/);
   assert.match(source, /linkIdentity/);
   assert.match(source, /INTEGRATION_CATALOG/);
-  for (const app of ["Supabase","GitHub","Google Drive","MEGA Cloud","Vercel","Cloudflare","Stripe","OpenAI","OpenRouter","Hugging Face","Notion","Slack","Discord","Dropbox","Figma","GitLab","Bitbucket","Linear"]) assert.ok(source.includes(app), `missing integration ${app}`);
+  for (const app of ["Supabase","GitHub","Google Drive","OneDrive","Canva","Airtable","Asana","Jira","MEGA Cloud","Vercel","Cloudflare","Stripe","OpenAI","OpenRouter","Hugging Face","Notion","Slack","Discord","Dropbox","Figma","GitLab","Bitbucket","Linear"]) assert.ok(source.includes(app), `missing integration ${app}`);
   assert.match(source, /connectApiIntegration/);
   assert.match(source, /disconnectApiIntegration/);
   assert.match(source, /IntegrationIcon/);
@@ -74,7 +74,7 @@ test("main screen keeps chat simple and removes workspace panels", () => {
   assert.match(integrationsMigration, /delete_integration_secret/);
   assert.match(integrations, /verifyCredential/);
   assert.match(integrations, /store_integration_secret/);
-  assert.match(integrations, /PROVIDER_AUTH_FAILED/);
+  assert.match(integrations, /PROVIDER_AUTH_FAILED/);\n  assert.match(integrations, /google_drive/);\n  assert.match(integrations, /onedrive/);\n  assert.match(integrations, /api.canva.com/);\n  assert.match(integrations, /api.airtable.com/);\n  assert.match(integrations, /app.asana.com/);\n  assert.match(integrations, /atlassian.net/);
   assert.match(source, /INTEGRATION_CATALOG/);
   assert.match(source, /menu-trigger/);
   assert.match(source, /setMenuSection\("history"\)/);
