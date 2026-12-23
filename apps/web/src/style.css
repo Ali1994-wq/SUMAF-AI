@@ -289,3 +289,42 @@
 .splitter-studio span{width:42px;height:3px;}
 .splitter:hover span,.splitter:active span{opacity:1;background:#d1b16e;}
 @media(max-width:760px){.ide-body{grid-template-columns:minmax(0,1fr)!important;}.splitter-chat{width:100%;height:7px;cursor:row-resize;border:0;border-top:1px solid #263449;border-bottom:1px solid #263449;}.splitter-chat span{width:42px;height:3px;}.workspace-right{grid-template-rows:minmax(0,7fr) 7px minmax(0,3fr)!important;}}
+
+
+/* Website-first responsive layout: desktop, laptop, tablet and mobile. */
+html,body,#root{width:100%;min-width:320px;min-height:100%;margin:0}
+.ide-shell{width:100%;height:100dvh;min-height:0;max-height:100dvh;overflow:hidden}
+.ide-body{width:100%;flex:1 1 auto;min-width:0;min-height:0;overflow:hidden}
+.chat-pane,.workspace-right,.studio-pane,.terminal-pane{min-width:0;min-height:0}
+.chat-scroll,.studio-content,.terminal-output{min-width:0;min-height:0;overscroll-behavior:contain}
+.studio-pane{overflow:hidden}
+.studio-toolbar,.studio-heading,.studio-actions{min-width:0;max-width:100%}
+.studio-heading select{min-width:0;max-width:min(32vw,260px)}
+@media(min-width:1200px){
+  .ide-topbar{height:62px;flex-basis:62px;padding-inline:22px}
+  .ide-body{grid-template-columns:minmax(300px,27fr) 7px minmax(0,73fr)}
+  .workspace-right{grid-template-rows:minmax(220px,76fr) 7px minmax(150px,24fr)}
+  .chat-pane{font-size:14px}
+  .chat-composer{padding:14px 16px}
+}
+@media(min-width:761px) and (max-width:1199px){
+  .ide-topbar{height:56px;flex-basis:56px;padding-inline:12px}
+  .ide-body{grid-template-columns:minmax(245px,32fr) 7px minmax(0,68fr)}
+  .workspace-right{grid-template-rows:minmax(190px,72fr) 7px minmax(135px,28fr)}
+  .studio-toolbar{gap:6px;padding-inline:8px}
+  .studio-heading select{max-width:170px}
+  .studio-actions{gap:4px}
+}
+@media(max-width:760px){
+  .ide-shell{height:100dvh;min-height:0;max-height:100dvh;overflow:hidden}
+  .ide-body{grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(0,38fr) 7px minmax(0,62fr);height:calc(100dvh - 52px);min-height:0}
+  .chat-pane{min-height:0;height:100%;overflow:hidden}
+  .workspace-right{min-height:0;height:100%;grid-template-rows:minmax(0,7fr) 7px minmax(0,3fr)!important}
+  .studio-heading select{max-width:105px}
+}
+@media(max-width:420px){
+  .ide-topbar{gap:4px}
+  .ide-project{max-width:40vw}
+  .studio-toolbar{overflow-x:auto;scrollbar-width:thin}
+  .studio-actions{flex:0 0 auto}
+}
