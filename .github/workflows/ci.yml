@@ -166,3 +166,73 @@ jobs:
           end $$;
           reset role;
           SQL
+
+  sumaf-ai-ui-schema-check:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: sumaf_ai_ui_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d sumaf_ai_ui_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Prepare isolated SUMAF UI schema and Vault test doubles
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d sumaf_ai_ui_test -v ON_ERROR_STOP=1 <<'SQL'
+          create role anon nologin;
+          create role authenticated nologin;
+          create role service_role nologin bypassrls;
+          create schema auth;
+          create table auth.users (id uuid primary key);
+          create function auth.uid() returns uuid language sql stable
+          as $function$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $function$;
+          create schema sumaf_ai;
+          create table sumaf_ai.workspaces (id uuid primary key);
+          create table sumaf_ai.projects (id uuid primary key);
+          create table sumaf_ai.memberships (user_id uuid, status text, role text);
+          create table sumaf_ai.conversations (id uuid primary key, user_id uuid not null, title text, updated_at timestamptz not null default now());
+          create schema vault;
+          create table vault.secrets (id uuid primary key);
+          create view vault.decrypted_secrets as select id, 'test-only'::text as decrypted_secret from vault.secrets;
+          create function vault.create_secret(text,text,text,uuid) returns uuid language sql as $function$ select gen_random_uuid() $function$;
+          create function vault.update_secret(uuid,text,text,text,uuid) returns void language plpgsql as $function$ begin return; end $function$;
+          grant usage on schema sumaf_ai to authenticated, service_role;
+          grant usage on schema vault to service_role;
+          SQL
+      - name: Apply SUMAF chat, preferences and integration migrations
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d sumaf_ai_ui_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261223090000_sumaf_ai_chat_actions_and_user_preferences.sql
+          psql -h localhost -U postgres -d sumaf_ai_ui_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261223093000_sumaf_ai_secure_integration_connections.sql
+          psql -h localhost -U postgres -d sumaf_ai_ui_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261223100000_sumaf_ai_google_drive_and_onedrive_tokens.sql
+          psql -h localhost -U postgres -d sumaf_ai_ui_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261223102000_sumaf_ai_expand_app_integration_catalog.sql
+          psql -h localhost -U postgres -d sumaf_ai_ui_test -v ON_ERROR_STOP=1 <<'SQL'
+          do $$
+          begin
+            if not exists (select 1 from information_schema.columns where table_schema='sumaf_ai' and table_name='conversations' and column_name='is_pinned') then
+              raise exception 'conversation pin migration missing';
+            end if;
+            if not exists (select 1 from information_schema.columns where table_schema='sumaf_ai' and table_name='conversations' and column_name='is_locked') then
+              raise exception 'conversation lock migration missing';
+            end if;
+            if not exists (select 1 from information_schema.tables where table_schema='sumaf_ai' and table_name='user_preferences') then
+              raise exception 'user preferences migration missing';
+            end if;
+            if not exists (select 1 from information_schema.tables where table_schema='sumaf_ai' and table_name='integration_connections') then
+              raise exception 'integration connections migration missing';
+            end if;
+          end $$;
+          SQL
