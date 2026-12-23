@@ -68,6 +68,8 @@ test("gateway automatically selects specialists and refreshes orchestration heal
   assert.match(gateway, /eq\("service_key","local_agent"\)/);
   assert.match(gateway, /eq\("service_key","task_worker"\)/);
   assert.match(gateway, /request_intent:requestIntent/);
+  assert.match(gateway, /retrieval_mode:"postgres_full_text_search"/);
+  assert.match(gateway, /semantic_embeddings:false/);
 });
 
 test("project file chunking covers the source with deterministic overlap", () => {
