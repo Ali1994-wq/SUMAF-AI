@@ -87,7 +87,8 @@ async function performIntegrationApiRequest(workspaceId:string,userId:string,inp
  if(secretError||typeof secret!=="string"||secret.length<8)throw new Error("INTEGRATION_CREDENTIAL_UNAVAILABLE");
  const config=integrationApiConfig(request.provider,secret);
  if(!config.base)throw new Error("INTEGRATION_PROVIDER_UNSUPPORTED");
- const base=config.base.endsWith("/")?config.base.slice(0,-1):config.base;\n const url=new URL(base+request.path);
+ const base=config.base.endsWith("/")?config.base.slice(0,-1):config.base;
+ const url=new URL(base+request.path);
  for(const [key,value] of Object.entries(request.query)){
   if(Array.isArray(value)){for(const item of value){if(["string","number","boolean"].includes(typeof item))url.searchParams.append(key,String(item));}}
   else if(["string","number","boolean"].includes(typeof value))url.searchParams.set(key,String(value));
