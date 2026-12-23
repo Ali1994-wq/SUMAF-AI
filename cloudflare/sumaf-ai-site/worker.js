@@ -17,7 +17,7 @@ export default {
     else if (lower.endsWith(".svg")) headers.set("Content-Type", "image/svg+xml");
     else if (lower.endsWith(".woff2")) headers.set("Content-Type", "font/woff2");
     headers.set("Cache-Control", lower.endsWith(".html") ? "no-store" : "public, max-age=31536000, immutable");
-    headers.set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; worker-src 'self' blob:; connect-src 'self' https://bafggqlzhykdjejvbcko.supabase.co wss://bafggqlzhykdjejvbcko.supabase.co https://api.github.com https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co; img-src 'self' data: blob: https:; frame-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'");
+    headers.set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; worker-src 'self' blob: https://cdn.jsdelivr.net; connect-src 'self' https://bafggqlzhykdjejvbcko.supabase.co wss://bafggqlzhykdjejvbcko.supabase.co https://api.github.com https://cdn.jsdelivr.net https://tessdata.projectnaptha.com https://huggingface.co https://*.huggingface.co https://*.hf.co; img-src 'self' data: blob: https:; frame-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'");
     headers.set("X-Content-Type-Options", "nosniff");
     headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
     headers.set("x-sumaf-edge-proxy", "cloudflare-worker");
