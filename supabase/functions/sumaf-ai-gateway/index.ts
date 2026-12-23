@@ -47,17 +47,32 @@ function integrationApiConfig(provider:string,token:string){
  if(provider==="notion")headers["Notion-Version"]="2022-06-28";
  return {base,headers};
 }
+function containsSensitiveIntegrationKey(value:unknown,depth=0):boolean{
+ if(depth>6)return true;
+ if(Array.isArray(value))return value.some(item=>containsSensitiveIntegrationKey(item,depth+1));
+ if(value&&typeof value==="object"){
+  return Object.entries(value as Record<string,unknown>).some(([key,item])=>
+   /token|password|secret|api.?key|authorization|cookie|credential/i.test(key)||containsSensitiveIntegrationKey(item,depth+1)
+  );
+ }
+ return false;
+}
 function validateIntegrationApiInput(input:Record<string,unknown>){
  const provider=String(input.provider||""),method=String(input.method||"").toUpperCase(),path=String(input.path||"");
  if(!INTEGRATION_PROVIDERS.has(provider))throw new Error("INTEGRATION_PROVIDER_UNSUPPORTED");
  if(!["GET","POST","PUT","PATCH","DELETE"].includes(method))throw new Error("INTEGRATION_METHOD_UNSUPPORTED");
- if(!path.startsWith("/")||path.startsWith("//")||path.length<2||path.length>512||path.includes("?")||path.includes("#")||path.includes("\\\\")||path.includes("://"))throw new Error("INTEGRATION_PATH_INVALID");
+ if(!path.startsWith("/")||path.startsWith("//")||path.length<2||path.length>512||path.includes("?")||path.includes("#")||path.includes("\\")||path.includes("://"))throw new Error("INTEGRATION_PATH_INVALID");
  let decoded:string;try{decoded=decodeURIComponent(path);}catch{throw new Error("INTEGRATION_PATH_INVALID");}
- if(decoded.split("/").some(part=>part==="."||part==="..")||/[\\u0000-\\u001f]/.test(decoded))throw new Error("INTEGRATION_PATH_INVALID");
+ if(decoded.split("/").some(part=>part==="."||part==="..")||/[\x00-\x1f]/.test(decoded))throw new Error("INTEGRATION_PATH_INVALID");
  const query=input.query===undefined?{}:input.query;
  if(!query||typeof query!=="object"||Array.isArray(query))throw new Error("INTEGRATION_QUERY_INVALID");
+ for(const [key,value] of Object.entries(query as Record<string,unknown>)){
+  if(/token|password|secret|api.?key|authorization|cookie|credential/i.test(key))throw new Error("SENSITIVE_QUERY_KEY_NOT_ALLOWED");
+  const values=Array.isArray(value)?value:[value];
+  if(values.some(item=>!["string","number","boolean"].includes(typeof item)))throw new Error("INTEGRATION_QUERY_VALUE_INVALID");
+ }
  const body=input.body===undefined?undefined:input.body;
- if(body!==undefined&&(!body||typeof body!=="object"||Array.isArray(body)||new TextEncoder().encode(JSON.stringify(body)).length>100000))throw new Error("INTEGRATION_BODY_INVALID");
+ if(body!==undefined&&(!body||typeof body!=="object"||Array.isArray(body)||new TextEncoder().encode(JSON.stringify(body)).length>100000||containsSensitiveIntegrationKey(body)))throw new Error("INTEGRATION_BODY_INVALID_OR_SENSITIVE");
  if(method==="GET"&&body!==undefined)throw new Error("GET_BODY_NOT_ALLOWED");
  return {provider,method,path,query:query as Record<string,unknown>,body};
 }
@@ -72,7 +87,7 @@ async function performIntegrationApiRequest(workspaceId:string,userId:string,inp
  if(secretError||typeof secret!=="string"||secret.length<8)throw new Error("INTEGRATION_CREDENTIAL_UNAVAILABLE");
  const config=integrationApiConfig(request.provider,secret);
  if(!config.base)throw new Error("INTEGRATION_PROVIDER_UNSUPPORTED");
- const url=new URL(config.base.replace(/\\/$/,"")+request.path);
+ const base=config.base.endsWith("/")?config.base.slice(0,-1):config.base;\n const url=new URL(base+request.path);
  for(const [key,value] of Object.entries(request.query)){
   if(Array.isArray(value)){for(const item of value){if(["string","number","boolean"].includes(typeof item))url.searchParams.append(key,String(item));}}
   else if(["string","number","boolean"].includes(typeof value))url.searchParams.set(key,String(value));
