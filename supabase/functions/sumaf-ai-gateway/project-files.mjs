@@ -3,7 +3,7 @@ const MAX_FILE_BYTES = 1024 * 1024;
 const MAX_TOTAL_BYTES = 5 * 1024 * 1024;
 const PROJECT_TYPES = new Set(["web_app", "large_web_app", "game_2d", "game_3d", "godot_2d", "flutter_app"]);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const BLOCKED_SEGMENTS = new Set([".git", ".ssh", ".aws", ".config", ".secrets", ".credentials", "node_modules"]);
+const BLOCKED_SEGMENTS = new Set([".git", ".ssh", ".aws", ".config", ".secrets", ".credentials", "secrets", "credentials", "node_modules"]);
 const SECRET_EXTENSIONS = /\.(?:pem|key|p12|pfx|jks|keystore|mobileprovision)$/i;
 
 const LANGUAGE_BY_EXTENSION = Object.freeze({
@@ -48,7 +48,8 @@ export function inferProjectFileLanguage(path, requestedLanguage) {
 function validateProjectFilePath(path) {
   if (typeof path !== "string" || path.length < 1 || path.length > 240 ||
       path !== path.trim() || path.startsWith("/") || path.includes("\\") ||
-      /[\u0000-\u001f\u007f]/.test(path) || SECRET_EXTENSIONS.test(path)) {
+      /[\u0000-\u001f\u007f]/.test(path) || SECRET_EXTENSIONS.test(path) ||
+      [".npmrc", ".pypirc", ".netrc"].includes(path.split("/").pop().toLowerCase())) {
     throw new Error("PROJECT_FILE_PATH_REJECTED");
   }
   const segments = path.split("/");
