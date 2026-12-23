@@ -59,6 +59,12 @@ test("request intents select the correct specialist agent in both runtimes", () 
   }
 });
 
+test("health smoke test uses a locally defined OpenRouter endpoint", async () => {
+  const gateway = (await import("node:fs")).readFileSync(new URL("../../../supabase/functions/sumaf-ai-gateway/index.ts", import.meta.url), "utf8");
+  assert.match(gateway, /const healthApiEndpoint="https:\/\/openrouter\.ai\/api\/v1\/chat\/completions"/);
+  assert.match(gateway, /fetch\(healthApiEndpoint/);
+});
+
 test("gateway automatically selects specialists and refreshes orchestration health after success", async () => {
   const gateway = (await import("node:fs")).readFileSync(new URL("../../../supabase/functions/sumaf-ai-gateway/index.ts", import.meta.url), "utf8");
   assert.match(gateway, /const specialistType=agentTypeForIntent\(requestIntent\)/);
