@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classifyRequestIntent, extractAssistantText, chunkProjectFile, toolPermissionDecision, runAgentLoop } from "../../../packages/agent-core/src/agent-runtime.mjs";
-import { classifyRequestIntent as classifyGatewayRequestIntent } from "../../../supabase/functions/sumaf-ai-gateway/agent-runtime.mjs";
+import { classifyRequestIntent, agentTypeForIntent, extractAssistantText, chunkProjectFile, toolPermissionDecision, runAgentLoop } from "../../../packages/agent-core/src/agent-runtime.mjs";
+import { classifyRequestIntent as classifyGatewayRequestIntent, agentTypeForIntent as gatewayAgentTypeForIntent } from "../../../supabase/functions/sumaf-ai-gateway/agent-runtime.mjs";
 
 const qualityCases = [
   ["اشرح لي الفرق بين الذاكرة والتخزين", "conversation"],
@@ -41,6 +41,21 @@ test("deployed Edge Function intent classifier stays in parity with agent-core",
   for (const [prompt, expected] of cases) {
     assert.equal(classifyRequestIntent(prompt), expected, `agent-core: ${prompt}`);
     assert.equal(classifyGatewayRequestIntent(prompt), expected, `gateway: ${prompt}`);
+  }
+});
+
+test("request intents select the correct specialist agent in both runtimes", () => {
+  const cases = [
+    ["deployment", "devops_deployment"],
+    ["database", "database_engineering"],
+    ["code", "software_engineering"],
+    ["project", "software_engineering"],
+    ["research", "research_analysis"],
+    ["conversation", null]
+  ];
+  for (const [intent, expected] of cases) {
+    assert.equal(agentTypeForIntent(intent), expected);
+    assert.equal(gatewayAgentTypeForIntent(intent), expected);
   }
 });
 
