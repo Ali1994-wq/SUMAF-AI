@@ -1,11 +1,29 @@
 export function classifyRequestIntent(input) {
-  const text = String(input ?? "").toLowerCase();
-  if (/(?:\b(?:sql|database|postgres|postgresql|schema|migration|query)\b|قاعدة بيانات|قواعد البيانات|استعلام|ترحيل|مخطط قاعدة)/i.test(text)) return "database";
-  if (/(?:\b(?:debug|fix|refactor|edit|modify|insert|remove|delete|code|coding|build|test)\b|إصلاح|تصحيح|تعديل|أضف|اضف|احذف|حذف|إدراج|أدرج|كود|برمجة|اختبار)/i.test(text)) return "code";
+  const text = String(input ?? "").trim().toLowerCase();
+  if (!text) return "conversation";
   if (/(?:\b(?:deploy|hosting|release|publish)\b|نشر|استضافة|إطلاق)/i.test(text)) return "deployment";
-  if (/(?:\b(?:research|search|investigate|compare)\b|بحث|ابحث|تحقق|قارن|مصادر)/i.test(text)) return "research";
-  if (/(?:\b(?:project|website|application|app|create|generate)\b|مشروع|موقع|تطبيق|أنشئ|انشئ|إنشاء)/i.test(text)) return "project";
+  if (/(?:\b(?:sql|database|postgres|postgresql|schema|migration|query|table|rls)\b|قاعدة بيانات|قواعد البيانات|استعلام|ترحيل|مخطط قاعدة|جدول|سياسة rls)/i.test(text)) return "database";
+  if (/(?:\b(?:debug|fix|refactor|edit|modify|insert|remove|delete|code|coding|build|test|patch)\b|إصلاح|تصحيح|تعديل|أضف|اضف|احذف|حذف|إدراج|أدرج|كود|اختبار|عدّل|عدل)/i.test(text)) return "code";
+  if (/(?:\b(?:research|search|investigate|compare|latest|current|sources)\b|بحث|ابحث|تحقق|قارن|مصادر|آخر تحديث|أحدث)/i.test(text)) return "research";
+  if (/(?:\b(?:project|website|application|app|create|generate|build)\b|مشروع|موقع|تطبيق|أنشئ|انشئ|إنشاء|اصنع)/i.test(text)) return "project";
   return "conversation";
+}
+
+export function extractAssistantText(message) {
+  if (!message || typeof message !== "object") return null;
+  const content = message.content;
+  if (typeof content === "string" && content.trim()) return content.trim();
+  if (Array.isArray(content)) {
+    const parts = content.map(part => {
+      if (typeof part === "string") return part;
+      if (part && typeof part === "object" && typeof part.text === "string") return part.text;
+      return "";
+    }).filter(Boolean);
+    const combined = parts.join("\n").trim();
+    if (combined) return combined;
+  }
+  if (typeof message.refusal === "string" && message.refusal.trim()) return message.refusal.trim();
+  return null;
 }
 
 export function chunkProjectFile(path, content, chunkSize = 2400, overlap = 240) {

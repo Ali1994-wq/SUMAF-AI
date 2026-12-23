@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { classifyRequestIntent } from "./agent-runtime.mjs";
+import { classifyRequestIntent, extractAssistantText } from "./agent-runtime.mjs";
 
 const MCP_ENDPOINTS:Record<string,string>={github:"https://api.githubcopilot.com/mcp/",supabase:"https://mcp.supabase.com/mcp",vercel:"https://mcp.vercel.com",cloudflare:"https://mcp.cloudflare.com/mcp",notion:"https://mcp.notion.com/mcp",linear:"https://mcp.linear.app/mcp",gitlab:"https://gitlab.com/api/v4/mcp",bitbucket:"https://mcp.atlassian.com/v1/sse"};
 async function mcpResponse(response:Response){
@@ -475,13 +475,22 @@ Deno.serve(async(req:Request)=>{
   const modelMetrics=model.metrics&&typeof model.metrics==="object"&&!Array.isArray(model.metrics)?model.metrics as Record<string,unknown>:{};
   const fastModel=typeof modelMetrics.fast_model==="string"&&/^[a-z0-9._-]+\/[a-z0-9._:-]+$/i.test(modelMetrics.fast_model)?modelMetrics.fast_model:"openai/gpt-4o-mini";
   const advancedModel=typeof modelMetrics.upstream_model==="string"&&/^[a-z0-9._-]+\/[a-z0-9._:-]+$/i.test(modelMetrics.upstream_model)?modelMetrics.upstream_model:"openai/gpt-4o-mini";
-  const requestText=messages.filter(m=>m.role==="user").map(m=>typeof m.content==="string"?m.content:"").join("\n");
-  const complexRequest=classifyRequestIntent(requestText)!=="conversation"||requestText.length>1800||messages.some(m=>Array.isArray(m.content)&&m.content.some((part:any)=>part?.type==="image_url"));
+  const latestUserMessage=[...messages].reverse().find(m=>m.role==="user");
+  const requestText=typeof latestUserMessage?.content==="string"?latestUserMessage.content:
+   Array.isArray(latestUserMessage?.content)?latestUserMessage.content.map((part:any)=>typeof part?.text==="string"?part.text:"").join("\n"):"";
+  const requestIntent=classifyRequestIntent(requestText);
+  const complexRequest=requestIntent!=="conversation"||requestText.length>1800||messages.some(m=>Array.isArray(m.content)&&m.content.some((part:any)=>part?.type==="image_url"));
   if(providerName==="openrouter")modelForRequest=complexRequest?advancedModel:fastModel;
   const configuredEffort=typeof modelMetrics.reasoning_effort==="string"?modelMetrics.reasoning_effort:"high";
   const reasoningEffort=complexRequest?configuredEffort:"medium";
   const systemPrompt=[
-   "You are SUMAF AI Core: classify every natural-language request before responding and route it to the correct capability or specialist. The user must not select a mode or agent.",
+   "You are SUMAF AI, a capable general-purpose conversational and execution assistant. First understand what the user is asking now, then answer or act. Do not force every message into project creation, coding, or a task workflow.",
+   "For ordinary questions, explanations, advice, calculations, translations, summaries, and follow-up discussion: answer directly in the user's language. Do not call tools unless live information, workspace data, or an actual operation is needed.",
+   "Use the conversation history to resolve references and continue the current topic, but classify the latest user message rather than allowing an old request to override the current question.",
+   "Give the answer first. Then add only the reasoning, steps, examples, caveats, or sources needed to make it complete. Use clear headings and lists for complex answers; keep simple answers concise. Avoid generic introductions and repeated conclusions.",
+   "If the user asks for a recommendation, compare relevant trade-offs and state the basis. If facts are uncertain or unavailable, say exactly what is unknown and what would verify it. Never invent details, citations, results, or capabilities.",
+   "Ask at most one focused clarification only when an essential detail prevents a useful answer. Otherwise make a reasonable, explicitly stated assumption and proceed.",
+   "For coding and project work, inspect the existing project context before proposing changes; preserve unrelated files and explain exactly what changed and what remains untested.",
    "Classify requests as conversation/research, project or website generation, file/code editing, SQL/schema generation, live database migration, connected-platform operation, deployment, or local-device execution.",
    "For ordinary project creation, website generation, file creation or editing, code changes, and SQL migration-file generation, use the client project builder directly; never create an approval task with queue_task for these artifact-generation requests. queue_task is reserved for live external-platform changes, production database migrations, deployments, arbitrary device commands, or other privileged operations. A queued task is not execution; state worker and approval requirements clearly.",
    "For SQL generation, return safe PostgreSQL migration content and explain assumptions. Never claim generated SQL was applied. Never run DDL or DML against a live database through model output or a browser client.",
@@ -619,12 +628,17 @@ Deno.serve(async(req:Request)=>{
    const final=await fetch(apiEndpoint,{method:"POST",signal:AbortSignal.timeout(45000),headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json","X-Title":"SUMAF AI Finalization"},body:JSON.stringify({model:modelForRequest,messages:[...conversation,{role:"system",content:"بلغ الوكيل الحد الآمن لخطوات الأدوات. قدم ملخصاً دقيقاً لما اكتمل وما لم يكتمل، ولا تدّعِ تنفيذ الأدوات التي لم تُستدعَ."}],...(providerName==="openrouter"?{reasoning:{effort:reasoningEffort}}:{}),tool_choice:"none",max_tokens:Math.min(4096,Math.max(64,Number(body.max_tokens)||2048)),temperature:0.2})});
    const finalPayload=await final.json().catch(()=>({}));if(final.ok)payload=finalPayload;else return json(502,{ok:false,code:"AGENT_FINALIZATION_FAILED",trace_id:traceId});
   }
-  const choice=(payload as any)?.choices?.[0],reply=choice?.message?.content;
-  if(typeof reply!=="string")return json(502,{ok:false,code:"LLM_INVALID_RESPONSE",trace_id:traceId});
+  let choice=(payload as any)?.choices?.[0],reply=extractAssistantText(choice?.message);
+  if(!reply){
+   const repair=await fetch(apiEndpoint,{method:"POST",signal:AbortSignal.timeout(45000),headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json","X-Title":"SUMAF AI Response Recovery"},body:JSON.stringify({model:modelForRequest,messages:[...conversation,{role:"system",content:"أنتج الآن إجابة نصية نهائية مباشرة للمستخدم. لا تستدعِ أدوات. إذا لم تتوفر معلومات كافية فاذكر ذلك بوضوح."}],...(providerName==="openrouter"?{reasoning:{effort:reasoningEffort}}:{}),tool_choice:"none",max_tokens:Math.min(4096,Math.max(256,Number(body.max_tokens)||2048)),temperature:0.2})});
+   const recovered=await repair.json().catch(()=>({}));
+   if(repair.ok){payload=recovered;choice=(payload as any)?.choices?.[0];reply=extractAssistantText(choice?.message);}
+  }
+  if(!reply)return json(502,{ok:false,code:"LLM_EMPTY_RESPONSE",trace_id:traceId,provider:providerName,model:modelForRequest});
   const usage=(payload as any)?.usage??{};
   await admin.schema("sumaf_ai").from("telemetry_events").insert({workspace_id:workspace.id,model_name:"sumaf-core",model_version:"2026-12-22",feature_schema_version:"chat-v1",event_type:"inference",trace_id:traceId,metrics:{latency_ms:Date.now()-started,agent_rounds:round,tool_call_count:toolCallCount,agent_limit_reached:limitReached,input_tokens:Number(usage.prompt_tokens)||0,output_tokens:Number(usage.completion_tokens)||0,total_tokens:Number(usage.total_tokens)||0,input_chars:messages.reduce((n,x)=>n+x.content.length,0),user_message_chars:messages.filter(x=>x.role==="user").reduce((n,x)=>n+x.content.length,0),message_count:messages.length},dimensions:{provider:providerName,model:modelForRequest,modality:"text",api_key_source:apiKeySource,agent_id:agent?.id??null}});
   await admin.schema("sumaf_ai").from("runtime_services").update({status:"healthy",last_health_check:new Date().toISOString(),config:{secret_configured:true,secret_name:apiKeySource==="user_vault"?"user_vault":"OPENROUTER_API_KEY",smoke_test:"passed",provider:providerName,model:modelForRequest,last_trace_id:traceId}}).eq("workspace_id",workspace.id).eq("service_key","llm_inference");
-  return json(200,{ok:true,trace_id:traceId,provider:providerName,model:modelForRequest,model_version:"2026-12-22",identity:"SUMAF AI",agent:agent?{id:agent.id,name:agent.name}:null,reply,tool_invocations:toolAudit,agent_rounds:round,tool_call_count:toolCallCount,agent_limit_reached:limitReached,usage:{input_tokens:Number(usage.prompt_tokens)||0,output_tokens:Number(usage.completion_tokens)||0,total_tokens:Number(usage.total_tokens)||0},latency_ms:Date.now()-started});
+  return json(200,{ok:true,trace_id:traceId,provider:providerName,model:modelForRequest,model_version:"2026-12-22",request_intent:requestIntent,identity:"SUMAF AI",agent:agent?{id:agent.id,name:agent.name}:null,reply,tool_invocations:toolAudit,agent_rounds:round,tool_call_count:toolCallCount,agent_limit_reached:limitReached,usage:{input_tokens:Number(usage.prompt_tokens)||0,output_tokens:Number(usage.completion_tokens)||0,total_tokens:Number(usage.total_tokens)||0},latency_ms:Date.now()-started});
  }
  if(req.method==="POST")return json(403,{ok:false,code:"READ_ONLY_MODE",message:"This gateway does not execute writes, commands, training or deployments."});
  return json(404,{ok:false,code:"NOT_FOUND"});
