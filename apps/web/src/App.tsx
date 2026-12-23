@@ -207,7 +207,7 @@ export default function App() {
       }
       setFiles(current=>{const next=new Map(current.map(file=>[file.path,file]));for(const file of imported)next.set(file.path,file);return [...next.values()].sort((a,b)=>a.path.localeCompare(b.path));});
       if(images.length)setPendingAttachments(current=>[...current,...images].slice(0,2));
-      if(imported.length){setSelectedPath(imported[0].path);setActiveWorkTab("editor");}
+      if(imported[0]){setSelectedPath(imported[0].path);setActiveWorkTab("editor");}
       if(images.length)setError("أضيفت الصور إلى الرسالة؛ أرسلها مع طلبك ليتم تحليلها.");
     }catch(error:any){setError(error.message||"تعذر استيراد الملفات.");}
     finally{setBusy(false);}
@@ -492,7 +492,7 @@ export default function App() {
     }else{
       const history:Array<{role:string;content:any}>=[...messages.slice(-18).map(m=>({role:m.role,content:(m as any).contextText||m.text})),{role:"user",content:text}];
       const latestMessage=history.at(-1);if(selectedFile&&latestMessage){latestMessage.content+="\n\nSelected project file: "+selectedFile.path+"\n"+selectedFile.content.slice(0,5000);}
-      if(pendingAttachments.length){const baseUrl=String(import.meta.env.VITE_SUPABASE_URL||"").replace(/\/$/,"");if(!baseUrl)throw new Error("SUPABASE_URL_NOT_CONFIGURED");const imageParts:any[]=[{type:"text",text}];for(const file of pendingAttachments){const form=new FormData();form.append("workspaceId",workspaceId);form.append("projectId",projectId);form.append("file",file,file.name);const uploaded=await fetch(baseUrl+"/functions/v1/sumaf-ai-media/attachments",{method:"POST",headers:{authorization:"Bearer "+token},body:form});const result=await uploaded.json().catch(()=>({}));if(!uploaded.ok||!result?.attachment?.signedUrl)throw new Error(result?.error?.code||"ATTACHMENT_UPLOAD_FAILED");imageParts.push({type:"image_url",image_url:{url:result.attachment.signedUrl}});}latestMessage.content=imageParts;}
+      if(pendingAttachments.length&&latestMessage){const baseUrl=String(import.meta.env.VITE_SUPABASE_URL||"").replace(/\/$/,"");if(!baseUrl)throw new Error("SUPABASE_URL_NOT_CONFIGURED");const imageParts:any[]=[{type:"text",text}];for(const file of pendingAttachments){const form=new FormData();form.append("workspaceId",workspaceId);form.append("projectId",projectId);form.append("file",file,file.name);const uploaded=await fetch(baseUrl+"/functions/v1/sumaf-ai-media/attachments",{method:"POST",headers:{authorization:"Bearer "+token},body:form});const result=await uploaded.json().catch(()=>({}));if(!uploaded.ok||!result?.attachment?.signedUrl)throw new Error(result?.error?.code||"ATTACHMENT_UPLOAD_FAILED");imageParts.push({type:"image_url",image_url:{url:result.attachment.signedUrl}});}latestMessage.content=imageParts;}
       const searchIntent=/(ابحث|بحث|مصادر|مراجع|روابط|آخر|احدث|أحدث|حديث|حالياً|حاليا|اليوم|هذا الأسبوع|هذا الشهر|تحقق من|تأكد من|ما الجديد|آخر الأخبار|according to|sources|citations|references|latest|current|today|this week|research|look up|search the web)/i.test(text);
       let sourceBlock="";
       if(searchIntent){
