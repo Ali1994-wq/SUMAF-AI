@@ -288,13 +288,13 @@ export default function App() {
     if(!token||!workspaceId)return;
     setMegaBusy(true);setMegaMessage("");
     try{const result=await getMegaConnection(token,workspaceId);setMegaConnection(result.connection);}
-    catch(e:any){setMegaMessage(e.message);}
+    catch(e:any){setMegaMessage(e.message);setIntegrationMessage(e.message);}
     finally{setMegaBusy(false);}
   }
   async function setupMega(){
     if(!token||!workspaceId)return;
     setMegaBusy(true);setMegaMessage("");
-    try{const result=await prepareMegaConnection(token,workspaceId);setMegaConnection(result.connection);await refreshMegaStatus();setMegaMessage(result.nextStep);}
+    try{const result=await prepareMegaConnection(token,workspaceId);setMegaConnection(result.connection);await refreshMegaStatus();setMegaMessage(result.nextStep);setIntegrationMessage(result.nextStep);}
     catch(e:any){setMegaMessage(e.message);}
     finally{setMegaBusy(false);}
   }
