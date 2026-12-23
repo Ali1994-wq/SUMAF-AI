@@ -353,6 +353,8 @@ test("authenticated app connections are exposed through a bounded REST bridge", 
   assert.match(gateway, /INTEGRATION_API_BASES/);
   assert.match(gateway, /INTEGRATION_PATH_INVALID/);
   assert.match(gateway, /SENSITIVE_QUERY_KEY_NOT_ALLOWED/);
+  assert.match(gateway, /SENSITIVE_ENDPOINT_NOT_ALLOWED/);
+  assert.match(gateway, /INTEGRATION_BODY_INVALID_OR_SENSITIVE/);
   assert.match(gateway, /redirect:"error"/);
   assert.match(gateway, /p_execution_mode:"scoped_write"/);
   assert.match(gateway, /integration\.api\.executed/);
