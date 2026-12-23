@@ -547,7 +547,7 @@ export default function App() {
     let currentConversation=preferences.saveHistory?conversationId:null;
     if(preferences.saveHistory&&!currentConversation){const {data,error}=await client.schema("sumaf_ai").from("conversations").insert({workspace_id:workspaceId,user_id:userId,title:text.slice(0,80),model_name:"sumaf-core",project_id:projectId||null}).select("id").single();if(error)throw error;currentConversation=data.id;setConversationId(data.id);setCurrentConversationLocked(false);}
     if(preferences.saveHistory&&currentConversation){const {error:userMessageError}=await client.schema("sumaf_ai").from("conversation_messages").insert({conversation_id:currentConversation,workspace_id:workspaceId,user_id:userId,role:"user",content:text,model_name:"sumaf-core",usage:{...(isVoice?{input_mode:"voice"}:{}),attachments:messageAttachments.map(({name,mime_type})=>({name,mime_type}))}});if(userMessageError)throw userMessageError;}
-    const buildIntent=Boolean(projectId)&&(/(?:\b(?:build|create|generate|implement|develop|make)\b).{0,80}\b(?:app|game|project|feature|module|website|system|screen)\b|\b(?:app|game|project|feature|module|website|system|screen)\b.{0,80}\b(?:build|create|generate|implement|develop|make)\b|(?:ابن|ابني|بناء|أنشئ|انشئ|إنشاء|انشاء|اصنع|طوّر|طور|برمج|صمم).{0,60}(?:تطبيق|لعبة|مشروع|نظام|موقع|ميزة|وحدة|صفحة)|(?:تطبيق|لعبة|مشروع|نظام|موقع|ميزة|وحدة|صفحة).{0,60}(?:ابن|ابني|بناء|أنشئ|انشئ|إنشاء|انشاء|اصنع|طوّر|طور|برمج|صمم)/i.test(text));
+    const buildIntent=(/(?:\b(?:build|create|generate|implement|develop|make)\b).{0,80}\b(?:app|game|project|feature|module|website|system|screen)\b|\b(?:app|game|project|feature|module|website|system|screen)\b.{0,80}\b(?:build|create|generate|implement|develop|make)\b|(?:ابن|ابني|بناء|أنشئ|انشئ|إنشاء|انشاء|اصنع|طوّر|طور|برمج|صمم).{0,60}(?:تطبيق|لعبة|مشروع|نظام|موقع|ميزة|وحدة|صفحة)|(?:تطبيق|لعبة|مشروع|نظام|موقع|ميزة|وحدة|صفحة).{0,60}(?:ابن|ابني|بناء|أنشئ|انشئ|إنشاء|انشاء|اصنع|طوّر|طور|برمج|صمم)/i.test(text));
     let assistantReply:string;let inference:InferenceResponse;
     const imageIntent=/(?:أنشئ|انشئ|ولد|ولّد|صمم|ارسم|اصنع|generate|create|draw|design).{0,45}(?:صورة|صور|image|picture|illustration)|(?:صورة|image).{0,35}(?:أنشئ|انشئ|ولد|ولّد|صمم|ارسم|generate|create)/i.test(text);
     const videoIntent=/(?:أنشئ|انشئ|ولد|ولّد|اصنع|انتج|أنتج|generate|create|make).{0,45}(?:فيديو|مقطع|video|clip)|(?:فيديو|video).{0,35}(?:أنشئ|انشئ|ولد|ولّد|generate|create)/i.test(text);
@@ -574,8 +574,24 @@ export default function App() {
       assistantReply=found.results.length?"نتائج الصور التي عُثر عليها:\n"+found.results.slice(0,8).map(item=>item.title+" — "+item.pageUrl).join("\n"):"لم أعثر على صور مطابقة.";
       inference={reply:assistantReply} as InferenceResponse;
     }else if(buildIntent){
-      const generated=await generateProjectCode(text);inference=generated.result;
-      assistantReply="تم توليد وحفظ "+generated.count+" ملفاً في المشروع. راجع الملفات في المستكشف والمحرر. لم يتم تشغيل الكود أو إجراء build بعد؛ يلزم توصيل Sandbox آمن لاختبار المشروع.";
+      let targetProjectId=projectId;
+      let targetProject=projects.find(item=>item.id===targetProjectId);
+      let projectSpec=text;
+      if(!targetProject){
+        const htmlAttachment=pendingAttachments.find(file=>/\\.html?$/i.test(file.name)||/text\\/html/i.test(file.type));
+        const inferredName=(htmlAttachment?.name||text).replace(/\\.[^.]+$/,"").replace(/[\\/\\\\:*?"<>|]/g," ").trim().slice(0,70)||"مشروع جديد";
+        const created=await withFreshAuth(()=>client.schema("sumaf_ai").from("projects").insert({workspace_id:workspaceId,name:inferredName,project_type:"web_app",created_by:userId}).select("id,workspace_id,name,project_type,repository_url,default_branch").single());
+        targetProject=created.data as Project;targetProjectId=targetProject.id;
+        const template=getProjectTemplate("web_app");
+        const seeded=await withFreshAuth(()=>client.schema("sumaf_ai").from("project_files").insert(template.map(file=>({workspace_id:workspaceId,project_id:targetProjectId,path:file.path,content:file.content,language:file.language,created_by:userId,updated_by:userId}))));
+        if(seeded.error)throw seeded.error;
+        setProjects(current=>[...current,targetProject!]);setProjectId(targetProjectId);
+        const seededFiles=await loadProjectFiles(client,workspaceId,targetProjectId);setFiles(seededFiles);setSelectedPath(seededFiles[0]?.path||"");setStudioView("editor");
+      }
+      const htmlAttachment=pendingAttachments.find(file=>/\\.html?$/i.test(file.name)||/text\\/html/i.test(file.type));
+      if(htmlAttachment){const html=await htmlAttachment.text();if(html.length>20000)throw new Error("HTML_ATTACHMENT_TOO_LARGE");projectSpec+="\\n\\nSOURCE HTML FILE ("+htmlAttachment.name+") — use this as the source design and migrate its content into the project implementation:\\n"+html;}
+      const generated=await generateProjectCode(projectSpec,targetProjectId,targetProject);inference=generated.result;
+      assistantReply="تم تحليل الطلب وإنشاء/استخدام المشروع «"+targetProject.name+"» وتوليد وحفظ "+generated.count+" ملفاً. راجع الملفات في الاستديو. لم يتم تشغيل الكود أو إجراء build فعلي؛ يلزم توصيل Linux Sandbox آمن.";
     }else{
       const history:Array<{role:string;content:any}>=[...messages.slice(-18).map(m=>({role:m.role,content:(m as any).contextText||m.text})),{role:"user",content:text}];
       const latestMessage=history.at(-1);if(selectedFile&&latestMessage){latestMessage.content+="\n\nSelected project file: "+selectedFile.path+"\n"+selectedFile.content.slice(0,5000);}
