@@ -35,7 +35,11 @@ async function verifyCredential(provider:string,token:string):Promise<{accountLa
     case "github":
       result=await requestJson("https://api.github.com/user",{headers:{...auth,accept:"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"}});
       if(!result.ok||!result.payload?.login)return null;
-      return {accountLabel:String(result.payload.login),scopes:["token:verified"]};
+      {
+        const repoAccess=await requestJson("https://api.github.com/user/repos?per_page=1&visibility=all",{headers:{...auth,accept:"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"}});
+        if(!repoAccess.ok||!Array.isArray(repoAccess.payload))return null;
+      }
+      return {accountLabel:String(result.payload.login),scopes:["user:read","repositories:read"]};
     case "vercel":
       result=await requestJson("https://api.vercel.com/v2/user",{headers:auth});
       if(!result.ok||!result.payload?.user?.id)return null;
