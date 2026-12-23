@@ -264,3 +264,11 @@ test("studio applies natural-language edits to existing files and confirms expli
   assert.match(parser, /PROJECT_EDIT_UNSAFE_DELETE_PATH/);
   assert.match(parser, /PROJECT_EDIT_UNSAFE_CONTENT/);
 });
+
+
+test("chat routes code edits into the studio instead of generating code in chat", () => {
+  const source = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
+  assert.match(source, /const codeEditIntent=/);
+  assert.match(source, /fileIntent&&!codeEditIntent/);
+  assert.match(source, /طلبات تعديل الكود أو حذفه تُنفّذ من حقل التعديل داخل الاستديو/);
+});
