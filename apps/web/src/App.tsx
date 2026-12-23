@@ -472,9 +472,9 @@ export default function App() {
     if(targetProjectId===projectId){setFiles(refreshed);setSelectedPath(files[0]?.path||"");setStudioView("editor");}
     return {count:files.length,result};
   }
-  async function applyStudioRequest(e?:FormEvent){
+  async function applyStudioRequest(e?:FormEvent,requestOverride?:string):Promise<string|null>{
     e?.preventDefault();
-    const request=studioRequest.trim();
+    const request=(requestOverride??studioRequest).trim();
     if(!request||!client||!token||!workspaceId||!projectId||!userId||studioRequestBusy||currentConversationLocked)return;
     const project=projects.find(item=>item.id===projectId);
     if(!project){setError("اختر مشروعاً أولاً.");return;}
@@ -482,7 +482,7 @@ export default function App() {
     try{
       const current=await loadProjectFiles(client,workspaceId,projectId);
       if(!current.length)throw new Error("لا توجد ملفات في المشروع. أنشئ ملفاً أولاً.");
-      const system="You are SUMAF AI in-place code editor. Apply the user's requested change to the EXISTING project. Return ONLY JSON: {\\"files\\":[{\\"path\\":\\"relative/path\\",\\"content\\":\\"complete updated file content\\"}],\\"deleted_files\\":[\\"relative/path\\"],\\"summary\\":\\"brief Arabic summary\\"}. Include only changed files. For deletions include only explicitly requested file paths. For code removal inside a file, return the complete updated file with that code removed; do not delete the whole file. Preserve unrelated code and files. Choose the exact existing file and insertion location from its content. Never invent paths. Never delete a file unless the request clearly asks to delete that file. If target or scope is ambiguous, return {\\"files\\":[],\\"deleted_files\\":[],\\"summary\\":\\"NEEDS_CLARIFICATION: ...\\"}. No secrets, credentials, .env files, or shell scripts. Project: "+project.name+".";
+      const system=`You are SUMAF AI in-place code editor. Apply the user's requested change to the EXISTING project. Return ONLY JSON: {"files":[{"path":"relative/path","content":"complete updated file content"}],"deleted_files":["relative/path"],"summary":"brief Arabic summary"}. Include only changed files. For deletions include only explicitly requested file paths. For code removal inside a file, return the complete updated file with that code removed; do not delete the whole file. Preserve unrelated code and files. Choose the exact existing file and insertion location from its content. Never invent paths. Never delete a file unless the request clearly asks to delete that file. If target or scope is ambiguous, return {"files":[],"deleted_files":[],"summary":"NEEDS_CLARIFICATION: ..."}. No secrets, credentials, .env files, or shell scripts. Project: ${project.name}.`;
       const context=current.map(file=>"\n--- FILE: "+file.path+" ---\n"+file.content).join("\n");
       const result=await gateway<InferenceResponse>("/inference",token,{method:"POST",body:JSON.stringify({messages:[{role:"user",content:system+"\n\nUSER REQUEST:\n"+request+"\n\nCURRENT PROJECT FILES:"+context}],max_tokens:6000,temperature:0.1})});
       const changes=parseGeneratedProjectChanges(result.reply);
@@ -510,12 +510,12 @@ export default function App() {
       setStudioView("editor");
       setTerminalLines(lines=>[...lines,"[SUMAF AI] "+(changes.summary||"تم تطبيق التعديلات داخل الملفات."),"الملفات المعدلة: "+(changes.files.map(file=>file.path).join(", ")||"لا يوجد"),"الملفات المحذوفة: "+(changes.deletedFiles.join(", ")||"لا يوجد")].slice(-120));
       setStudioRequest("");
-    }catch(error:any){setError(error?.message||"تعذر تطبيق تعديل الاستديو.");}
+      for(const changed of changes.files){const persisted=refreshed.find(file=>file.path===changed.path);if(!persisted||persisted.content!==changed.content)throw new Error("لم يتم التحقق من حفظ الملف بعد إعادة تحميله: "+changed.path);}
+      const remainingDeleted=changes.deletedFiles.filter(path=>refreshed.some(file=>file.path===path));if(remainingDeleted.length)throw new Error("لم يتم تأكيد حذف الملفات بعد إعادة التحميل: "+remainingDeleted.join(", "));
+      return changes.summary||"تم حفظ التعديلات والتحقق منها بعد إعادة التحميل.";
+    }catch(error:any){setError(error?.message||"تعذر تطبيق تعديل الاستديو.");return null;}
     finally{setStudioRequestBusy(false);}
   }
-  async function transcribeVoice(blob:Blob):Promise<string>{
-    if(blob.size>5*1024*1024)throw new Error("التسجيل يتجاوز الحد المسموح 5MB.");
-    const AudioContextClass=window.AudioContext||((window as any).webkitAudioContext as typeof AudioContext);
     if(!AudioContextClass)throw new Error("المتصفح لا يدعم معالجة الصوت.");
     const context=new AudioContextClass();let samples:Float32Array;
     try{
@@ -569,7 +569,12 @@ export default function App() {
     const imageIntent=/(?:أنشئ|انشئ|ولد|ولّد|صمم|ارسم|اصنع|generate|create|draw|design).{0,45}(?:صورة|صور|image|picture|illustration)|(?:صورة|image).{0,35}(?:أنشئ|انشئ|ولد|ولّد|صمم|ارسم|generate|create)/i.test(text);
     const videoIntent=/(?:أنشئ|انشئ|ولد|ولّد|اصنع|انتج|أنتج|generate|create|make).{0,45}(?:فيديو|مقطع|video|clip)|(?:فيديو|video).{0,35}(?:أنشئ|انشئ|ولد|ولّد|generate|create)/i.test(text);
     const imageSearchIntent=/(?:ابحث|هات|اجلب|جلب|اعثر).{0,35}(?:صور|صورة|images?|pictures?)/i.test(text);
-    if(codeEditIntent){\n      assistantReply="طلبات تعديل الكود أو حذفه تُنفّذ من حقل التعديل داخل الاستديو. افتح المشروع، ثم اكتب المطلوب في حقل «تطبيق التعديل» أعلى المحرر؛ سيحلل SUMAF AI الملفات الحالية ويطبق التغيير في موضعه.";\n      inference={reply:assistantReply} as InferenceResponse;\n    }else if(imageIntent){
+    if(codeEditIntent){
+      setStudioRequest(text);setStudioView("editor");
+      const applied=await applyStudioRequest(undefined,text);
+      assistantReply=applied?"تم تنفيذ طلبك داخل الاستديو وحفظ التغييرات في ملفات المشروع. "+applied:"تعذر إكمال تعديل الاستديو؛ راجع رسالة الخطأ الظاهرة بجانب المحرر."; 
+      inference={reply:assistantReply} as InferenceResponse;
+    }else if(imageIntent){
       if(!projectId)throw new Error("اختر مشروعاً أولاً لحفظ الصورة الناتجة.");
       if(!window.confirm("سيُرسل وصفك إلى مزوّد توليد الصور وقد تُخصم تكلفة من رصيد OpenRouter. هل توافق على المتابعة؟"))throw new Error("تم إلغاء توليد الصورة لعدم تأكيد التكلفة.");
       const generated=await generateImage(token,workspaceId,projectId,text,true);
