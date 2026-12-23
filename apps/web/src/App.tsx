@@ -166,8 +166,20 @@ export default function App() {
       const seeded=await client.schema("sumaf_ai").from("project_files").insert(rows);
       if(seeded.error)throw new Error("تم إنشاء المشروع، لكن تعذر حفظ ملفات القالب: "+seeded.error.message);
       const savedFiles=await loadProjectFiles(client,workspaceId,data.id);
-      setProjects(v=>[...v,data as Project]);setProjectId(data.id);setFiles(savedFiles);setSelectedPath(savedFiles[0]?.path||"");
-      setNewProjectName("");setNewProjectType("web_app");setMessages([]);setConversationId(null);setStudioView("editor");
+      const createdProject=data as Project;
+      setProjects(v=>[...v,createdProject]);setProjectId(data.id);setFiles(savedFiles);setSelectedPath(savedFiles[0]?.path||"");
+      setNewProjectName("");setNewProjectType("web_app");setMessages([{role:"assistant",text:"تم إنشاء مساحة المشروع. بدأت الآن تحليل الاسم ونوع المشروع، وإعداد خطة التنفيذ وتوليد ملفات التطبيق تلقائياً…"}]);setConversationId(null);setStudioView("editor");
+      try{
+        const generated=await generateProjectCode(
+          "Create the first complete working version of the project named \""+createdProject.name+"\". Infer a sensible initial scope from the project name and project type ("+(createdProject.project_type||"web_app")+"). Start by planning the core features and architecture, then implement them in the project files. Include a README with the implementation plan, feature checklist, setup instructions, and known limitations. Do not ask for confirmation for routine, reversible file creation.",
+          createdProject.id,
+          createdProject
+        );
+        setMessages([{role:"assistant",text:"اكتمل التخطيط الأولي والتنفيذ البرمجي تلقائياً للمشروع «"+createdProject.name+"».\n\n- الملفات التي تم إنشاؤها أو تحديثها: "+generated.count+"\n- تمت مزامنة الملفات مع الاستديو.\n- لم يتم تشغيل اختبارات أو بناء فعلي؛ يتطلب ذلك ربط Linux Sandbox موثوق."}]);
+      }catch(generationError:any){
+        setMessages([{role:"assistant",text:"تم إنشاء المشروع والقالب الأساسي، لكن تعذر إكمال التوليد التلقائي. يمكنك إعادة المحاولة بوصف المشروع في المحادثة.\nالسبب: "+(generationError?.message||"خطأ غير معروف")}]);
+        setError("تعذر إكمال التوليد التلقائي: "+(generationError?.message||"خطأ غير معروف"));
+      }
     }catch(e:any){setError(e.message);}finally{setBusy(false);}
   }
   async function connectRepo(e:FormEvent){e.preventDefault();if(!client||!projectId||!owner.trim()||!repository.trim())return;setBusy(true);setError("");try{const snapshot=await fetchPublicRepoSnapshot(owner.trim(),repository.trim(),branch);const repoUrl="https://github.com/"+owner.trim()+"/"+repository.trim();const {error}=await client.schema("sumaf_ai").from("projects").update({repository_url:repoUrl,default_branch:snapshot.branch}).eq("id",projectId).eq("workspace_id",workspaceId);if(error)throw error;const imported=snapshot.files.map(f=>({...f,workspace_id:workspaceId,project_id:projectId}));setFiles(imported);setSelectedPath(imported[0]?.path||"");setProjects(v=>v.map(p=>p.id===projectId?{...p,repository_url:repoUrl,default_branch:snapshot.branch}:p));}catch(e:any){setError(e.message);}finally{setBusy(false);setOcrStatus("");}}
@@ -468,12 +480,12 @@ export default function App() {
   useEffect(()=>{if(integrationOpen&&token&&workspaceId){void refreshIntegrationList();void refreshMegaStatus();}},[integrationOpen,token,workspaceId]);
   useEffect(()=>{if(menuOpen&&menuSection==="remote"&&token)void refreshRemoteDevices();},[menuOpen,menuSection,token]);useEffect(()=>{const pending=sessionStorage.getItem("sumaf_pending_oauth_connector");const providerToken=(session as any)?.provider_token;if(!pending||!token||!workspaceId)return;if(!providerToken){const expected=pending==="google_drive"?"google":"azure";const linked=(session?.user?.identities||[]).some((identity:any)=>identity.provider===expected);if(linked){sessionStorage.removeItem("sumaf_pending_oauth_connector");setIntegrationMessage("تم ربط هوية "+(pending==="google_drive"?"Google":"Microsoft")+" لكن مزوّد المصادقة لم يُرجع رمز وصول API؛ لم نضع الاتصال في حالة متصل.");}return;}sessionStorage.removeItem("sumaf_pending_oauth_connector");void connectApiIntegration(token,workspaceId,pending,providerToken).then(result=>{setIntegrationConnections(current=>[...current.filter(item=>item.provider!==pending),result.connection]);setIntegrationMessage("تم ربط "+(pending==="google_drive"?"Google Drive":"OneDrive")+" والتحقق من صلاحية الوصول، وحُفظ رمز OAuth مشفراً.");}).catch((e:any)=>setIntegrationMessage(e.message||"تعذر إكمال ربط مساحة الملفات."));},[session,token,workspaceId]);
 
-  async function generateProjectCode(spec:string){
-    const project=projects.find(item=>item.id===projectId);
+  async function generateProjectCode(spec:string,targetProjectId=projectId,targetProject?:Project){
+    const project=targetProject||projects.find(item=>item.id===targetProjectId);
     if(!project||!client||!token||!userId)throw new Error("اختر مشروعاً قبل توليد الملفات.");
-    const currentFiles=await loadProjectFiles(client,workspaceId,projectId);
+    const currentFiles=await loadProjectFiles(client,workspaceId,targetProjectId);
     const system="You are SUMAF AI Project Builder. Generate a coherent, secure multi-file implementation for the user's existing project. Project type: "+(project.project_type||"web_app")+". Return ONLY valid JSON with shape {\"files\":[{\"path\":\"relative/path\",\"content\":\"full file content\"}]}. Generate at most 12 files and at most 80KB total. Include a README and tests where appropriate. Never generate .env files, credentials, private keys, or arbitrary shell scripts. Use complete file contents, not diffs. For game projects extend the existing engine template. For large web apps use feature-oriented modules. Do not claim code was executed or tested.";
-    const result=await gateway<InferenceResponse>("/inference",token,{method:"POST",body:JSON.stringify({messages:[{role:"user",content:system+"\n\nImplement this request in the existing project. Preserve unrelated files. Request: "+spec+"\nExisting file paths: "+currentFiles.map(file=>file.path).slice(0,40).join(", ")+"\nSelected file: "+(selectedFile?.path||"none")}],max_tokens:4096,temperature:0.1})});
+    const result=await gateway<InferenceResponse>("/inference",token,{method:"POST",body:JSON.stringify({messages:[{role:"user",content:system+"\n\nImplement this request in the existing project. Preserve unrelated files. Request: "+spec+"\nExisting file paths: "+currentFiles.map(file=>file.path).slice(0,40).join(", ")+"\nSelected file: "+(currentFiles[0]?.path||"none")}],max_tokens:4096,temperature:0.1})});
     const files=parseGeneratedProjectFiles(result.reply);
     for(const file of files){
       const existing=await client.schema("sumaf_ai").from("project_files").select("id").eq("workspace_id",workspaceId).eq("project_id",projectId).eq("path",file.path).maybeSingle();
