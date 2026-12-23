@@ -952,9 +952,4 @@ Deno.serve(async(req:Request)=>{
  }
  if(req.method==="POST")return json(403,{ok:false,code:"READ_ONLY_MODE",message:"This gateway does not execute writes, commands, training or deployments."});
  return json(404,{ok:false,code:"NOT_FOUND"});
-});",last_health_check:new Date().toISOString(),config:{provider:providerName,model:modelForRequest,last_trace_id:traceId,request_intent:requestIntent,agent_type:agent?.agent_type??null,agent_rounds:round,tool_call_count:toolCallCount}}).eq("workspace_id",workspace.id).eq("service_key","agent_orchestration");
-  return json(200,{ok:true,trace_id:traceId,provider:providerName,model:modelForRequest,model_version:"2026-12-22",request_intent:requestIntent,identity:"SUMAF AI",agent:agent?{id:agent.id,name:agent.name,agent_type:agent.agent_type,routing:agentId?"explicit":"automatic"}:null,reply,tool_invocations:toolAudit,agent_rounds:round,tool_call_count:toolCallCount,agent_limit_reached:limitReached,usage:{input_tokens:Number(usage.prompt_tokens)||0,output_tokens:Number(usage.completion_tokens)||0,total_tokens:Number(usage.total_tokens)||0},latency_ms:Date.now()-started});
- }
- if(req.method==="POST")return json(403,{ok:false,code:"READ_ONLY_MODE",message:"This gateway does not execute writes, commands, training or deployments."});
- return json(404,{ok:false,code:"NOT_FOUND"});
 });
