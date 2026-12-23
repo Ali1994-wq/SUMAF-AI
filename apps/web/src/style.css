@@ -125,3 +125,6 @@
 
 
 
+
+/* Voice-message composer: record audio, send it to the model, show text replies only. */
+.composer-actions{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px}.voice-button,.text-send-button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:0 14px;border:1px solid #334155;border-radius:12px;background:#142238;color:#e5edf8;font:inherit;cursor:pointer}.voice-button.recording{background:#5b2028;border-color:#ef4444;color:#fff}.voice-button:disabled,.text-send-button:disabled{opacity:.55;cursor:not-allowed}.text-send-button{background:#2563eb;border-color:#2563eb;color:#fff}.chat-composer{display:flex;flex-direction:column}
