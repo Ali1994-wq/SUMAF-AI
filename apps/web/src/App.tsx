@@ -518,6 +518,7 @@ export default function App() {
   }
   async function transcribeVoice(blob:Blob):Promise<string>{
     if(blob.size>5*1024*1024)throw new Error("التسجيل يتجاوز الحد المسموح 5MB.");
+    const AudioContextClass=window.AudioContext||((window as any).webkitAudioContext as typeof AudioContext);
     if(!AudioContextClass)throw new Error("المتصفح لا يدعم معالجة الصوت.");
     const context=new AudioContextClass();let samples:Float32Array;
     try{
