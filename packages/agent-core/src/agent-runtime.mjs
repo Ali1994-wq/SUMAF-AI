@@ -88,7 +88,12 @@ export async function runAgentLoop({ messages, tools, invoke, executeTool, audit
       const toolStarted = Date.now();
       let execution = await executeTool(name, args);
       let attempts = 1;
-      if (retryReadOnly && execution?.retryable === true && execution?.readOnly === true) {
+      // Retry only an explicitly failed, transient, read-only operation.
+      // A successful result must never be repeated merely because a provider
+      // also marks it retryable; this avoids duplicate reads and side effects
+      // in misclassified adapters.
+      if (retryReadOnly && execution?.status === "failed" &&
+          execution?.retryable === true && execution?.readOnly === true) {
         attempts++;
         execution = await executeTool(name, args);
       }
