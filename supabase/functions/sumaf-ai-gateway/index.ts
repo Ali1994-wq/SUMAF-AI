@@ -465,7 +465,29 @@ Deno.serve(async(req:Request)=>{
    if(approvalRow?.task_id){
     const {data:approvedTask}=await admin.schema("sumaf_ai").from("tasks").select("id,task_type,input_context").eq("id",approvalRow.task_id).eq("workspace_id",workspace.id).maybeSingle();
     const context=(approvedTask?.input_context&&typeof approvedTask.input_context==="object"?approvedTask.input_context:{}) as Record<string,unknown>;
-    if(approvedTask?.task_type==="command"&&typeof context.server_id==="string"&&typeof context.tool_name==="string"&&typeof context.provider==="string"){
+    if(approvedTask?.task_type==="command"&&context.integration_api_request&&typeof context.integration_api_request==="object"){
+     const requestInput=context.integration_api_request as Record<string,unknown>;
+     try{
+      const apiResult=await performIntegrationApiRequest(workspace.id,userData.user.id,requestInput);
+      const status=apiResult.ok?"completed":"failed";
+      const provider=String(requestInput.provider||""),method=String(requestInput.method||""),path=String(requestInput.path||"");
+      const {error:updateError}=await admin.schema("sumaf_ai").from("tasks").update({
+       status,result:{provider,method,path,response:scrub(apiResult)},
+       completed_at:new Date().toISOString(),updated_at:new Date().toISOString()
+      }).eq("id",approvedTask.id).eq("workspace_id",workspace.id);
+      if(updateError)throw new Error("INTEGRATION_RESULT_STORE_FAILED");
+      await admin.schema("sumaf_ai").from("audit_events").insert({
+       actor_user_id:userData.user.id,event_type:"integration.api.executed",resource_type:"task",
+       resource_id:approvedTask.id,details:{provider,method,path,status,http_status:apiResult.status}
+      });
+      execution={status,provider,method,path,result:scrub(apiResult)};
+     }catch(e){
+      const code=String((e as Error).message??"INTEGRATION_API_EXECUTION_FAILED").slice(0,160);
+      await admin.schema("sumaf_ai").from("tasks").update({status:"failed",result:{ok:false,code},completed_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",approvedTask.id).eq("workspace_id",workspace.id);
+      await admin.schema("sumaf_ai").from("audit_events").insert({actor_user_id:userData.user.id,event_type:"integration.api.execution_failed",resource_type:"task",resource_id:approvedTask.id,details:{code}});
+      execution={status:"failed",code};
+     }
+    }else if(approvedTask?.task_type==="command"&&typeof context.server_id==="string"&&typeof context.tool_name==="string"&&typeof context.provider==="string"){
      const serverId=context.server_id,toolName=context.tool_name,provider=context.provider;
      try{
       const {data:server}=await admin.schema("sumaf_ai").from("mcp_servers").select("id,provider,endpoint_url").eq("id",serverId).eq("workspace_id",workspace.id).eq("user_id",userData.user.id).eq("status","active").maybeSingle();
