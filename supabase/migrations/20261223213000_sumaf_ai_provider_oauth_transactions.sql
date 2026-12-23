@@ -1,4 +1,7 @@
 -- OAuth authorization transactions and refresh-token storage for provider Connect.
+alter table sumaf_ai.integration_connections drop constraint if exists integration_connections_provider_check;
+alter table sumaf_ai.integration_connections add constraint integration_connections_provider_check
+check (provider in ('supabase','github','vercel','cloudflare','stripe','openai','openrouter','huggingface','notion','slack','discord','dropbox','figma','gitlab','bitbucket','linear','google_drive','onedrive','canva','airtable','asana','jira','zoom','spotify'));
 create table if not exists sumaf_ai.oauth_transactions (
   id uuid primary key default gen_random_uuid(),
   state_hash text not null unique,
