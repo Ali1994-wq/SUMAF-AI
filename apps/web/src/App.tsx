@@ -54,7 +54,9 @@ function IntegrationIcon({id}:{id:string}) {
   if(id==="notion"||id==="notion_oauth")return <FileText size={size}/>;
   if(id==="slack"||id==="slack_oidc")return <Slack size={size}/>;
   if(id==="discord"||id==="discord_oauth")return <MessageCircle size={size}/>;
-  if(id==="figma"||id==="figma_oauth"||id==="canva")return <Figma size={size}/>;\n  if(id==="asana")return <Workflow size={size}/>;\n  if(id==="jira")return <GitBranch size={size}/>;
+  if(id==="figma"||id==="figma_oauth"||id==="canva")return <Figma size={size}/>;
+  if(id==="asana")return <Workflow size={size}/>;
+  if(id==="jira")return <GitBranch size={size}/>;
   if(id==="gitlab"||id==="bitbucket")return <GitBranch size={size}/>;
   if(id==="zoom"||id==="spotify"||id==="twitch")return <CalendarDays size={size}/>;
   return <Server size={size}/>;
