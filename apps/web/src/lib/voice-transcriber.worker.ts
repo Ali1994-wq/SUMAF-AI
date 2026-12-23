@@ -24,12 +24,12 @@ async function loadTranscriber(requestId: number): Promise<PipelineLike> {
     if (hasWebGPU) {
       try {
         scope.postMessage({ requestId, type: "progress", message: "تهيئة Whisper باستخدام WebGPU…" });
-        return await pipeline("automatic-speech-recognition", "Xenova/whisper-tiny", { device: "webgpu", dtype: "fp16", progress_callback: report }) as unknown as PipelineLike;
+        return await pipeline("automatic-speech-recognition", "Xenova/whisper-tiny", { device: "webgpu", dtype: "fp16", revision: "00ead4754424f1696e396b7d9165a4aaef45187a", progress_callback: report }) as unknown as PipelineLike;
       } catch {
         scope.postMessage({ requestId, type: "progress", message: "التحويل إلى تشغيل WASM محلياً…" });
       }
     }
-    return await pipeline("automatic-speech-recognition", "Xenova/whisper-tiny", { device: "wasm", dtype: "q8", progress_callback: report }) as unknown as PipelineLike;
+    return await pipeline("automatic-speech-recognition", "Xenova/whisper-tiny", { device: "wasm", dtype: "q8", revision: "00ead4754424f1696e396b7d9165a4aaef45187a", progress_callback: report }) as unknown as PipelineLike;
   })().catch(error => {
     transcriberPromise = null;
     throw error;
