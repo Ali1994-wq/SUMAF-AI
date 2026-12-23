@@ -33,7 +33,7 @@ test("main screen keeps chat simple and removes workspace panels", () => {
   assert.match(voiceWorker, /device: "wasm"/);
   assert.doesNotMatch(source, /openai\/gpt-audio|audio:\{data:/);
   assert.match(gateway, /AUDIO_INPUT_NOT_SUPPORTED/);
-  assert.doesNotMatch(gateway, /gpt-audio|input_audio|messagesForModel/);
+  assert.doesNotMatch(gateway, /gpt-audio|input_audio|messagesForModel/);\n  assert.match(gateway, /read_integration_secret/);\n  assert.match(gateway, /api.openai.com\\/v1\\/chat\\/completions/);\n  assert.match(gateway, /apiKeySource/);
   assert.match(source, /project_files/);
   assert.doesNotMatch(source, /Project Terminal|SUMAF PROJECT TERMINAL|runProjectTerminal|terminalCommand|terminalLines|work-terminal/);
   assert.match(source, /importProjectFiles/);
@@ -66,7 +66,7 @@ test("main screen keeps chat simple and removes workspace panels", () => {
   assert.match(source, /renameConversation/);
   assert.match(source, /addConversationToProject/);
   assert.match(source, /deleteConversation/);
-  assert.doesNotMatch(source, /ide-actions/);
+  assert.doesNotMatch(source, /ide-actions/);\n  assert.doesNotMatch(source, /className="ide-project"/);\n  assert.match(source, /side-menu-project-switch/);
   assert.match(chatMigration, /is_pinned/);
   assert.match(chatMigration, /is_locked/);
   assert.match(chatMigration, /user_preferences/);
