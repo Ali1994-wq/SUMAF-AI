@@ -190,3 +190,54 @@ test("gateway uses latest user request for intent and has explicit conversationa
   assert.match(gateway, /LLM_EMPTY_RESPONSE/);
   assert.match(gateway, /SUMAF AI Response Recovery/);
 });
+
+
+test("agent does not retry a successful read-only tool marked retryable", async () => {
+  let calls = 0;
+  const payloads = [
+    { choices: [{ message: { role: "assistant", tool_calls: [
+      { id: "success", function: { name: "web_search", arguments: "{}" } }
+    ] } }] },
+    { choices: [{ message: { role: "assistant", content: "اكتمل." } }] }
+  ];
+  const result = await runAgentLoop({
+    messages: [], tools: [],
+    invoke: async () => ({ ok: true, payload: payloads.shift() }),
+    executeTool: async () => {
+      calls++;
+      return { status: "succeeded", result: { ok: true }, readOnly: true, retryable: true };
+    }
+  });
+  assert.equal(calls, 1);
+  assert.equal(result.toolAudit[0].attempts, 1);
+  assert.equal(result.toolAudit[0].status, "succeeded");
+});
+
+test("agent retries a failed read-only tool once only when explicitly transient", async () => {
+  let transientCalls = 0, permanentCalls = 0;
+  const payloads = [
+    { choices: [{ message: { role: "assistant", tool_calls: [
+      { id: "transient", function: { name: "web_search", arguments: "{}" } },
+      { id: "permanent", function: { name: "map_lookup", arguments: "{}" } }
+    ] } }] },
+    { choices: [{ message: { role: "assistant", content: "اكتمل." } }] }
+  ];
+  const result = await runAgentLoop({
+    messages: [], tools: [],
+    invoke: async () => ({ ok: true, payload: payloads.shift() }),
+    executeTool: async name => {
+      if (name === "web_search") {
+        transientCalls++;
+        return transientCalls === 1
+          ? { status: "failed", result: { ok: false }, readOnly: true, retryable: true }
+          : { status: "succeeded", result: { ok: true }, readOnly: true, retryable: true };
+      }
+      permanentCalls++;
+      return { status: "failed", result: { ok: false }, readOnly: true, retryable: false };
+    }
+  });
+  assert.equal(transientCalls, 2);
+  assert.equal(permanentCalls, 1);
+  assert.equal(result.toolAudit[0].attempts, 2);
+  assert.equal(result.toolAudit[1].attempts, 1);
+});
