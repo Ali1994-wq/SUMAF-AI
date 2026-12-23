@@ -70,6 +70,8 @@ test("main screen keeps chat simple and removes workspace panels", () => {
   assert.match(api, /LocalDeviceCommand/);
   assert.match(api, /task_type:"device_info"/);
   assert.match(gateway, /device_info:"read_only"/);
+  assert.match(gateway, /name==="sumaf_ai_device_registry"/);
+  assert.match(gateway, /workers:workers\.data/);
   assert.match(termuxMigration, /v_task\.task_type='device_info'/);
   assert.match(termuxWorker, /executor_version":"0\.3\.1"/);
   assert.match(termuxWorker, /subprocess\.run\(\[path\] \+ args/);
