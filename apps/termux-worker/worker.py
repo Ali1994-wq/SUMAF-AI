@@ -22,7 +22,7 @@ def request(path, payload=None):
         return json.loads(res.read().decode())
 
 def static_code_review(ctx):
-    code = str(ctx.get("code") or ctx.get("source_code") or "")
+    code = next((ctx.get(key) for key in ("code", "source_code", "new_code", "content", "file_content") if isinstance(ctx.get(key), str) and ctx.get(key).strip()), "")
     lang = str(ctx.get("language") or "text").lower()
     if not code.strip():
         return {"summary":"لا يوجد كود داخل input_context.code لمراجعته.","findings":[],"checks":{"input_present":False}}
@@ -71,7 +71,7 @@ def static_data_profile(ctx):
                       "profiled_at":datetime.now(timezone.utc).isoformat()}}
 
 def static_analysis(ctx):
-    text=str(ctx.get("text") or ctx.get("prompt") or ctx.get("content") or "")
+    text=str(ctx.get("text") or ctx.get("prompt") or ctx.get("request") or ctx.get("content") or "")
     words=re.findall(r"\w+",text,flags=re.UNICODE)
     return {"summary":"تحليل بنيوي أولي للنص المرسل إلى العامل المحلي.",
             "characters":len(text),"words":len(words),"lines":len(text.splitlines()),
@@ -106,6 +106,8 @@ def process_task(claim):
     try:
         if key not in HANDLERS: raise ValueError("EXECUTOR_KEY_NOT_ALLOWED")
         result=HANDLERS[key](task.get("input_context") or {})
+        if key == "static_code_review" and result.get("checks", {}).get("input_present") is False:
+            raise ValueError("STATIC_REVIEW_SOURCE_MISSING")
         stdout=json.dumps(result,ensure_ascii=False)
         request("/worker/complete",{"task_id":task["id"],"lease_token":lease,"status":"completed","exit_code":0,
                 "stdout":stdout,"stderr":"","tests":{"static_checks":"passed","code_executed":False},
