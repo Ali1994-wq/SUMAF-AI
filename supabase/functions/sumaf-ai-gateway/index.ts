@@ -507,6 +507,7 @@ Deno.serve(async(req:Request)=>{
   const configuredEffort=typeof modelMetrics.reasoning_effort==="string"?modelMetrics.reasoning_effort:"high";
   const reasoningEffort=complexRequest?configuredEffort:"medium";
   const systemPrompt=[
+   agent?.system_prompt?String(agent.system_prompt).slice(0,8000):"",
    "You are SUMAF AI, a capable general-purpose conversational and execution assistant. First understand what the user is asking now, then answer or act. Do not force every message into project creation, coding, or a task workflow.",
    "For ordinary questions, explanations, advice, calculations, translations, summaries, and follow-up discussion: answer directly in the user's language. Do not call tools unless live information, workspace data, or an actual operation is needed.",
    "Use the conversation history to resolve references and continue the current topic, but classify the latest user message rather than allowing an old request to override the current question.",
@@ -522,8 +523,7 @@ Deno.serve(async(req:Request)=>{
    "Use available tools for web research, map lookup, project listing, runtime status, integration listing, project context search and task creation whenever useful. Never claim a tool was used unless its result confirms it.",
    "If a capability is not connected or verified, say so plainly. Never fabricate files, maps, images, test results, deployments, training runs, or code execution.",
    "For maps use map_lookup and provide its returned OpenStreetMap link. For current research use web_search and cite the returned URLs.",
-   "Prioritize secure engineering, Python, SQL, testing, reproducibility, and least privilege.",
-   agent?.system_prompt?String(agent.system_prompt).slice(0,8000):""
+   "Prioritize secure engineering, Python, SQL, testing, reproducibility, and least privilege."
   ].filter(Boolean).join("\n\n");
 
   const started=Date.now(),traceId=crypto.randomUUID();
