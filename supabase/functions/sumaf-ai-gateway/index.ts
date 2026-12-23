@@ -446,6 +446,15 @@ Deno.serve(async(req:Request)=>{
    if(!textChars||!imageCount)return json(422,{ok:false,code:"TEXT_AND_IMAGE_REQUIRED"});
    messages.push({role:"user",content:parts});
   }
+  const requestedProjectId=typeof body.project_id==="string"?body.project_id:"";
+  let projectContextPrompt="";
+  if(requestedProjectId){
+   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestedProjectId))return json(422,{ok:false,code:"INVALID_PROJECT_ID"});
+   const {data:currentProject,error:projectError}=await admin.schema("sumaf_ai").from("projects").select("id,name,project_type,default_branch").eq("id",requestedProjectId).eq("workspace_id",workspace.id).maybeSingle();
+   if(projectError)return json(503,{ok:false,code:"PROJECT_CONTEXT_LOOKUP_FAILED"});
+   if(!currentProject)return json(404,{ok:false,code:"PROJECT_NOT_FOUND"});
+   projectContextPrompt="Current authorized project: "+currentProject.name+" ("+currentProject.id+"), type="+currentProject.project_type+", branch="+currentProject.default_branch+". Before editing or diagnosing existing project files, use search_project_context with this project ID to retrieve related code and imports.";
+  }
   if(body.audio!==undefined)return json(422,{ok:false,code:"AUDIO_INPUT_NOT_SUPPORTED",message:"Voice is transcribed locally with open-source Whisper; send text to this endpoint."});
 
   const agentId=typeof body.agent_id==="string"?body.agent_id:"";
