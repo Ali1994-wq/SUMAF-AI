@@ -472,7 +472,7 @@ export default function App() {
     if(targetProjectId===projectId){setFiles(refreshed);setSelectedPath(files[0]?.path||"");setStudioView("editor");}
     return {count:files.length,result};
   }
-  async function transcribeVoice(blob:Blob):Promise<string>{  async function applyStudioRequest(e?:FormEvent){
+  async function applyStudioRequest(e?:FormEvent){
     e?.preventDefault();
     const request=studioRequest.trim();
     if(!request||!client||!token||!workspaceId||!projectId||!userId||studioRequestBusy||currentConversationLocked)return;
@@ -513,7 +513,7 @@ export default function App() {
     }catch(error:any){setError(error?.message||"تعذر تطبيق تعديل الاستديو.");}
     finally{setStudioRequestBusy(false);}
   }
-
+  async function transcribeVoice(blob:Blob):Promise<string>{
     if(blob.size>5*1024*1024)throw new Error("التسجيل يتجاوز الحد المسموح 5MB.");
     const AudioContextClass=window.AudioContext||((window as any).webkitAudioContext as typeof AudioContext);
     if(!AudioContextClass)throw new Error("المتصفح لا يدعم معالجة الصوت.");
