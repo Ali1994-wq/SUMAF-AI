@@ -3,7 +3,8 @@ import { env, pipeline } from "@huggingface/transformers";
 type WorkerRequest = { requestId: number; type: "transcribe"; audio: Float32Array; language?: string };
 type PipelineLike = (audio: Float32Array, options?: Record<string, unknown>) => Promise<{ text?: string }>;
 
-type WorkerScope = { postMessage(message: unknown): void; addEventListener(type: "message", listener: (event: MessageEvent<WorkerRequest>) => void): void };\nconst scope = self as unknown as WorkerScope;
+type WorkerScope = { postMessage(message: unknown): void; addEventListener(type: "message", listener: (event: MessageEvent<WorkerRequest>) => void): void };
+const scope = self as unknown as WorkerScope;
 let transcriberPromise: Promise<PipelineLike> | null = null;
 
 async function loadTranscriber(requestId: number): Promise<PipelineLike> {
