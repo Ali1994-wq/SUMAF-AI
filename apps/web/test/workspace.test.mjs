@@ -179,6 +179,12 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(styles, /\.menu-trigger/);
 
   assert.match(source, /const fileIntent=/);
+  assert.match(source, /تحديث\|حدّث\|حدث/);
+  assert.match(source, /formatOnPaste:true/);
+  assert.match(source, /formatOnType:true/);
+  assert.match(source, /autoIndent:"full"/);
+  assert.match(source, /tabSize:2/);
+  assert.match(source, /never return minified or arbitrarily compressed source code/);
   assert.match(source, /const databaseIntent=/);
   assert.match(source, /const liveDatabaseIntent=/);
   assert.match(source, /const implementationIntent=/);
