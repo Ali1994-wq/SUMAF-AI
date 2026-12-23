@@ -177,15 +177,15 @@ export default function App() {
   async function runTerminalCommand(e?:FormEvent){
     e?.preventDefault();const raw=terminalInput.trim();if(!raw||terminalBusy)return;setTerminalInput("");
     const append=(line:string)=>setTerminalLines(current=>[...current,"$ "+raw,line].slice(-120));
-    const [command,...parts]=raw.split(/\\s+/);const argument=parts.join(" ").trim();
+    const [command,...parts]=raw.split(/\s+/);const argument=parts.join(" ").trim();
     if(command==="clear"){setTerminalLines([]);return;}
     if(command==="help"){append("الأوامر: pwd | ls [مسار] | cat <ملف> | touch <ملف> | run [ملف.html] | clear | help\nملاحظة: هذه طرفية ملفات المشروع. أوامر Linux العامة وnpm تحتاج بيئة Sandbox غير موصلة.");return;}
     if(!client||!workspaceId||!projectId||!userId){append("اختر مشروعاً وسجّل الدخول أولاً.");return;}
     if(command==="pwd"){append("/workspace/"+(projects.find(p=>p.id===projectId)?.name||projectId));return;}
-    if(command==="ls"){const visible=files.filter(file=>!argument||file.path.startsWith(argument.replace(/\\/$/,"")+"/")||file.path===argument);append(visible.length?visible.map(file=>file.path).join("\n"):"(لا توجد ملفات في هذا المسار)");return;}
+    if(command==="ls"){const visible=files.filter(file=>!argument||file.path.startsWith((argument.endsWith("/")?argument.slice(0,-1):argument)+"/")||file.path===argument);append(visible.length?visible.map(file=>file.path).join("\n"):"(لا توجد ملفات في هذا المسار)");return;}
     if(command==="cat"){const file=files.find(item=>item.path===argument);append(file?file.content:"cat: الملف غير موجود: "+(argument||"(لم تحدد ملفاً)"));return;}
     if(command==="touch"){
-      if(!argument||argument.length>180||argument.startsWith("/")||argument.split("/").some(part=>!part||part==="."||part==="..")||!/^[a-zA-Z0-9._/-]+$/.test(argument)||!["ts","tsx","js","jsx","json","py","md","css","html","sql","yml","yaml","sh","rs","go","toml","txt","xml","svg"].includes(argument.split(".").pop()?.toLowerCase()||"")){append("touch: مسار غير صالح أو امتداد غير مدعوم.");return;}
+      if(!argument||argument.length>180||argument.startsWith("/")||argument.split("/").some(part=>!part||part==="."||part==="..")||argument.split("/").some(part=>!/^[a-zA-Z0-9._-]+$/.test(part))||!["ts","tsx","js","jsx","json","py","md","css","html","sql","yml","yaml","sh","rs","go","toml","txt","xml","svg"].includes(argument.split(".").pop()?.toLowerCase()||"")){append("touch: مسار غير صالح أو امتداد غير مدعوم.");return;}
       if(files.some(file=>file.path===argument)){append("الملف موجود بالفعل: "+argument);return;}
       setTerminalBusy(true);try{const inserted=await withFreshAuth(()=>client.schema("sumaf_ai").from("project_files").insert({workspace_id:workspaceId,project_id:projectId,path:argument,content:"",language:languageFor(argument),created_by:userId,updated_by:userId}).select("id,workspace_id,project_id,path,content,language").single());setFiles(current=>[...current,inserted.data as ProjectFile].sort((a,b)=>a.path.localeCompare(b.path)));setSelectedPath(argument);setStudioView("editor");append("تم إنشاء الملف وحفظه في مساحة المشروع: "+argument);}catch(error:any){append("touch: "+(error.message||"تعذر إنشاء الملف."));}finally{setTerminalBusy(false);}return;
     }
