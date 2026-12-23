@@ -10,6 +10,7 @@ const providers = new Set(["supabase","github","vercel","cloudflare","stripe","o
 const cors = { "access-control-allow-origin":"*", "access-control-allow-headers":"authorization, content-type", "access-control-allow-methods":"GET, POST, DELETE, OPTIONS", "access-control-max-age":"86400" };
 function json(body: unknown, status=200) { return new Response(JSON.stringify(body), { status, headers:{...cors,"content-type":"application/json; charset=utf-8","cache-control":"no-store"} }); }
 function fail(status:number, code:string, message:string) { return json({error:{code,message}},status); }
+class ProviderVerificationError extends Error { constructor(public status:number) { super("PROVIDER_HTTP_"+status); } }
 function bearer(req:Request) { return (req.headers.get("authorization")||"").match(/^Bearer\s+(.+)$/i)?.[1]||""; }
 function validUuid(v:unknown) { return typeof v==="string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v); }
 async function getUser(req:Request) { const token=bearer(req); if(!token)return null; const {data,error}=await authClient.auth.getUser(token); return error?null:data.user||null; }
@@ -22,7 +23,8 @@ async function isMember(userId:string,workspaceId:string) {
 async function requestJson(url:string,init:RequestInit) {
   const response=await fetch(url,{...init,signal:AbortSignal.timeout(12000)});
   const payload=await response.json().catch(()=>({}));
-  return {ok:response.ok,status:response.status,payload};
+  if(!response.ok)throw new ProviderVerificationError(response.status);
+  return {ok:true,status:response.status,payload};
 }
 async function verifyCredential(provider:string,token:string):Promise<{accountLabel:string;scopes:string[]}|null> {
   const auth={authorization:"Bearer "+token};
@@ -42,12 +44,16 @@ async function verifyCredential(provider:string,token:string):Promise<{accountLa
       return {accountLabel:String(result.payload.login),scopes:["user:read","repositories:read"]};
     case "vercel":
       result=await requestJson("https://api.vercel.com/v2/user",{headers:auth});
-      if(!result.ok||!result.payload?.user?.id)return null;
-      return {accountLabel:String(result.payload.user.username||result.payload.user.email||"Vercel account"),scopes:["user:verified"]};
+      if(!result.payload?.user?.id)return null;
+      const projectAccess=await requestJson("https://api.vercel.com/v9/projects?limit=1",{headers:auth});
+      if(!Array.isArray(projectAccess.payload?.projects))return null;
+      return {accountLabel:String(result.payload.user.username||result.payload.user.email||"Vercel account"),scopes:["user:verified","projects:read"]};
     case "cloudflare":
       result=await requestJson("https://api.cloudflare.com/client/v4/user/tokens/verify",{headers:auth});
-      if(!result.ok||result.payload?.success!==true)return null;
-      return {accountLabel:String(result.payload?.result?.status||"Cloudflare token"),scopes:["token:verified"]};
+      if(!result.payload?.success)return null;
+      const zoneAccess=await requestJson("https://api.cloudflare.com/client/v4/zones?per_page=1",{headers:auth});
+      if(!Array.isArray(zoneAccess.payload?.result))return null;
+      return {accountLabel:String(result.payload?.result?.status||"Cloudflare token"),scopes:["token:verified","zones:read"]};
     case "stripe":
       result=await requestJson("https://api.stripe.com/v1/account",{headers:{authorization:"Basic "+btoa(token+":" )}});
       if(!result.ok||!result.payload?.id)return null;
@@ -70,16 +76,18 @@ async function verifyCredential(provider:string,token:string):Promise<{accountLa
       return {accountLabel:String(result.payload.name||result.payload.bot?.owner?.workspace_name||"Notion integration"),scopes:["user:read"]};
     case "slack":
       result=await requestJson("https://slack.com/api/auth.test",{method:"POST",headers:{...auth,"content-type":"application/x-www-form-urlencoded"},body:""});
-      if(!result.ok||result.payload?.ok!==true)return null;
-      return {accountLabel:String(result.payload.team||result.payload.user||"Slack workspace"),scopes:["auth:test"]};
+      if(result.payload?.ok!==true)throw new ProviderVerificationError(result.payload?.error==="missing_scope"?403:401);
+      const channelAccess=await requestJson("https://slack.com/api/conversations.list?limit=1&types=public_channel",{headers:auth});
+      if(channelAccess.payload?.ok!==true)throw new ProviderVerificationError(channelAccess.payload?.error==="missing_scope"?403:401);
+      return {accountLabel:String(result.payload.team||result.payload.user||"Slack workspace"),scopes:["auth:test","channels:read"]};
     case "discord":
       result=await requestJson("https://discord.com/api/v10/users/@me",{headers:{authorization:token.startsWith("Bot ")?token:"Bot "+token}});
       if(!result.ok||!result.payload?.id)return null;
       return {accountLabel:String(result.payload.global_name||result.payload.username||"Discord bot"),scopes:["bot:verified"]};
     case "dropbox":
-      result=await requestJson("https://api.dropboxapi.com/2/users/get_current_account",{method:"POST",headers:{...auth,"content-type":"application/json"},body:"{}"});
-      if(!result.ok||!result.payload?.account_id)return null;
-      return {accountLabel:String(result.payload.name?.display_name||result.payload.email||"Dropbox account"),scopes:["account:read"]};
+      result=await requestJson("https://api.dropboxapi.com/2/files/list_folder",{method:"POST",headers:{...auth,"content-type":"application/json"},body:JSON.stringify({path:"",limit:1})});
+      if(!Array.isArray(result.payload?.entries))return null;
+      return {accountLabel:"Dropbox account",scopes:["files.metadata.read"]};
     case "figma":
       result=await requestJson("https://api.figma.com/v1/me",{headers:{"X-Figma-Token":token}});
       if(!result.ok||!result.payload?.id)return null;
@@ -89,9 +97,13 @@ async function verifyCredential(provider:string,token:string):Promise<{accountLa
       if(!result.ok||!result.payload?.id)return null;
       return {accountLabel:String(result.payload.username||result.payload.name||"GitLab account"),scopes:["api:verified"]};
     case "bitbucket":
-      result=await requestJson("https://api.bitbucket.org/2.0/user",{headers:auth});
-      if(!result.ok||!result.payload?.uuid)return null;
-      return {accountLabel:String(result.payload.display_name||result.payload.username||"Bitbucket account"),scopes:["user:read"]};
+      {
+        const [email,apiToken]=token.includes(":")?token.split(":",2):["",token];
+        const headers=email?{authorization:"Basic "+btoa(email+":"+apiToken)}:auth;
+        result=await requestJson("https://api.bitbucket.org/2.0/user",{headers});
+        if(!result.payload?.uuid)return null;
+        return {accountLabel:String(result.payload.display_name||result.payload.username||"Bitbucket account"),scopes:["user:read"]};
+      }
     case "canva":
       result=await requestJson("https://api.canva.com/rest/v1/users/me",{headers:auth});
       if(!result.ok||!result.payload?.team_user?.user_id)return null;
@@ -118,12 +130,13 @@ async function verifyCredential(provider:string,token:string):Promise<{accountLa
       if(!result.ok||!Array.isArray(result.payload?.files))return null;
       return {accountLabel:"Google Drive",scopes:["drive.file"]};
     case "onedrive":
-      result=await requestJson("https://graph.microsoft.com/v1.0/me/drive",{headers:auth});
-      if(!result.ok||!result.payload?.id)return null;
-      return {accountLabel:String(result.payload.name||result.payload.owner?.user?.displayName||"OneDrive"),scopes:["Files.ReadWrite.AppFolder"]};
+      result=await requestJson("https://graph.microsoft.com/v1.0/me/drive/special/approot",{headers:auth});
+      if(!result.payload?.id)return null;
+      return {accountLabel:String(result.payload.name||"OneDrive app folder"),scopes:["Files.ReadWrite.AppFolder"]};
     case "linear":
-      result=await requestJson("https://api.linear.app/graphql",{method:"POST",headers:{...auth,"content-type":"application/json"},body:JSON.stringify({query:"query { viewer { id name } }"})});
-      if(!result.ok||!result.payload?.data?.viewer?.id)return null;
+      result=await requestJson("https://api.linear.app/graphql",{method:"POST",headers:{authorization:token,"content-type":"application/json"},body:JSON.stringify({query:"query { viewer { id name } }"})});
+      if(result.payload?.errors?.length)throw new ProviderVerificationError(403);
+      if(!result.payload?.data?.viewer?.id)return null;
       return {accountLabel:String(result.payload.data.viewer.name||"Linear account"),scopes:["viewer:read"]};
     default:return null;
   }
@@ -145,8 +158,19 @@ async function handle(req:Request) {
     if(!validUuid(workspaceId)||!providers.has(provider)||credential.length<8||credential.length>8192)return fail(422,"INVALID_CONNECTION_INPUT","Choose a supported app and provide its API token.");
     if(!await isMember(user.id,workspaceId))return fail(403,"WORKSPACE_FORBIDDEN","Workspace access is not available.");
     let verified:{accountLabel:string;scopes:string[]}|null=null;
-    try{verified=await verifyCredential(provider,credential);}catch{return fail(502,"PROVIDER_UNREACHABLE","Could not verify the provider token. Try again later.");}
-    if(!verified)return fail(401,"PROVIDER_AUTH_FAILED","The provider rejected this credential or it lacks the required read permission.");
+    try{verified=await verifyCredential(provider,credential);}
+    catch(error){
+      if(error instanceof ProviderVerificationError){
+        if(error.status===401)return fail(401,"PROVIDER_CREDENTIAL_REJECTED","رفضت الخدمة بيانات الاعتماد. تحقق من نوع المفتاح وصلاحيته.");
+        if(error.status===403)return fail(403,"PROVIDER_PERMISSION_DENIED","المفتاح صحيح، لكنه لا يملك صلاحية القراءة المطلوبة لهذا التطبيق.");
+        if(error.status===404)return fail(422,"PROVIDER_ENDPOINT_UNAVAILABLE","لم يتم العثور على واجهة الخدمة المطلوبة؛ راجع نوع التطبيق أو عنوان الحساب.");
+        if(error.status===429)return fail(429,"PROVIDER_RATE_LIMITED","الخدمة حدّت طلبات التحقق مؤقتاً. أعد المحاولة لاحقاً.");
+        if(error.status>=500)return fail(502,"PROVIDER_SERVICE_UNAVAILABLE","خدمة التطبيق غير متاحة حالياً.");
+        return fail(422,"PROVIDER_REQUEST_REJECTED","رفضت الخدمة طلب التحقق (HTTP "+error.status+").");
+      }
+      return fail(502,"PROVIDER_UNREACHABLE","تعذر الوصول إلى الخدمة للتحقق من المفتاح. تحقق من الاتصال ثم أعد المحاولة.");
+    }
+    if(!verified)return fail(422,"PROVIDER_PERMISSION_UNCONFIRMED","استجابت الخدمة، لكن لم نستطع تأكيد صلاحية الوصول المطلوبة. راجع نوع الرمز والصلاحيات.");
     const {data,error}=await admin.schema("sumaf_ai").rpc("store_integration_secret",{p_workspace_id:workspaceId,p_user_id:user.id,p_provider:provider,p_secret:credential,p_account_label:verified.accountLabel,p_scopes:verified.scopes});
     if(error||!data)return fail(500,"SECRET_STORE_FAILED","The credential was verified but could not be stored securely.");
     return json({ok:true,connection:{provider,status:"connected",account_label:verified.accountLabel,scopes:verified.scopes,last_verified_at:new Date().toISOString()}});
