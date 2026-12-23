@@ -90,7 +90,7 @@ Deno.serve(async(req:Request)=>{
    else{
     const traceId=crypto.randomUUID(),started=Date.now();
     try{
-     const upstream=await fetch("https://openrouter.ai/api/v1/chat/completions",{method:"POST",signal:AbortSignal.timeout(45000),
+     const upstream=await fetch(apiEndpoint,{method:"POST",signal:AbortSignal.timeout(45000),
       headers:{"Authorization":"Bearer "+providerKey,"Content-Type":"application/json","X-Title":"SUMAF AI Health Smoke Test"},
       body:JSON.stringify({model:"openai/gpt-4o-mini",messages:[{role:"user",content:"Reply with exactly: SUMAF_OPENROUTER_OK"}],max_tokens:24,temperature:0})});
      const latency=Date.now()-started,payload=await upstream.json().catch(()=>({}));
@@ -338,8 +338,15 @@ Deno.serve(async(req:Request)=>{
    .eq("model_name","sumaf-core").eq("model_version","2026-12-22").eq("feature_schema_version","chat-v1").maybeSingle();
   if(policyError)return json(503,{ok:false,code:"INFERENCE_POLICY_LOOKUP_FAILED"});
   if(!policy?.enabled)return json(503,{ok:false,code:"INFERENCE_POLICY_DISABLED",message:"The model is staged until the provider secret is configured and the live smoke test passes."});
-  const apiKey=Deno.env.get("OPENROUTER_API_KEY")??"";
-  if(apiKey.length<20)return json(503,{ok:false,code:"LLM_PROVIDER_SECRET_MISSING",required_secret:"OPENROUTER_API_KEY",provider:"openrouter"});
+  let apiKey="",providerName="openrouter",apiEndpoint="https://openrouter.ai/api/v1/chat/completions",modelForRequest="openai/gpt-4o-mini",apiKeySource="project_secret";
+  const {data:connectedOpenRouterKey}=await admin.schema("sumaf_ai").rpc("read_integration_secret",{p_workspace_id:workspace.id,p_user_id:userData.user.id,p_provider:"openrouter"});
+  if(typeof connectedOpenRouterKey==="string"&&connectedOpenRouterKey.length>=20){apiKey=connectedOpenRouterKey;apiKeySource="user_vault";}
+  if(!apiKey){
+    const {data:connectedOpenAIKey}=await admin.schema("sumaf_ai").rpc("read_integration_secret",{p_workspace_id:workspace.id,p_user_id:userData.user.id,p_provider:"openai"});
+    if(typeof connectedOpenAIKey==="string"&&connectedOpenAIKey.length>=20){apiKey=connectedOpenAIKey;providerName="openai";apiEndpoint="https://api.openai.com/v1/chat/completions";modelForRequest="gpt-4o-mini";apiKeySource="user_vault";}
+  }
+  if(!apiKey){apiKey=Deno.env.get("OPENROUTER_API_KEY")??"";providerName="openrouter";apiEndpoint="https://openrouter.ai/api/v1/chat/completions";modelForRequest="openai/gpt-4o-mini";}
+  if(apiKey.length<20)return json(503,{ok:false,code:"LLM_PROVIDER_SECRET_MISSING",required_secret:"OPENROUTER_API_KEY_OR_USER_CONNECTION",provider:"openrouter"});
   const {data:model,error:modelError}=await admin.schema("sumaf_ai").from("model_registry").select("id,model_name,model_version,status,metrics")
    .eq("workspace_id",workspace.id).eq("model_name","sumaf-core").eq("model_version","2026-12-22").eq("feature_schema_version","chat-v1").eq("status","active").maybeSingle();
   if(modelError||!model)return json(503,{ok:false,code:"LLM_MODEL_NOT_ACTIVE"});
@@ -354,7 +361,7 @@ Deno.serve(async(req:Request)=>{
    messages.push({role:String(m.role),content:m.content});
   }
   if(body.audio!==undefined)return json(422,{ok:false,code:"AUDIO_INPUT_NOT_SUPPORTED",message:"Voice is transcribed locally with open-source Whisper; send text to this endpoint."});
-  const modelForRequest="openai/gpt-4o-mini";
+
   const agentId=typeof body.agent_id==="string"?body.agent_id:"";
   let agent:any=null;
   if(agentId){
@@ -380,7 +387,7 @@ Deno.serve(async(req:Request)=>{
   const started=Date.now(),traceId=crypto.randomUUID();
   let upstream:Response;
   try{
-   upstream=await fetch("https://openrouter.ai/api/v1/chat/completions",{
+   upstream=await fetch(apiEndpoint,{
     method:"POST",signal:AbortSignal.timeout(60000),
     headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json","X-Title":"SUMAF AI"},
     body:JSON.stringify({model:modelForRequest,messages:[{role:"system",content:systemPrompt},...messages],
@@ -457,7 +464,7 @@ Deno.serve(async(req:Request)=>{
     toolMessages.push({role:"tool",tool_call_id:callId,content:JSON.stringify(result).slice(0,10000)});
    }
    try{
-    const follow=await fetch("https://openrouter.ai/api/v1/chat/completions",{method:"POST",signal:AbortSignal.timeout(45000),headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json","X-Title":"SUMAF AI Orchestration"},body:JSON.stringify({model:modelForRequest,messages:[{role:"system",content:systemPrompt},...messages,(payload as any).choices[0].message,...toolMessages],max_tokens:Math.min(4096,Math.max(64,Number(body.max_tokens)||2048)),temperature:0.2})});
+    const follow=await fetch(apiEndpoint,{method:"POST",signal:AbortSignal.timeout(45000),headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json","X-Title":"SUMAF AI Orchestration"},body:JSON.stringify({model:modelForRequest,messages:[{role:"system",content:systemPrompt},...messages,(payload as any).choices[0].message,...toolMessages],max_tokens:Math.min(4096,Math.max(64,Number(body.max_tokens)||2048)),temperature:0.2})});
     const followPayload=await follow.json().catch(()=>({}));
     if(follow.ok&&(followPayload as any)?.choices?.[0]?.message?.content){(payload as any).choices[0]=(followPayload as any).choices[0];(payload as any).usage=(followPayload as any).usage??(payload as any).usage;}
     else (payload as any).choices[0]={message:{content:"استُدعيت الأداة، لكن تعذرت صياغة الرد النهائي. لم يتم افتراض نجاح أي عملية."}};
@@ -466,9 +473,9 @@ Deno.serve(async(req:Request)=>{
   const choice=(payload as any)?.choices?.[0],reply=choice?.message?.content;
   if(typeof reply!=="string")return json(502,{ok:false,code:"LLM_INVALID_RESPONSE",trace_id:traceId});
   const usage=(payload as any)?.usage??{};
-  await admin.schema("sumaf_ai").from("telemetry_events").insert({workspace_id:workspace.id,model_name:"sumaf-core",model_version:"2026-12-22",feature_schema_version:"chat-v1",event_type:"inference",trace_id:traceId,metrics:{latency_ms:Date.now()-started,input_tokens:Number(usage.prompt_tokens)||0,output_tokens:Number(usage.completion_tokens)||0,total_tokens:Number(usage.total_tokens)||0,input_chars:messages.reduce((n,x)=>n+x.content.length,0),user_message_chars:messages.filter(x=>x.role==="user").reduce((n,x)=>n+x.content.length,0),message_count:messages.length},dimensions:{provider:"openrouter",model:modelForRequest,modality:"text",agent_id:agent?.id??null}});
-  await admin.schema("sumaf_ai").from("runtime_services").update({status:"healthy",last_health_check:new Date().toISOString(),config:{secret_configured:true,secret_name:"OPENROUTER_API_KEY",smoke_test:"passed",provider:"openrouter",model:"openai/gpt-4o-mini",last_trace_id:traceId}}).eq("workspace_id",workspace.id).eq("service_key","llm_inference");
-  return json(200,{ok:true,trace_id:traceId,provider:"openrouter",model:modelForRequest,model_version:"2026-12-22",identity:"SUMAF AI",agent:agent?{id:agent.id,name:agent.name}:null,reply,tool_invocations:toolAudit,usage:{input_tokens:Number(usage.prompt_tokens)||0,output_tokens:Number(usage.completion_tokens)||0,total_tokens:Number(usage.total_tokens)||0},latency_ms:Date.now()-started});
+  await admin.schema("sumaf_ai").from("telemetry_events").insert({workspace_id:workspace.id,model_name:"sumaf-core",model_version:"2026-12-22",feature_schema_version:"chat-v1",event_type:"inference",trace_id:traceId,metrics:{latency_ms:Date.now()-started,input_tokens:Number(usage.prompt_tokens)||0,output_tokens:Number(usage.completion_tokens)||0,total_tokens:Number(usage.total_tokens)||0,input_chars:messages.reduce((n,x)=>n+x.content.length,0),user_message_chars:messages.filter(x=>x.role==="user").reduce((n,x)=>n+x.content.length,0),message_count:messages.length},dimensions:{provider:providerName,model:modelForRequest,modality:"text",api_key_source:apiKeySource,agent_id:agent?.id??null}});
+  await admin.schema("sumaf_ai").from("runtime_services").update({status:"healthy",last_health_check:new Date().toISOString(),config:{secret_configured:true,secret_name:apiKeySource==="user_vault"?"user_vault":"OPENROUTER_API_KEY",smoke_test:"passed",provider:providerName,model:modelForRequest,last_trace_id:traceId}}).eq("workspace_id",workspace.id).eq("service_key","llm_inference");
+  return json(200,{ok:true,trace_id:traceId,provider:providerName,model:modelForRequest,model_version:"2026-12-22",identity:"SUMAF AI",agent:agent?{id:agent.id,name:agent.name}:null,reply,tool_invocations:toolAudit,usage:{input_tokens:Number(usage.prompt_tokens)||0,output_tokens:Number(usage.completion_tokens)||0,total_tokens:Number(usage.total_tokens)||0},latency_ms:Date.now()-started});
  }
  if(req.method==="POST")return json(403,{ok:false,code:"READ_ONLY_MODE",message:"This gateway does not execute writes, commands, training or deployments."});
  return json(404,{ok:false,code:"NOT_FOUND"});
