@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import Editor from "@monaco-editor/react";
-import { Bot, Mic, Square, ChevronDown, CloudUpload, Code2, Download, Eye, FileCode2, Github, Folder, FolderOpen, GitBranch, Link2, Loader2, LogOut, Menu, MessageSquarePlus, PanelLeftClose, PanelRightClose, Plus, RefreshCw, Save, Settings, Sparkles, TerminalSquare, UserCircle, X } from "lucide-react";
+import { Bot, Mic, Square, ChevronDown, CloudUpload, Code2, Download, Eye, FileCode2, Github, Folder, FolderOpen, GitBranch, Link2, Loader2, LogOut, Menu, MessageSquarePlus, PanelLeftClose, PanelRightClose, Plus, RefreshCw, Save, Settings, Sparkles, TerminalSquare, UserCircle, X, Database, Chrome, HardDrive, MessageCircle, FileText, CreditCard, Figma, Slack, Shield, Mail, CalendarDays, Brain, Layers, Server, Workflow, ExternalLink } from "lucide-react";
 import { configurationReady, fetchPublicRepoSnapshot, gateway, loadProjectFiles, loadProjects, loadWorkspaces, supabase, type ChatMessage, type InferenceResponse, type Project, type ProjectFile, type Workspace, type AndroidBuildJob, createAndroidBuild, getAndroidBuild, loadLatestAndroidBuild, type VideoGenerationJob, type MegaConnection, createVideoGeneration, getVideoGeneration, prepareMegaConnection, getMegaConnection, loadLatestVideoGeneration, searchWeb, searchImages, generateImage, type ImageSearchResult } from "./lib/api";
 
 import { PROJECT_TEMPLATE_OPTIONS, getProjectTemplate, type ProjectTemplateKind } from "./lib/project-templates";
@@ -12,9 +12,9 @@ export default function App() {
   const [session,setSession] = useState<any>(null);
   const [email,setEmail] = useState(""); const [password,setPassword] = useState("");
   const [authMode,setAuthMode] = useState<"signin"|"signup"|"reset">("signin"); const [authBusy,setAuthBusy] = useState(false);
-  const [integrationOpen,setIntegrationOpen] = useState(false); const [integrationMessage,setIntegrationMessage] = useState("");
+  const [integrationOpen,setIntegrationOpen] = useState(false); const [integrationMessage,setIntegrationMessage] = useState(""); const [integrationSearch,setIntegrationSearch] = useState("");
   const [menuOpen,setMenuOpen] = useState(false); const [menuSection,setMenuSection] = useState<"main"|"history"|"settings"|"remote"|"scheduled">("main");
-  const [historyItems,setHistoryItems] = useState<Array<{id:string;title:string;updated_at:string}>>([]); const [historyBusy,setHistoryBusy] = useState(false);
+  const [historyItems,setHistoryItems] = useState<Array<{id:string;title:string;updated_at:string;is_pinned:boolean;is_locked:boolean;project_id:string|null}>>([]); const [historyBusy,setHistoryBusy] = useState(false); const [historySelectedId,setHistorySelectedId] = useState<string|null>(null); const [historyProjectId,setHistoryProjectId] = useState(""); const [historyActionBusy,setHistoryActionBusy] = useState(false); const [currentConversationLocked,setCurrentConversationLocked] = useState(false);
   const [busy,setBusy] = useState(false); const [error,setError] = useState("");
   const [workspaces,setWorkspaces] = useState<Workspace[]>([]); const [workspaceId,setWorkspaceId] = useState("");
   const [projects,setProjects] = useState<Project[]>([]); const [projectId,setProjectId] = useState("");
@@ -51,7 +51,7 @@ export default function App() {
   const [megaBusy,setMegaBusy] = useState(false);
   const [megaMessage,setMegaMessage] = useState("");
   const [conversationId,setConversationId] = useState<string|null>(null);
-  const [lastInference,setLastInference] = useState<InferenceResponse|null>(null);
+  const [lastInference,setLastInference] = useState<InferenceResponse|null>(null); const [voiceModelStatus,setVoiceModelStatus] = useState(""); const voiceWorkerRef=useRef<Worker|null>(null); const voiceRequestRef=useRef<number>(0); const defaultPreferences={theme:"dark",compactMode:false,enterToSend:true,saveHistory:true,notifications:false,reduceMotion:false}; const [preferences,setPreferences]=useState(defaultPreferences); const [preferencesBusy,setPreferencesBusy]=useState(false); const [settingsLoaded,setSettingsLoaded]=useState(false); const [newPassword,setNewPassword]=useState(""); const [settingsMessage,setSettingsMessage]=useState("");
   const [leftOpen,setLeftOpen] = useState(false); const [workOpen,setWorkOpen] = useState(false);
   const [activeWorkTab,setActiveWorkTab] = useState<"editor"|"preview">("editor");
   const client=supabase; const token=session?.access_token as string|undefined; const userId=session?.user?.id as string|undefined;
@@ -65,6 +65,8 @@ export default function App() {
 
   useEffect(()=>{ if(!client)return; client.auth.getSession().then((result:any)=>setSession(result.data.session)); const {data}=client.auth.onAuthStateChange((_e:any,s:any)=>setSession(s)); return ()=>data.subscription.unsubscribe(); },[]);
   useEffect(()=>{ if(!client||!token)return; loadWorkspaces(client).then(items=>{setWorkspaces(items);const first=items[0];if(first)setWorkspaceId(v=>v||first.id);}).catch(e=>setError(e.message)); },[client,token]);
+  useEffect(()=>{if(!client||!userId)return;client.schema("sumaf_ai").from("user_preferences").select("preferences").eq("user_id",userId).maybeSingle().then((result:any)=>{if(result.error){setError(result.error.message);return;}setPreferences({...defaultPreferences,...(result.data?.preferences||{})});setSettingsLoaded(true);}).catch((e:any)=>setError(e.message));},[client,userId]);
+  useEffect(()=>{document.documentElement.dataset.theme=preferences.theme;document.documentElement.dataset.compact=preferences.compactMode?"true":"false";},[preferences.theme,preferences.compactMode]);
   useEffect(()=>{ if(!client||!workspaceId)return; loadProjects(client,workspaceId).then(items=>{setProjects(items);setProjectId(v=>items.some(p=>p.id===v)?v:(items[0]?.id||""));}).catch(e=>setError(e.message)); },[client,workspaceId]);
   useEffect(()=>{ if(!client||!workspaceId||!projectId)return; setFiles([]);setSelectedPath("");loadProjectFiles(client,workspaceId,projectId).then(async localFiles=>{
     const project=projects.find(p=>p.id===projectId);
@@ -81,8 +83,8 @@ export default function App() {
     else if(authMode==="signup"){const {data,error}=await auth.auth.signUp({email,password,options:{emailRedirectTo:window.location.origin}});if(error)throw error;if(data.session)setSession(data.session);else setError("تم إنشاء طلب الحساب. تحقق من بريدك لتأكيد التسجيل.");}
     else{const {data,error}=await auth.auth.signInWithPassword({email,password});if(error)throw error;setSession(data.session);}
   }catch(e:any){setError(e.message||"تعذرت عملية المصادقة.");}finally{setAuthBusy(false);}}
-  async function startOAuth(provider:"google"|"github",link=false){
-    if(!client)return;setAuthBusy(true);setError("");try{const options={redirectTo:window.location.origin,scopes:provider==="github"?"read:user user:email":"openid email profile"};const result=link?await client.auth.linkIdentity({provider,options}):await client.auth.signInWithOAuth({provider,options});if(result.error)throw result.error;}
+  async function startOAuth(provider:string,link=false,requestedScopes?:string){
+    if(!client)return;setAuthBusy(true);setError("");try{const scopes=requestedScopes||(provider==="github"?"read:user user:email public_repo":provider==="google"?"openid email profile":"openid email profile");const options={redirectTo:window.location.origin,scopes,queryParams:provider==="google"?{access_type:"offline",prompt:"consent"}:undefined};const result=link?await client.auth.linkIdentity({provider:provider as any,options}):await client.auth.signInWithOAuth({provider:provider as any,options});if(result.error)throw result.error;}
     catch(e:any){const message=e.message||"تعذر بدء OAuth. تحقق من تفعيل المزوّد في Supabase.";setError(message);setIntegrationMessage(message);setAuthBusy(false);}
   }
 
@@ -243,7 +245,7 @@ export default function App() {
     }catch(error:any){setError(error.message||"تعذر إنشاء APK.");}
     finally{setBuildBusy(false);}
   }
-  function newChat(){setMessages([]);setConversationId(null);setLastInference(null);setPrompt("");}
+  function newChat(){setMessages([]);setConversationId(null);setLastInference(null);setPrompt("");setCurrentConversationLocked(false);setHistorySelectedId(null);}
   async function generateProjectCode(spec:string){
     const project=projects.find(item=>item.id===projectId);
     if(!project||!client||!token||!userId)throw new Error("اختر مشروعاً قبل توليد الملفات.");
@@ -371,7 +373,7 @@ export default function App() {
   return <main className="ide-shell" dir="rtl">
     <header className="ide-topbar"><button className="menu-trigger" aria-label="فتح القائمة الرئيسية" title="القائمة الرئيسية" onClick={()=>{setMenuOpen(true);setMenuSection("main");}}><Menu size={21}/></button><div className="ide-brand"><div className="brand-mark small">S</div><div><b>SUMAF AI</b><span>AI DEVELOPMENT WORKSPACE</span></div></div>
       <div className="ide-project"><Folder size={15}/><select value={projectId} onChange={e=>setProjectId(e.target.value)}><option value="">اختر المشروع</option>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select><ChevronDown size={13}/></div>
-      <div className="ide-actions"><span className="online-dot"/> متصل</div>
+      
     </header>
     <div className="ide-body">
       {leftOpen&&<aside className="ide-explorer"><div className="pane-title"><span>المستكشف</span><button className="icon-button tiny" onClick={()=>setLeftOpen(false)}><PanelLeftClose size={14}/></button></div>
