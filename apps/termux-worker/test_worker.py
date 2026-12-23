@@ -41,6 +41,16 @@ class TermuxWorkerSafetyTests(unittest.TestCase):
         self.assertEqual(result["characters"], len("Review the SUMAF runtime"))
         self.assertGreater(result["words"], 0)
 
+    def test_worker_gateway_headers_include_publishable_key_and_worker_token(self):
+        headers = worker.gateway_headers("w" * 64, "sb_publishable_test_key")
+        self.assertEqual(headers["apikey"], "sb_publishable_test_key")
+        self.assertEqual(headers["x-worker-token"], "w" * 64)
+        self.assertNotIn("Authorization", headers)
+
+    def test_worker_gateway_headers_fail_closed_when_credentials_are_missing(self):
+        with self.assertRaisesRegex(ValueError, "GATEWAY_PUBLISHABLE_KEY_MISSING"):
+            worker.gateway_headers("w" * 64, "")
+
     def test_csv_profile_reports_missing_and_duplicate_rows(self):
         result = worker.static_data_profile({"csv": "name,age\nAli,30\n,30\nAli,30\n"})
         self.assertEqual(result["rows"], 3)
