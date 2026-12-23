@@ -37,7 +37,7 @@ async function userFrom(req: Request) {
 }
 async function member(userId: string, workspaceId: string) {
   const { data, error: membershipError } = await admin.schema("sumaf_ai").from("memberships")
-    .select("role,status").eq("user_id", userId).eq("status", "active").maybeSingle();
+    .select("role,status").eq("user_id", userId).eq("workspace_id", workspaceId).eq("status", "active").maybeSingle();
   if (membershipError || !data) return null;
   const { data: workspace } = await admin.schema("sumaf_ai").from("workspaces").select("id").eq("id", workspaceId).maybeSingle();
   return workspace ? data : null;
