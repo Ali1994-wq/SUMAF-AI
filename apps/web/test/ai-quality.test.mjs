@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { classifyRequestIntent, extractAssistantText, chunkProjectFile, toolPermissionDecision, runAgentLoop } from "../../../packages/agent-core/src/agent-runtime.mjs";
+import { classifyRequestIntent as classifyGatewayRequestIntent } from "../../../supabase/functions/sumaf-ai-gateway/agent-runtime.mjs";
 
 const qualityCases = [
   ["اشرح لي الفرق بين الذاكرة والتخزين", "conversation"],
@@ -27,6 +28,20 @@ test("repeatable Arabic and English AI intent quality suite", () => {
   const passed = results.filter(item => item.actual === item.expected);
   assert.equal(passed.length, results.length, JSON.stringify(results.filter(item => item.actual !== item.expected)));
   assert.equal(Math.round((passed.length / results.length) * 100), 100);
+});
+
+test("deployed Edge Function intent classifier stays in parity with agent-core", () => {
+  const cases = [
+    ["Build a website for a logistics company", "project"],
+    ["Build an inventory management app", "project"],
+    ["Build and run the unit tests for this parser", "code"],
+    ["Run the tests for the authentication module", "code"],
+    ["Create a new mobile application", "project"]
+  ];
+  for (const [prompt, expected] of cases) {
+    assert.equal(classifyRequestIntent(prompt), expected, `agent-core: ${prompt}`);
+    assert.equal(classifyGatewayRequestIntent(prompt), expected, `gateway: ${prompt}`);
+  }
 });
 
 test("project file chunking covers the source with deterministic overlap", () => {
