@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-test("main screen keeps chat simple and removes workspace panels", () => {
+test("main screen provides one synchronized AI, studio and project-terminal workspace", () => {
   const source = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
   const api = readFileSync(new URL("../src/lib/api.ts", import.meta.url), "utf8");
   const styles = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
@@ -42,7 +42,15 @@ test("main screen keeps chat simple and removes workspace panels", () => {
   assert.match(gateway, /api\.openai\.com\/v1\/chat\/completions/);
   assert.match(gateway, /apiKeySource/);
   assert.match(source, /project_files/);
-  assert.doesNotMatch(source, /Project Terminal|SUMAF PROJECT TERMINAL|runProjectTerminal|terminalCommand|terminalLines|work-terminal/);
+  assert.match(source, /Project Terminal/);
+  assert.match(source, /terminalLines/);
+  assert.match(source, /runTerminalCommand/);
+  assert.match(source, /command==="touch"/);
+  assert.match(source, /command==="ls"/);
+  assert.match(source, /className="studio-pane"/);
+  assert.match(source, /className="terminal-pane"/);
+  assert.match(source, /className="workspace-right"/);
+  assert.match(source, /className="studio-run"/);
   assert.match(source, /importProjectFiles/);
   assert.ok(source.includes('jpg:"image/jpeg",jpeg:"image/jpeg",png:"image/png"'));
   assert.match(source, /حجم المرفق يتجاوز 5MB/);
@@ -110,8 +118,8 @@ test("main screen keeps chat simple and removes workspace panels", () => {
   assert.match(source, /renameConversation/);
   assert.match(source, /addConversationToProject/);
   assert.match(source, /deleteConversation/);
-  assert.doesNotMatch(source, /ide-actions/);
-  assert.doesNotMatch(source, /className="ide-project"/);
+  assert.match(source, /className="ide-actions"/);
+  assert.match(source, /className="ide-project"/);
   assert.match(source, /side-menu-project-switch/);
   assert.match(chatMigration, /is_pinned/);
   assert.match(chatMigration, /is_locked/);
