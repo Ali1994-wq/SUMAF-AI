@@ -12,7 +12,8 @@ export type ProjectFile = { id?: string; workspace_id: string; project_id: strin
 export type ChatMessage = { role: "user" | "assistant"; text: string; contextText?: string; attachments?: Array<{name:string;mime_type:string;preview_url?:string}> };
 export type InferenceResponse = { ok: boolean; reply: string; trace_id: string; model?: string; usage?: { input_tokens: number; output_tokens: number; total_tokens: number }; latency_ms?: number; tool_invocations?: Array<{ tool_name: string; status: string; latency_ms: number }> };
 export type RemoteDevice = { id:string; device_name:string; platform:string; status:string; last_seen_at:string|null; agent_version:string|null };
-export async function loadRemoteDevices(token:string) { return gateway<{ok:boolean;devices:RemoteDevice[];role:string}>("/dashboard",token); }
+export type RemoteWorker = { id:string; worker_name:string; status:string; scopes:string[]; last_seen_at:string|null; expires_at:string|null };
+export async function loadRemoteDevices(token:string) { return gateway<{ok:boolean;devices:RemoteDevice[];workers:RemoteWorker[];role:string}>("/dashboard",token); }
 export type LocalDeviceCommand = "pwd"|"node_version"|"python_version"|"git_version";
 export async function requestLocalDeviceTask(token:string,command:LocalDeviceCommand){return gateway<{ok:boolean;task:{id:string;title:string;status:string}}>("/tasks",token,{method:"POST",body:JSON.stringify({title:"فحص Termux محلي: "+command,task_type:"device_info",input_context:{command}})});}
 
