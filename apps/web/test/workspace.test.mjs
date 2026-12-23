@@ -57,6 +57,16 @@ test("main screen keeps chat simple and removes workspace panels", () => {
   assert.match(pdfHelper, /MAX_OCR_PAGES = 5/);
   assert.match(pdfHelper, /extractImageText/);
   assert.match(source, /extractImageText\(file/);
+  assert.match(source, /function displayMessageText/);
+  assert.match(source, /replace\(\/\\\\n\/g/);
+  assert.match(source, /message-attachments/);
+  assert.match(source, /attachment-preview/);
+  assert.match(source, /attachments:messageAttachments/);
+  assert.match(source, /pendingAttachments.length===0/);
+  assert.match(source, /attachmentNotice/);
+  assert.match(source, /requestLocalDeviceTask/);
+  assert.match(api, /LocalDeviceCommand/);
+  assert.match(api, /task_type:"device_info"/);
   assert.match(source, /aria-live="polite"/);
   assert.match(source, /imageMimeByType/);
   assert.match(source, /file.type\|\|""/);
@@ -164,6 +174,10 @@ test("main screen keeps chat simple and removes workspace panels", () => {
   assert.match(api, /getAndroidBuild/);
   assert.match(api, /loadLatestAndroidBuild/);
   assert.match(styles, /\.chat-pane/);
+  assert.match(styles, /\.message-attachment img/);
+  assert.match(styles, /\.attachment-preview/);
+  assert.match(styles, /\.notice\.info/);
+  assert.match(styles, /\.local-check-output/);
   assert.match(styles, /@media\(max-width:760px\)/);
 });
 
