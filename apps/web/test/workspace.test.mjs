@@ -14,6 +14,15 @@ test("main screen keeps chat simple and removes workspace panels", () => {
   assert.match(api, /\/api\/v1\/search/);
   assert.match(api, /export async function searchWeb/);
   assert.match(source, /conversation_messages/);
+  assert.match(source, /MediaRecorder/);
+  assert.match(source, /getUserMedia/);
+  assert.match(source, /blobToWav/);
+  assert.match(source, /audio:\{data:audioData,format:"wav"\}/);
+  assert.match(source, /\[رسالة صوتية\]/);
+  assert.match(source, /أجب كتابةً فقط/);
+  assert.match(source, /إرسال أمر صوتي/);
+  assert.match(source, /إيقاف وإرسال/);
+  assert.match(source, /window\.confirm\("سيُرسل التسجيل الصوتي/);
   assert.match(source, /project_files/);
   assert.doesNotMatch(source, /Project Terminal|SUMAF PROJECT TERMINAL|runProjectTerminal|terminalCommand|terminalLines|work-terminal/);
   assert.match(source, /importProjectFiles/);
