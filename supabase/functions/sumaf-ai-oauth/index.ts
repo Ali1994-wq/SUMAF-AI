@@ -7,8 +7,8 @@ const ANON_KEY=Deno.env.get("SUPABASE_ANON_KEY")!;
 const APP_ORIGIN=(Deno.env.get("SUMAF_APP_ORIGIN")||"https://sumaf-ai.vercel.app").replace(/\/$/,"");
 const admin=createClient(SUPABASE_URL,SERVICE_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
 const auth=createClient(SUPABASE_URL,ANON_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
-const CALLBACK=SUPABASE_URL.replace(/\/$/,"")+"/functions/v1/sumaf-ai-oauth/callback";
-const allowed=new Set(["github","google_drive","onedrive","slack","discord","notion","dropbox","figma","zoom","spotify","twitch"]);
+const CALLBACK_BASE=SUPABASE_URL.replace(/\/$/,"")+"/functions/v1/sumaf-ai-oauth/callback/";
+const allowed=new Set(["github","google_drive","onedrive","slack","dropbox","zoom","spotify"]);
 const scopes:Record<string,string>={
  github:"read:user user:email repo",
  google_drive:"openid email profile https://www.googleapis.com/auth/drive.file",
@@ -22,7 +22,7 @@ const scopes:Record<string,string>={
  spotify:"user-read-private user-read-email",
  twitch:"user:read:email"
 };
-type ProviderConfig={clientId:string;clientSecret:string;authorize:string;token:string;profile:string;};
+type ProviderConfig={clientId:string;clientSecret:string;authorize:string;token:string;profile:string;publicClient?:boolean;};
 function config(provider:string):ProviderConfig|null{
  const p=provider.toUpperCase();
  const clientId=Deno.env.get("SUMAF_OAUTH_"+p+"_CLIENT_ID")||"";
@@ -39,9 +39,9 @@ function config(provider:string):ProviderConfig|null{
   figma:{authorize:"https://www.figma.com/oauth",token:"https://api.figma.com/v1/oauth/token",profile:"https://api.figma.com/v1/me"},
   zoom:{authorize:"https://zoom.us/oauth/authorize",token:"https://zoom.us/oauth/token",profile:"https://api.zoom.us/v2/users/me"},
   spotify:{authorize:"https://accounts.spotify.com/authorize",token:"https://accounts.spotify.com/api/token",profile:"https://api.spotify.com/v1/me"},
-  twitch:{authorize:"https://id.twitch.tv/oauth2/authorize",token:"https://id.twitch.tv/oauth2/token",profile:"https://api.twitch.tv/helix/users"}
+
  };
- const c=configs[provider];return c?{clientId,clientSecret,...c}:null;
+ const c=configs[provider];return c?{clientId,clientSecret,...c,publicClient}:null;
 }
 function json(body:unknown,status=200){return new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json","cache-control":"no-store"}});}
 function html(message:string,status=200){return new Response("<!doctype html><meta charset=utf-8><title>SUMAF AI Connect</title><main style='font:16px system-ui;max-width:560px;margin:12vh auto;padding:24px'><h2>SUMAF AI</h2><p>"+message+"</p><p>يمكنك العودة إلى نافذة SUMAF AI.</p></main>",{status,headers:{"content-type":"text/html; charset=utf-8","cache-control":"no-store","content-security-policy":"default-src 'none'; style-src 'unsafe-inline'"} });}
@@ -51,9 +51,9 @@ function random(bytes=32){const value=new Uint8Array(bytes);crypto.getRandomValu
 function bearer(req:Request){return (req.headers.get("authorization")||"").match(/^Bearer\s+(.+)$/i)?.[1]||"";}
 async function isMember(userId:string,workspaceId:string){const {data,error}=await admin.schema("sumaf_ai").from("memberships").select("user_id").eq("user_id",userId).eq("workspace_id",workspaceId).eq("status","active").maybeSingle();return !error&&!!data;}
 async function exchange(provider:string,cfg:ProviderConfig,code:string,verifier:string){
- const body=new URLSearchParams({client_id:cfg.clientId,client_secret:cfg.clientSecret,code,redirect_uri:CALLBACK,grant_type:"authorization_code",code_verifier:verifier});
+ const body=new URLSearchParams({client_id:cfg.clientId,code,redirect_uri:CALLBACK_BASE+provider,grant_type:"authorization_code",code_verifier:verifier});\n if(cfg.clientSecret)body.set("client_secret",cfg.clientSecret);
  const headers:Record<string,string>={"content-type":"application/x-www-form-urlencoded","accept":"application/json"};
- if(provider==="notion"||provider==="dropbox")headers.authorization="Basic "+btoa(cfg.clientId+":"+cfg.clientSecret);
+ if(provider==="dropbox"&&!cfg.publicClient)headers.authorization="Basic "+btoa(cfg.clientId+":"+cfg.clientSecret);\n if(provider==="zoom"||provider==="spotify")headers["content-type"]="application/x-www-form-urlencoded";
  const response=await fetch(cfg.token,{method:"POST",headers,body,signal:AbortSignal.timeout(15000)});
  const raw=await response.json().catch(()=>({}));
  if(!response.ok||raw.error||!raw.access_token)throw new Error("TOKEN_EXCHANGE_REJECTED");
@@ -65,10 +65,10 @@ async function profile(provider:string,cfg:ProviderConfig,accessToken:string){
  if(provider==="figma")headers["X-Figma-Token"]=accessToken;
  if(provider==="twitch")headers["Client-Id"]=cfg.clientId;
  if(provider==="slack")headers["content-type"]="application/x-www-form-urlencoded";
- const response=await fetch(cfg.profile,{method:provider==="slack"?"POST":provider==="dropbox"?"POST":"GET",headers,body:provider==="dropbox"?"null":undefined,signal:AbortSignal.timeout(12000)});
+ const response=await fetch(cfg.profile,{method:provider==="slack"?"POST":provider==="dropbox"?"POST":"GET",headers,body:provider==="dropbox"?"{}":undefined,signal:AbortSignal.timeout(12000)});
  const data=await response.json().catch(()=>({}));
  if(!response.ok||(provider==="slack"&&data.ok!==true)||(provider==="twitch"&&!data.data?.[0]))throw new Error("PROVIDER_PROFILE_REJECTED");
- const label=provider==="github"?data.login:provider==="google_drive"?data.user?.displayName:provider==="onedrive"?data.name:provider==="slack"?(data.team||data.user):provider==="discord"?(data.global_name||data.username):provider==="notion"?(data.name||data.bot?.owner?.workspace_name):provider==="dropbox"?(data.name?.display_name):provider==="figma"?(data.handle||data.email):provider==="zoom"?(data.email||data.first_name):provider==="spotify"?(data.display_name||data.id):provider==="twitch"?(data.data[0].display_name):"";
+ const label=provider==="github"?data.login:provider==="google_drive"?data.user?.displayName:provider==="onedrive"?data.name:provider==="slack"?(data.team||data.user):provider==="dropbox"?(data.name?.display_name):provider==="zoom"?(data.email||data.first_name):provider==="spotify"?(data.display_name||data.id):"";
  return {label:String(label||provider+" account").slice(0,160)};
 }
 async function handle(req:Request){
@@ -96,12 +96,12 @@ async function handle(req:Request){
   return json({ok:true,authorizationUrl:authUrl.toString(),provider});
  }
  if(req.method==="GET"&&url.pathname.endsWith("/callback")){
-  const code=url.searchParams.get("code")||"",state=url.searchParams.get("state")||"",error=url.searchParams.get("error");
+  const pathProvider=url.pathname.split("/").filter(Boolean).at(-1)||"";\n  const code=url.searchParams.get("code")||"",state=url.searchParams.get("state")||"",error=url.searchParams.get("error");
   if(error||!code||!state)return html("لم تكتمل موافقة مزود الخدمة. يمكنك العودة والمحاولة مجدداً.",400);
   const stateHash=await sha(state);
   const {data:tx,error:txError}=await admin.schema("sumaf_ai").from("oauth_transactions").update({consumed_at:new Date().toISOString()}).eq("state_hash",stateHash).is("consumed_at",null).gt("expires_at",new Date().toISOString()).select("*").maybeSingle();
   if(txError||!tx)return html("انتهت صلاحية طلب الربط أو استُخدم مسبقاً. ابدأ عملية Connect جديدة.",400);
-  const cfg=config(tx.provider);if(!cfg)return html("لم يتم إعداد بيانات اعتماد هذا المزود على الخادم.",503);
+  if(pathProvider!==tx.provider)return html("رفض التحقق من مزود المصادقة المرتبط بهذه العملية.",400);\n  const cfg=config(tx.provider);if(!cfg)return html("لم يتم إعداد بيانات اعتماد هذا المزود على الخادم.",503);
   try{
    const tokens=await exchange(tx.provider,cfg,code,tx.code_verifier);
    const identity=await profile(tx.provider,cfg,tokens.access_token);
