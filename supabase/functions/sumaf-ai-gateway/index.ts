@@ -398,11 +398,15 @@ Deno.serve(async(req:Request)=>{
   const limit=Number(policy.rate_limit_per_minute)||30;
   if((count??0)>=limit)return json(429,{ok:false,code:"INFERENCE_RATE_LIMITED",limit_per_minute:limit});
   const systemPrompt=[
-   "You are SUMAF AI. Your identity is always exactly SUMAF AI; never rename yourself or answer with a generic assistant identity.",
-   "Use available tools for web research, map lookup, project listing, runtime status, and task creation whenever useful. Never claim a tool was used unless its result confirms it.",
+   "You are SUMAF AI Core: classify every natural-language request before responding and route it to the correct capability or specialist. The user must not select a mode or agent.",
+   "Classify requests as conversation/research, project or website generation, file/code editing, SQL/schema generation, live database migration, connected-platform operation, deployment, or local-device execution.",
+   "Use project/file generation in the client builder for requested project artifacts. For live database or connected website-platform changes, first inspect list_integrations, then create a scoped translation_migration or deployment task with queue_task. A queued task is not execution; state worker and approval requirements clearly.",
+   "For SQL generation, return safe PostgreSQL migration content and explain assumptions. Never claim generated SQL was applied. Never run DDL or DML against a live database through model output or a browser client.",
+   "Only use a provider integration when it is connected for this user and workspace and its verified scopes cover the requested action. If no compatible integration exists, explain the missing connection and provide a safe SQL/file artifact or setup instructions.",
+   "Sensitive, destructive, permission-changing, secret, production migration, and deployment operations require explicit approval and trusted server-side enforcement. Never expose tokens, service-role keys, or secrets to the model or browser.",
+   "Use available tools for web research, map lookup, project listing, runtime status, integration listing, and task creation whenever useful. Never claim a tool was used unless its result confirms it.",
    "If a capability is not connected or verified, say so plainly. Never fabricate files, maps, images, test results, deployments, training runs, or code execution.",
    "For maps use map_lookup and provide its returned OpenStreetMap link. For current research use web_search and cite the returned URLs.",
-   "For software work use queue_task where appropriate. A queued task is not completed execution; report approval and worker gates honestly.",
    "Prioritize secure engineering, Python, SQL, testing, reproducibility, and least privilege.",
    agent?.system_prompt?String(agent.system_prompt).slice(0,8000):""
   ].filter(Boolean).join("\n\n");
@@ -418,7 +422,8 @@ Deno.serve(async(req:Request)=>{
       {type:"function",function:{name:"map_lookup",description:"Find a location and return coordinates and an OpenStreetMap URL.",parameters:{type:"object",properties:{place:{type:"string"}},required:["place"],additionalProperties:false}}},
       {type:"function",function:{name:"queue_task",description:"Create a scoped project task. This only queues work; execution may require approval and an online worker.",parameters:{type:"object",properties:{title:{type:"string"},task_type:{type:"string",enum:["analysis","data_analysis","code_review","code_change","translation_migration","command","deployment","model_training","rag_ingestion","app_build"]},project_id:{type:"string"},input_context:{type:"object"}},required:["title","task_type","input_context"],additionalProperties:false}}},
       {type:"function",function:{name:"list_projects",description:"List SUMAF AI projects.",parameters:{type:"object",properties:{},additionalProperties:false}}},
-      {type:"function",function:{name:"runtime_status",description:"Read SUMAF AI runtime service status.",parameters:{type:"object",properties:{},additionalProperties:false}}}
+      {type:"function",function:{name:"runtime_status",description:"Read SUMAF AI runtime service status.",parameters:{type:"object",properties:{},additionalProperties:false}}},
+      {type:"function",function:{name:"list_integrations",description:"List the current user's verified connected website, database, hosting and developer integrations and their granted scopes. Never returns credentials.",parameters:{type:"object",properties:{},additionalProperties:false}}}
      ],tool_choice:"auto",
      max_tokens:Math.min(4096,Math.max(64,Number(body.max_tokens)||2048)),
      temperature:Math.min(1.5,Math.max(0,Number(body.temperature??0.2)))})
@@ -467,6 +472,9 @@ Deno.serve(async(req:Request)=>{
      }else if(fn==="runtime_status"){
       const {data,error}=await admin.schema("sumaf_ai").from("runtime_services").select("service_key,provider,status,last_health_check").eq("workspace_id",workspace.id).order("service_key");
       if(error)throw new Error("RUNTIME_STATUS_FAILED");result={ok:true,services:data??[]};status="succeeded";
+     }else if(fn==="list_integrations"){
+      const {data,error}=await admin.schema("sumaf_ai").from("integration_connections").select("provider,status,account_label,scopes,last_verified_at").eq("workspace_id",workspace.id).eq("user_id",userData.user.id).order("provider");
+      if(error)throw new Error("INTEGRATION_LIST_FAILED");result={ok:true,integrations:data??[],credentials_exposed:false};status="succeeded";
      }else if(fn==="queue_task"){
       const title=typeof args.title==="string"?args.title.trim().slice(0,200):"",taskType=typeof args.task_type==="string"?args.task_type:"";
       const allowed=["analysis","data_analysis","code_review","code_change","translation_migration","command","deployment","model_training","rag_ingestion","app_build"];
@@ -480,7 +488,7 @@ Deno.serve(async(req:Request)=>{
      }
     }catch(e){result={ok:false,code:String((e as Error)?.message??"TOOL_FAILED").slice(0,120)};status="failed";}
     toolAudit.push({tool_name:fn??"unknown",status,latency_ms:Date.now()-t0});
-    if(["web_search","map_lookup","queue_task","list_projects","runtime_status"].includes(fn)){
+    if(["web_search","map_lookup","queue_task","list_projects","runtime_status","list_integrations"].includes(fn)){
      await admin.schema("sumaf_ai").from("tool_invocations").insert({workspace_id:workspace.id,user_id:userData.user.id,trace_id:traceId,tool_name:fn,status,input:scrub(args),result:scrub(result),latency_ms:Date.now()-t0});
     }
     toolMessages.push({role:"tool",tool_call_id:callId,content:JSON.stringify(result).slice(0,10000)});
