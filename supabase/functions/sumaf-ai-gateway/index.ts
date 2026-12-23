@@ -40,6 +40,7 @@ Deno.serve(async(req:Request)=>{
   if(error){console.error("DEVICE_LOOKUP_ERROR",error.code,error.message);return json(503,{ok:false,code:"DEVICE_LOOKUP_UNAVAILABLE",db_code:error.code??"unknown"});} if(!device||device.status==="revoked")return json(401,{ok:false,code:"INVALID_DEVICE_CREDENTIAL"});
   const {data:updated,error:updateError}=await admin.from("sumaf_ai_device_registry").update({status:"online",last_seen_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",device.id).select("id,status,last_seen_at").single();
   if(updateError||!updated)return json(500,{ok:false,code:"DEVICE_HEARTBEAT_FAILED"});
+  await admin.schema("sumaf_ai").from("runtime_services").update({status:"healthy",last_health_check:updated.last_seen_at,config:{mode:"read_only",commands_enabled:false,device_id:updated.id,last_seen_at:updated.last_seen_at}}).eq("workspace_id",device.workspace_id).eq("service_key","local_agent");
   return json(200,{ok:true,device:updated,mode:"read_only",commands_enabled:false,next_heartbeat_seconds:60});
  }
 
@@ -55,6 +56,7 @@ Deno.serve(async(req:Request)=>{
   if(route==="heartbeat"){
    const {error}=await admin.schema("sumaf_ai").from("worker_credentials").update({last_seen_at:new Date().toISOString()}).eq("id",worker.id);
    if(error)return json(503,{ok:false,code:"WORKER_HEARTBEAT_FAILED"});
+   await admin.schema("sumaf_ai").from("runtime_services").update({status:"healthy",last_health_check:new Date().toISOString(),config:{worker_id:worker.id,scopes:worker.scopes,executor:"static_safe_execution"}}).eq("workspace_id",worker.workspace_id).eq("service_key","task_worker");
    return json(200,{ok:true,worker_id:worker.id,workspace_id:worker.workspace_id,scopes:worker.scopes});
   }
   if(route==="claim"){
