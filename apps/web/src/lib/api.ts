@@ -206,3 +206,19 @@ export async function connectApiIntegration(token:string,workspaceId:string,prov
 export async function disconnectApiIntegration(token:string,workspaceId:string,provider:string){
   return integrationRequest<{ok:boolean;provider:string;disconnected:boolean}>("/connections?workspaceId="+encodeURIComponent(workspaceId)+"&provider="+encodeURIComponent(provider),token,{method:"DELETE"});
 }
+
+export type McpServer = { id:string; provider:string; endpoint_url:string; status:string; created_at?:string };
+export type McpTool = { name:string; description?:string; inputSchema?:Record<string,unknown> };
+export type McpToolPermission = { tool_name:string; access_mode:"read"|"write"; enabled:boolean };
+export async function registerMcpServer(token:string,provider:string){
+  return gateway<{ok:boolean;server:McpServer;permissions:string}>("/mcp/servers",token,{method:"POST",body:JSON.stringify({provider})});
+}
+export async function loadMcpServers(token:string){
+  return gateway<{ok:boolean;servers:McpServer[]}>("/mcp/servers",token);
+}
+export async function loadMcpTools(token:string,serverId:string){
+  return gateway<{ok:boolean;server:{id:string;provider:string};tools:McpTool[];permissions:McpToolPermission[]}>("/mcp/servers/"+encodeURIComponent(serverId)+"/tools",token);
+}
+export async function grantMcpTool(token:string,serverId:string,toolName:string,accessMode:"read"|"write"="read"){
+  return gateway<{ok:boolean;permission:McpToolPermission;write_execution:string}>("/mcp/permissions",token,{method:"POST",body:JSON.stringify({server_id:serverId,tool_name:toolName,access_mode:accessMode})});
+}
