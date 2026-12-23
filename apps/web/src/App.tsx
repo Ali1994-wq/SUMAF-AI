@@ -25,7 +25,7 @@ const INTEGRATION_CATALOG = [
   {id:"canva",name:"Canva",group:"التصميم",kind:"api",description:"ربط Canva Connect OAuth access token للتحقق من الحساب والفريق."},
   {id:"airtable",name:"Airtable",group:"البيانات",kind:"api",description:"ربط Airtable Personal Access Token."},
   {id:"asana",name:"Asana",group:"إدارة العمل",kind:"api",description:"ربط Asana Personal Access Token."},
-  {id:"jira",name:"Jira",group:"إدارة العمل",kind:"api",description:"أدخل عنوان موقع Atlassian ثم البريد ورمز API بالتنسيق https://team.atlassian.net|email:api_token."}
+  {id:"jira",name:"Jira",group:"إدارة العمل",kind:"api",description:"أدخل عنوان موقع Atlassian ثم البريد ورمز API بالتنسيق https://team.atlassian.net|email:api_token."},
   {id:"stripe",name:"Stripe",group:"المدفوعات",kind:"api",description:"ربط Stripe restricted أو secret API key."},
   {id:"openai",name:"OpenAI",group:"الذكاء الاصطناعي",kind:"api",description:"ربط OpenAI API key."},
   {id:"openrouter",name:"OpenRouter",group:"الذكاء الاصطناعي",kind:"api",description:"ربط OpenRouter API key."},
