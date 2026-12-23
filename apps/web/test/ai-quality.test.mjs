@@ -98,6 +98,8 @@ test("direct Studio project writes validate bounded safe files", () => {
   assert.throws(() => validateProjectFileBatch(projectId, [{ path: "../secrets.txt", content: "x" }]), /PROJECT_FILE_PATH_REJECTED/);
   assert.throws(() => validateProjectFileBatch(projectId, [{ path: ".env", content: "SECRET=value" }]), /PROJECT_FILE_PATH_REJECTED/);
   assert.throws(() => validateProjectFileBatch(projectId, [{ path: "private.pem", content: "key" }]), /PROJECT_FILE_PATH_REJECTED/);
+  assert.throws(() => validateProjectFileBatch(projectId, [{ path: "secrets/config.json", content: "key" }]), /PROJECT_FILE_PATH_REJECTED/);
+  assert.throws(() => validateProjectFileBatch(projectId, [{ path: ".npmrc", content: "token=secret" }]), /PROJECT_FILE_PATH_REJECTED/);
   assert.throws(() => validateProjectFileBatch(projectId, [{ path: "src/App.tsx", content: "a" }, { path: "src/App.tsx", content: "b" }]), /PROJECT_FILE_PATH_DUPLICATE/);
   assert.throws(() => validateProjectFileBatch(projectId, [{ path: "large.txt", content: "x".repeat(1024 * 1024 + 1) }]), /PROJECT_FILE_TOO_LARGE/);
 });
