@@ -43,6 +43,7 @@ function integrationApiConfig(provider:string,token:string){
  else if(provider==="linear")headers.Authorization=token;
  else if(provider==="discord")headers.Authorization=token.startsWith("Bot ")?token:"Bot "+token;
  else if(provider==="bitbucket"&&token.includes(":"))headers.Authorization="Basic "+btoa(token);
+ else if(provider==="github"){headers.Authorization="Bearer "+token;headers["User-Agent"]="SUMAF-AI";headers["X-GitHub-Api-Version"]="2022-11-28";}
  else headers.Authorization="Bearer "+token;
  if(provider==="notion")headers["Notion-Version"]="2022-06-28";
  return {base,headers};
@@ -64,12 +65,15 @@ function validateIntegrationApiInput(input:Record<string,unknown>){
  if(!path.startsWith("/")||path.startsWith("//")||path.length<2||path.length>512||path.includes("?")||path.includes("#")||path.includes("\\")||path.includes("://"))throw new Error("INTEGRATION_PATH_INVALID");
  let decoded:string;try{decoded=decodeURIComponent(path);}catch{throw new Error("INTEGRATION_PATH_INVALID");}
  if(decoded.split("/").some(part=>part==="."||part==="..")||/[\x00-\x1f]/.test(decoded))throw new Error("INTEGRATION_PATH_INVALID");
+ if(/(?:^|\/)(secrets?|tokens?|credentials?|passwords?)(?:\/|$)/i.test(decoded))throw new Error("SENSITIVE_ENDPOINT_NOT_ALLOWED");
  const query=input.query===undefined?{}:input.query;
  if(!query||typeof query!=="object"||Array.isArray(query))throw new Error("INTEGRATION_QUERY_INVALID");
- for(const [key,value] of Object.entries(query as Record<string,unknown>)){
-  if(/token|password|secret|api.?key|authorization|cookie|credential/i.test(key))throw new Error("SENSITIVE_QUERY_KEY_NOT_ALLOWED");
+ const queryEntries=Object.entries(query as Record<string,unknown>);
+ if(queryEntries.length>40)throw new Error("INTEGRATION_QUERY_TOO_LARGE");
+ for(const [key,value] of queryEntries){
+  if(key.length>120||/token|password|secret|api.?key|authorization|cookie|credential/i.test(key))throw new Error("SENSITIVE_QUERY_KEY_NOT_ALLOWED");
   const values=Array.isArray(value)?value:[value];
-  if(values.some(item=>!["string","number","boolean"].includes(typeof item)))throw new Error("INTEGRATION_QUERY_VALUE_INVALID");
+  if(values.length>20||values.some(item=>!["string","number","boolean"].includes(typeof item)||(typeof item==="string"&&item.length>2000)))throw new Error("INTEGRATION_QUERY_VALUE_INVALID");
  }
  const body=input.body===undefined?undefined:input.body;
  if(body!==undefined&&(!body||typeof body!=="object"||Array.isArray(body)||new TextEncoder().encode(JSON.stringify(body)).length>100000||containsSensitiveIntegrationKey(body)))throw new Error("INTEGRATION_BODY_INVALID_OR_SENSITIVE");
