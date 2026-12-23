@@ -9,6 +9,17 @@ export function classifyRequestIntent(input) {
   return "conversation";
 }
 
+export function agentTypeForIntent(intent) {
+  const routes = {
+    deployment: "devops_deployment",
+    database: "database_engineering",
+    code: "software_engineering",
+    project: "software_engineering",
+    research: "research_analysis"
+  };
+  return routes[String(intent ?? "")] ?? null;
+}
+
 export function extractAssistantText(message) {
   if (!message || typeof message !== "object") return null;
   const content = message.content;
