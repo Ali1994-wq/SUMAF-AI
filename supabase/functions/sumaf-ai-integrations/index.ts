@@ -6,7 +6,7 @@ const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
 const admin = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
 const authClient = createClient(SUPABASE_URL, ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
-const providers = new Set(["supabase","github","vercel","cloudflare","stripe","openai","openrouter","huggingface","notion","slack","discord","dropbox","figma","gitlab","bitbucket","linear","google_drive","onedrive"]);
+const providers = new Set(["supabase","github","vercel","cloudflare","stripe","openai","openrouter","huggingface","notion","slack","discord","dropbox","figma","gitlab","bitbucket","linear","google_drive","onedrive","canva","airtable","asana","jira"]);
 const cors = { "access-control-allow-origin":"*", "access-control-allow-headers":"authorization, content-type", "access-control-allow-methods":"GET, POST, DELETE, OPTIONS", "access-control-max-age":"86400" };
 function json(body: unknown, status=200) { return new Response(JSON.stringify(body), { status, headers:{...cors,"content-type":"application/json; charset=utf-8","cache-control":"no-store"} }); }
 function fail(status:number, code:string, message:string) { return json({error:{code,message}},status); }
@@ -88,6 +88,27 @@ async function verifyCredential(provider:string,token:string):Promise<{accountLa
       result=await requestJson("https://api.bitbucket.org/2.0/user",{headers:auth});
       if(!result.ok||!result.payload?.uuid)return null;
       return {accountLabel:String(result.payload.display_name||result.payload.username||"Bitbucket account"),scopes:["user:read"]};
+    case "canva":
+      result=await requestJson("https://api.canva.com/rest/v1/users/me",{headers:auth});
+      if(!result.ok||!result.payload?.team_user?.user_id)return null;
+      return {accountLabel:"Canva team "+String(result.payload.team_user.team_id||""),scopes:["profile:read"]};
+    case "airtable":
+      result=await requestJson("https://api.airtable.com/v0/meta/whoami",{headers:auth});
+      if(!result.ok||!result.payload?.id)return null;
+      return {accountLabel:String(result.payload.email||result.payload.id),scopes:Array.isArray(result.payload.scopes)?result.payload.scopes:["identity:read"]};
+    case "asana":
+      result=await requestJson("https://app.asana.com/api/1.0/users/me",{headers:auth});
+      if(!result.ok||!result.payload?.data?.gid)return null;
+      return {accountLabel:String(result.payload.data.name||result.payload.data.email||"Asana account"),scopes:["users:read"]};
+    case "jira": {
+      const [baseUrl,login]=token.split("|",2);
+      const [email,apiToken]=String(login||"").split(":",2);
+      let parsed:URL;try{parsed=new URL(baseUrl);}catch{return null;}
+      if(parsed.protocol!=="https:"||!/^([a-z0-9-]+\.)?atlassian\.net$/i.test(parsed.hostname)||!email||!apiToken)return null;
+      result=await requestJson(parsed.origin+"/rest/api/3/myself",{headers:{authorization:"Basic "+btoa(email+":"+apiToken),accept:"application/json"}});
+      if(!result.ok||!result.payload?.accountId)return null;
+      return {accountLabel:String(result.payload.displayName||result.payload.emailAddress||"Jira account"),scopes:["user:read"]};
+    }
     case "google_drive":
       result=await requestJson("https://www.googleapis.com/drive/v3/files?pageSize=1&fields=files(id,name)",{headers:auth});
       if(!result.ok||!Array.isArray(result.payload?.files))return null;
