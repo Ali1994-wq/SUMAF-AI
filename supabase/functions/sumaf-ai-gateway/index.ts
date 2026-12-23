@@ -95,6 +95,7 @@ Deno.serve(async(req:Request)=>{
  // Public, non-sensitive liveness/readiness endpoint. Never returns secret material.
  if(req.method==="GET"&&route==="health"){
   const providerKey=(Deno.env.get("OPENROUTER_API_KEY")??"").trim();
+  const healthApiEndpoint="https://openrouter.ai/api/v1/chat/completions";
   const secretPresent=providerKey.length>=20;
   const {data:workspace}=await admin.schema("sumaf_ai").from("workspaces").select("id,slug").eq("slug","sumaf-ai").maybeSingle();
   if(!workspace)return json(503,{ok:false,service:"sumaf-ai-gateway",version:48,code:"WORKSPACE_NOT_READY"});
@@ -110,7 +111,7 @@ Deno.serve(async(req:Request)=>{
    else{
     const traceId=crypto.randomUUID(),started=Date.now();
     try{
-     const upstream=await fetch(apiEndpoint,{method:"POST",signal:AbortSignal.timeout(45000),
+     const upstream=await fetch(healthApiEndpoint,{method:"POST",signal:AbortSignal.timeout(45000),
       headers:{"Authorization":"Bearer "+providerKey,"Content-Type":"application/json","X-Title":"SUMAF AI Health Smoke Test"},
       body:JSON.stringify({model:"openai/gpt-4o-mini",messages:[{role:"user",content:"Reply with exactly: SUMAF_OPENROUTER_OK"}],max_tokens:24,temperature:0})});
      const latency=Date.now()-started,payload=await upstream.json().catch(()=>({}));
