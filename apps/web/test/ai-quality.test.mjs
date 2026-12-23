@@ -174,7 +174,7 @@ test("ordinary questions stay conversational and latest-message intent is indepe
 
 test("assistant response extraction accepts text blocks and refusal content, rejects empty payloads", () => {
   assert.equal(extractAssistantText({ content: "  إجابة مباشرة  " }), "إجابة مباشرة");
-  assert.equal(extractAssistantText({ content: [{ type: "text", text: "الجزء الأول" }, { type: "text", text: "الجزء الثاني" }] }), "الجزء الأول\\nالجزء الثاني");
+  assert.equal(extractAssistantText({ content: [{ type: "text", text: "الجزء الأول" }, { type: "text", text: "الجزء الثاني" }] }), "الجزء الأول\nالجزء الثاني");
   assert.equal(extractAssistantText({ content: null, refusal: "لا أستطيع تنفيذ هذا الطلب." }), "لا أستطيع تنفيذ هذا الطلب.");
   assert.equal(extractAssistantText({ content: null }), null);
   assert.equal(extractAssistantText(null), null);
