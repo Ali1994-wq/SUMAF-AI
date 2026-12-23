@@ -1,0 +1,475 @@
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createClient } from "npm:@supabase/supabase-js@2";
+const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info, x-device-token","Access-Control-Allow-Methods":"GET, POST, OPTIONS","Content-Type":"application/json","Cache-Control":"no-store"};
+const json=(status:number,body:Record<string,unknown>)=>new Response(JSON.stringify(body),{status,headers:cors});
+function scrub(v:unknown,d=0):unknown{if(d>5)return "[depth-limited]";if(typeof v==="string")return v.slice(0,2000);if(Array.isArray(v))return v.slice(0,30).map(x=>scrub(x,d+1));if(v&&typeof v==="object"){const o:Record<string,unknown>={};for(const[k,x]of Object.entries(v as Record<string,unknown>).slice(0,40))o[k]=/token|password|secret|api.?key|authorization|cookie|credential|email/i.test(k)?"[REDACTED]":scrub(x,d+1);return o;}if(typeof v==="number"||typeof v==="boolean"||v===null)return v;return String(v).slice(0,500);}
+const hex=(bytes:Uint8Array)=>Array.from(bytes).map(b=>b.toString(16).padStart(2,"0")).join("");
+async function sha256(value:string){return hex(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value))));}
+function randomToken(){const b=crypto.getRandomValues(new Uint8Array(32));return btoa(String.fromCharCode(...b)).replaceAll("+","-").replaceAll("/","_").replaceAll("=","");}
+Deno.serve(async(req:Request)=>{
+ if(req.method==="OPTIONS")return new Response("ok",{headers:cors});
+ const parts=new URL(req.url).pathname.split("/").filter(Boolean);
+ const route=parts.at(-1)??"health",parent=parts.at(-2)??"";
+ const supabaseUrl=Deno.env.get("SUPABASE_URL"),anonKey=Deno.env.get("SUPABASE_ANON_KEY"),serviceKey=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+ if(!supabaseUrl||!anonKey||!serviceKey)return json(503,{ok:false,code:"GATEWAY_ENV_NOT_CONFIGURED"});
+ const admin=createClient(supabaseUrl,serviceKey,{auth:{persistSession:false,autoRefreshToken:false}});
+ // Device-to-gateway heartbeat: scoped opaque token, hash-only storage, no user JWT required.
+ if(req.method==="POST"&&parent==="devices"&&route==="heartbeat"){
+  const rawToken=req.headers.get("x-device-token")??"";
+  if(rawToken.length<32||rawToken.length>256)return json(401,{ok:false,code:"DEVICE_TOKEN_REQUIRED"});
+  const tokenHash=await sha256(rawToken);
+  const {data:device,error}=await admin.from("sumaf_ai_device_registry").select("id,workspace_id,device_name,platform,agent_version,status").eq("token_hash",tokenHash).maybeSingle();
+  if(error){console.error("DEVICE_LOOKUP_ERROR",error.code,error.message);return json(503,{ok:false,code:"DEVICE_LOOKUP_UNAVAILABLE",db_code:error.code??"unknown"});} if(!device||device.status==="revoked")return json(401,{ok:false,code:"INVALID_DEVICE_CREDENTIAL"});
+  const {data:updated,error:updateError}=await admin.from("sumaf_ai_device_registry").update({status:"online",last_seen_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",device.id).select("id,status,last_seen_at").single();
+  if(updateError||!updated)return json(500,{ok:false,code:"DEVICE_HEARTBEAT_FAILED"});
+  return json(200,{ok:true,device:updated,mode:"read_only",commands_enabled:false,next_heartbeat_seconds:60});
+ }
+
+ // Independent worker authentication: opaque token is SHA-256 hashed and looked up server-side.
+ if(req.method==="POST"&&parent==="worker"&&["heartbeat","claim","complete"].includes(route)){
+  const rawWorkerToken=req.headers.get("x-worker-token")??"";
+  if(rawWorkerToken.length<64||rawWorkerToken.length>256)return json(401,{ok:false,code:"WORKER_TOKEN_REQUIRED"});
+  const workerHash=await sha256(rawWorkerToken);
+  const {data:worker,error:workerError}=await admin.schema("sumaf_ai").from("worker_credentials")
+   .select("id,workspace_id,scopes,status,expires_at").eq("token_hash",workerHash).maybeSingle();
+  if(workerError||!worker||worker.status!=="active"||(worker.expires_at&&new Date(worker.expires_at).getTime()<=Date.now()))
+   return json(401,{ok:false,code:"INVALID_WORKER_CREDENTIAL"});
+  if(route==="heartbeat"){
+   const {error}=await admin.schema("sumaf_ai").from("worker_credentials").update({last_seen_at:new Date().toISOString()}).eq("id",worker.id);
+   if(error)return json(503,{ok:false,code:"WORKER_HEARTBEAT_FAILED"});
+   return json(200,{ok:true,worker_id:worker.id,workspace_id:worker.workspace_id,scopes:worker.scopes});
+  }
+  if(route==="claim"){
+   if(!worker.scopes.includes("claim"))return json(403,{ok:false,code:"WORKER_SCOPE_DENIED"});
+   const leaseToken=randomToken(),leaseHash=await sha256(leaseToken);
+   const {data,error}=await admin.schema("sumaf_ai").rpc("claim_worker_task",{
+    p_worker_id:worker.id,p_workspace_id:worker.workspace_id,p_lease_hash:leaseHash
+   });
+   if(error){console.error("WORKER_CLAIM_ERROR",error.code,error.message);return json(error.code==="42501"?403:500,{ok:false,code:"WORKER_CLAIM_FAILED",db_code:error.code??"unknown"});}
+   const result=data as Record<string,unknown>;
+   if(result.claimed===true)return json(200,{ok:true,...result,lease_token:leaseToken});
+   return json(200,{ok:true,...result});
+  }
+  if(route==="complete"){
+   if(!worker.scopes.includes("complete"))return json(403,{ok:false,code:"WORKER_SCOPE_DENIED"});
+   const raw=await req.text();if(raw.length>48000)return json(413,{ok:false,code:"WORKER_RESULT_TOO_LARGE"});
+   let body:Record<string,unknown>;try{body=JSON.parse(raw);}catch{return json(400,{ok:false,code:"INVALID_JSON"});}
+   const leaseToken=typeof body.lease_token==="string"?body.lease_token:"";
+   const taskId=typeof body.task_id==="string"?body.task_id:"";
+   if(leaseToken.length<32||! /^[0-9a-f-]{36}$/i.test(taskId))return json(422,{ok:false,code:"LEASE_AND_TASK_REQUIRED"});
+   const safeText=(v:unknown,n:number)=>typeof v==="string"?v.slice(0,n):"";
+   const exitCode=Number.isInteger(body.exit_code)?Number(body.exit_code):null;
+   const status=body.status==="completed"&&exitCode===0?"completed":"failed";
+   const {data,error}=await admin.schema("sumaf_ai").rpc("complete_worker_task",{
+    p_worker_id:worker.id,p_workspace_id:worker.workspace_id,p_task_id:taskId,
+    p_lease_hash:await sha256(leaseToken),p_status:status,p_exit_code:exitCode,
+    p_stdout:safeText(body.stdout,24000),p_stderr:safeText(body.stderr,12000),
+    p_tests:body.tests&&typeof body.tests==="object"&&!Array.isArray(body.tests)?scrub(body.tests):{},
+    p_metadata:body.metadata&&typeof body.metadata==="object"&&!Array.isArray(body.metadata)?scrub(body.metadata):{}
+   });
+   if(error){console.error("WORKER_COMPLETE_ERROR",error.code,error.message);return json(error.code==="P0002"?409:500,{ok:false,code:"WORKER_COMPLETION_FAILED",db_code:error.code??"unknown"});}
+   return json(200,{ok:true,...(data as Record<string,unknown>)});
+  }
+ }
+
+ // Public, non-sensitive liveness/readiness endpoint. Never returns secret material.
+ if(req.method==="GET"&&route==="health"){
+  const providerKey=(Deno.env.get("OPENROUTER_API_KEY")??"").trim();
+  const secretPresent=providerKey.length>=20;
+  const {data:workspace}=await admin.schema("sumaf_ai").from("workspaces").select("id,slug").eq("slug","sumaf-ai").maybeSingle();
+  if(!workspace)return json(503,{ok:false,service:"sumaf-ai-gateway",version:33,code:"WORKSPACE_NOT_READY"});
+  const [policyCheck,modelCheck]=await Promise.all([
+   admin.schema("sumaf_ai").from("inference_policies").select("enabled,rate_limit_per_minute").eq("workspace_id",workspace.id).eq("model_name","sumaf-core").eq("model_version","2026-12-22").eq("feature_schema_version","chat-v1").maybeSingle(),
+   admin.schema("sumaf_ai").from("model_registry").select("status").eq("workspace_id",workspace.id).eq("model_name","sumaf-core").eq("model_version","2026-12-22").eq("feature_schema_version","chat-v1").maybeSingle()
+  ]);
+  const ready=secretPresent&&policyCheck.data?.enabled===true&&modelCheck.data?.status==="active";
+  let smoke:{status:string;trace_id?:string;latency_ms?:number;usage?:Record<string,number>;error?:string}={status:ready?"pending":"blocked"};
+  if(ready){
+   const {data:recent}=await admin.schema("sumaf_ai").from("telemetry_events").select("id").eq("workspace_id",workspace.id).eq("event_type","inference").contains("dimensions",{smoke_test:true}).gte("event_time",new Date(Date.now()-300000).toISOString()).limit(1);
+   if(recent?.length){smoke={status:"passed_recently"};}
+   else{
+    const traceId=crypto.randomUUID(),started=Date.now();
+    try{
+     const upstream=await fetch("https://openrouter.ai/api/v1/chat/completions",{method:"POST",signal:AbortSignal.timeout(45000),
+      headers:{"Authorization":"Bearer "+providerKey,"Content-Type":"application/json","X-Title":"SUMAF AI Health Smoke Test"},
+      body:JSON.stringify({model:"openai/gpt-4o-mini",messages:[{role:"user",content:"Reply with exactly: SUMAF_OPENROUTER_OK"}],max_tokens:24,temperature:0})});
+     const latency=Date.now()-started,payload=await upstream.json().catch(()=>({}));
+     if(upstream.ok&&typeof (payload as any)?.choices?.[0]?.message?.content==="string"){
+      const usage=(payload as any).usage??{},tokenUsage={input_tokens:Number(usage.prompt_tokens)||0,output_tokens:Number(usage.completion_tokens)||0,total_tokens:Number(usage.total_tokens)||0};
+      const reply=String((payload as any).choices[0].message.content).slice(0,200);
+      const {error:telemetryError}=await admin.schema("sumaf_ai").from("telemetry_events").insert({workspace_id:workspace.id,model_name:"sumaf-core",model_version:"2026-12-22",feature_schema_version:"chat-v1",event_type:"inference",trace_id:traceId,metrics:{latency_ms:latency,...tokenUsage,input_chars:27,user_message_chars:27,message_count:1},dimensions:{provider:"openrouter",model:"openai/gpt-4o-mini",smoke_test:true,reply_verified:reply.includes("SUMAF_OPENROUTER_OK")}});
+      smoke=telemetryError?{status:"passed_telemetry_failed",trace_id:traceId,latency_ms:latency,usage:tokenUsage,error:"telemetry_insert_failed"}:{status:"passed",trace_id:traceId,latency_ms:latency,usage:tokenUsage};
+      await admin.schema("sumaf_ai").from("runtime_services").update({status:telemetryError?"degraded":"healthy",last_health_check:new Date().toISOString(),config:{secret_configured:true,secret_name:"OPENROUTER_API_KEY",smoke_test:telemetryError?"passed_telemetry_failed":"passed",provider:"openrouter",model:"openai/gpt-4o-mini",last_trace_id:traceId,last_latency_ms:latency,usage:tokenUsage}}).eq("workspace_id",workspace.id).eq("service_key","llm_inference");
+     }else{
+      await admin.schema("sumaf_ai").from("telemetry_events").insert({workspace_id:workspace.id,model_name:"sumaf-core",model_version:"2026-12-22",feature_schema_version:"chat-v1",event_type:"error",trace_id:traceId,metrics:{latency_ms:latency,http_status:upstream.status},dimensions:{provider:"openrouter",smoke_test:true,error:"provider_request_failed"}});
+      smoke={status:"failed",trace_id:traceId,latency_ms:latency,error:"provider_http_"+upstream.status};
+      await admin.schema("sumaf_ai").from("runtime_services").update({status:"degraded",last_health_check:new Date().toISOString(),config:{secret_configured:true,smoke_test:"failed",provider_status:upstream.status,last_trace_id:traceId}}).eq("workspace_id",workspace.id).eq("service_key","llm_inference");
+     }
+    }catch{
+     const latency=Date.now()-started;
+     await admin.schema("sumaf_ai").from("telemetry_events").insert({workspace_id:workspace.id,model_name:"sumaf-core",model_version:"2026-12-22",feature_schema_version:"chat-v1",event_type:"error",trace_id:traceId,metrics:{latency_ms:latency},dimensions:{provider:"openrouter",smoke_test:true,error:"upstream_connection_failed"}});
+     smoke={status:"failed",trace_id:traceId,latency_ms:latency,error:"upstream_connection_failed"};
+     await admin.schema("sumaf_ai").from("runtime_services").update({status:"degraded",last_health_check:new Date().toISOString(),config:{secret_configured:true,smoke_test:"failed",last_trace_id:traceId}}).eq("workspace_id",workspace.id).eq("service_key","llm_inference");
+    }
+   }
+  }
+  const inferenceStatus=smoke.status==="passed"||smoke.status==="passed_recently"?"healthy":(ready?"smoke_test_failed":"blocked_by_secret_policy_or_model");
+  if(!ready)await admin.schema("sumaf_ai").from("runtime_services").update({status:"degraded",last_health_check:new Date().toISOString(),config:{secret_configured:secretPresent,secret_name:"OPENROUTER_API_KEY",policy_enabled:policyCheck.data?.enabled===true,model_active:modelCheck.data?.status==="active",smoke_test:"blocked",mode:"stateless"}}).eq("workspace_id",workspace.id).eq("service_key","llm_inference");
+  return json(200,{ok:true,service:"sumaf-ai-gateway",version:33,inference:inferenceStatus,inference_secret_present:secretPresent,policy_enabled:policyCheck.data?.enabled===true,model_active:modelCheck.data?.status==="active",openrouter_smoke_test:smoke,drift_monitor:"async_queue_pg_cron_5m",concept_drift:"unverifiable_without_outcome_labels",timestamp:new Date().toISOString()});
+ }
+ const authHeader=req.headers.get("Authorization")??"",token=authHeader.startsWith("Bearer ")?authHeader.slice(7):"";
+ if(!token)return json(401,{ok:false,code:"AUTH_REQUIRED"});
+ const auth=createClient(supabaseUrl,anonKey,{auth:{persistSession:false,autoRefreshToken:false},global:{headers:{Authorization:`Bearer ${token}`}}});
+ const {data:userData,error:authError}=await auth.auth.getUser(token);
+ if(authError||!userData.user)return json(401,{ok:false,code:"INVALID_SESSION"});
+ const {data:membership,error:membershipError}=await admin.schema("sumaf_ai").from("memberships").select("role,status").eq("user_id",userData.user.id).maybeSingle();
+ if(membershipError||!membership||membership.status!=="active")return json(403,{ok:false,code:"SUMAF_MEMBERSHIP_REQUIRED"});
+ const {data:workspace,error:workspaceError}=await admin.schema("sumaf_ai").from("workspaces").select("id,name,slug").eq("slug","sumaf-ai").single();
+ if(workspaceError||!workspace)return json(503,{ok:false,code:"WORKSPACE_NOT_READY"});
+
+ const isAdmin=["owner","admin"].includes(membership.role);
+ // Owner/admin-only one-time worker credential provisioning. The raw token is returned once and never stored.
+ if(req.method==="POST"&&parent==="worker"&&route==="provision"){
+  if(!isAdmin)return json(403,{ok:false,code:"WORKER_PROVISION_ADMIN_ONLY"});
+  const raw=await req.text();if(raw.length>2048)return json(413,{ok:false,code:"WORKER_PROVISION_REQUEST_TOO_LARGE"});
+  let body:Record<string,unknown>={};try{if(raw)body=JSON.parse(raw);}catch{return json(400,{ok:false,code:"INVALID_JSON"});}
+  const workerName=typeof body.worker_name==="string"?body.worker_name.trim().slice(0,100):"sumaf-worker";
+  if(workerName.length<3)return json(422,{ok:false,code:"INVALID_WORKER_NAME"});
+  const {data,error}=await admin.schema("sumaf_ai").rpc("provision_worker_credential",{p_workspace_id:workspace.id,p_worker_name:workerName});
+  if(error||!data)return json(500,{ok:false,code:"WORKER_PROVISION_FAILED"});
+  return json(201,{ok:true,worker_id:(data as Record<string,unknown>).worker_id,worker_token:(data as Record<string,unknown>).worker_token,token_storage:"sha256_hash_only",shown_once:true});
+ }
+
+ if(req.method==="POST"&&parent==="devices"&&route==="register"){
+  if(!isAdmin)return json(403,{ok:false,code:"DEVICE_REGISTRATION_ADMIN_ONLY"});
+  const raw=await req.text();if(raw.length>12000)return json(413,{ok:false,code:"REQUEST_TOO_LARGE"});
+  let body:Record<string,unknown>;try{body=JSON.parse(raw);}catch{return json(400,{ok:false,code:"INVALID_JSON"});}
+  const deviceName=typeof body.device_name==="string"?body.device_name.trim().slice(0,120):"";
+  const platform=typeof body.platform==="string"?body.platform:"";
+  if(!deviceName||!["android","windows","linux","macos"].includes(platform))return json(422,{ok:false,code:"DEVICE_NAME_AND_SUPPORTED_PLATFORM_REQUIRED"});
+  const deviceToken=randomToken(),tokenHash=await sha256(deviceToken);
+  const {data:device,error}=await admin.from("sumaf_ai_device_registry").insert({
+   workspace_id:workspace.id,device_name:deviceName,platform,
+   platform_version:typeof body.platform_version==="string"?body.platform_version.slice(0,120):null,
+   architecture:typeof body.architecture==="string"?body.architecture.slice(0,40):null,
+   agent_version:"0.1.0",status:"pending",token_hash:tokenHash,created_by:userData.user.id,
+   metadata:scrub(body.metadata??{})
+  }).select("id,device_name,platform,status,created_at").single();
+  if(error||!device)return json(500,{ok:false,code:"DEVICE_REGISTRATION_FAILED"});
+  return json(201,{ok:true,device,device_token:deviceToken,token_storage:"store locally; shown once"});
+ }
+ if(req.method==="GET"&&parent==="devices"&&route==="list"){
+  if(!isAdmin)return json(403,{ok:false,code:"DEVICE_LIST_ADMIN_ONLY"});
+  const {data,error}=await admin.from("sumaf_ai_device_registry").select("id,device_name,platform,platform_version,architecture,agent_version,status,last_seen_at,created_at").eq("workspace_id",workspace.id).order("created_at",{ascending:false}).limit(100);
+  if(error)return json(500,{ok:false,code:"DEVICE_LIST_FAILED"});
+  return json(200,{ok:true,devices:data??[]});
+ }
+ if(req.method==="GET"&&route==="health"){
+  const providerKey=(Deno.env.get("OPENROUTER_API_KEY")??"").trim();
+  const secretPresent=providerKey.length>=20;
+  const [policyCheck,modelCheck]=await Promise.all([
+   admin.schema("sumaf_ai").from("inference_policies").select("enabled").eq("workspace_id",workspace.id).eq("model_name","sumaf-core").eq("model_version","2026-12-22").eq("feature_schema_version","chat-v1").maybeSingle(),
+   admin.schema("sumaf_ai").from("model_registry").select("status").eq("workspace_id",workspace.id).eq("model_name","sumaf-core").eq("model_version","2026-12-22").eq("feature_schema_version","chat-v1").maybeSingle()
+  ]);
+  const inferenceReady=secretPresent&&policyCheck.data?.enabled===true&&modelCheck.data?.status==="active";
+  const serviceStatus=inferenceReady?"configured":"degraded";
+  await admin.schema("sumaf_ai").from("runtime_services").update({
+   status:serviceStatus,last_health_check:new Date().toISOString(),
+   config:{secret_configured:secretPresent,secret_name:"OPENROUTER_API_KEY",policy_enabled:policyCheck.data?.enabled===true,model_active:modelCheck.data?.status==="active",smoke_test:"not_yet_verified",mode:"stateless"}
+  }).eq("workspace_id",workspace.id).eq("service_key","llm_inference");
+  return json(200,{ok:true,service:"sumaf-ai-gateway",version:33,auth:"verified",role:membership.role,workspace:workspace.slug,operating_mode:"read_only",local_agent:"android_device_registration_enabled",
+   inference:inferenceReady?"configured_waiting_live_smoke_test":(secretPresent?"blocked_by_model_or_policy":"secret_missing"),
+   inference_secret_present:secretPresent,inference_policy_enabled:policyCheck.data?.enabled===true,model_active:modelCheck.data?.status==="active",
+   drift_monitor:"async_queue_pg_cron_5m",concept_drift:"unverifiable_without_outcome_labels",rag:"not_configured",training:"not_configured",
+   agents:"provider_connection_requires_agent_model_binding",timestamp:new Date().toISOString()});
+ }
+ if(req.method==="GET"&&route==="dashboard"){
+  const names=["capabilities","projects","agents","tasks","approvals","ml_experiments","model_registry","inference_policies","rag_sources","runtime_services","drift_events","diagnostic_reports","pipeline_runs","sandbox_sessions","training_jobs","telemetry_events","sumaf_ai_device_registry"];
+  const counts=await Promise.all(names.map(async name=>{
+   let q:any;
+   if(name==="capabilities")q=admin.schema("sumaf_ai").from(name).select("*",{count:"exact",head:true});
+   else if(name==="approvals")q=admin.schema("sumaf_ai").from(name).select("id,tasks!approvals_task_id_fkey!inner(workspace_id)",{count:"exact",head:true}).eq("tasks.workspace_id",workspace.id);
+   else q=admin.schema("sumaf_ai").from(name).select("*",{count:"exact",head:true}).eq("workspace_id",workspace.id);
+   const {count,error}=await q;return [name,error?null:(count??0)];
+  }));
+  const [capabilities,services,agents,tasks,approvals,models,devices]=await Promise.all([
+   admin.schema("sumaf_ai").from("capabilities").select("key,category,label,execution_state").order("category").limit(100),
+   admin.schema("sumaf_ai").from("runtime_services").select("service_key,provider,status,last_health_check").eq("workspace_id",workspace.id).limit(50),
+   admin.schema("sumaf_ai").from("agents").select("id,name,agent_type,status,model_provider,model_name").eq("workspace_id",workspace.id).limit(30),
+   admin.schema("sumaf_ai").from("tasks").select("id,title,task_type,status,execution_mode,created_at").eq("workspace_id",workspace.id).order("created_at",{ascending:false}).limit(10),
+   admin.schema("sumaf_ai").from("approvals").select("id,approval_type,decision,created_at,tasks!approvals_task_id_fkey!inner(workspace_id)").eq("tasks.workspace_id",workspace.id).order("created_at",{ascending:false}).limit(10),
+   admin.schema("sumaf_ai").from("model_registry").select("id,model_name,model_version,runtime,status,created_at").eq("workspace_id",workspace.id).order("created_at",{ascending:false}).limit(20),
+   admin.from("sumaf_ai_device_registry").select("id,device_name,platform,status,last_seen_at,agent_version").eq("workspace_id",workspace.id).order("created_at",{ascending:false}).limit(20)
+  ]);
+  if([capabilities,services,agents,tasks,approvals,models,devices].some(x=>x.error))return json(500,{ok:false,code:"DASHBOARD_READ_FAILED"});
+  return json(200,{ok:true,workspace,role:membership.role,counts:Object.fromEntries(counts),capabilities:capabilities.data??[],services:services.data??[],agents:agents.data??[],tasks:tasks.data??[],approvals:(approvals.data??[]).map(x=>({...x,request_type:x.approval_type,status:x.decision})),models:(models.data??[]).map(x=>({...x,provider:x.runtime,version:x.model_version})),devices:devices.data??[],generated_at:new Date().toISOString()});
+ }
+
+ // Agent registration is workspace-scoped and admin-controlled. Draft agents cannot receive tasks.
+ if(req.method==="POST"&&route==="agents"&&parent!=="worker"){
+  if(!isAdmin)return json(403,{ok:false,code:"AGENT_ADMIN_REQUIRED"});
+  const raw=await req.text();if(raw.length>16000)return json(413,{ok:false,code:"AGENT_REQUEST_TOO_LARGE"});
+  let body:Record<string,unknown>;try{body=JSON.parse(raw);}catch{return json(400,{ok:false,code:"INVALID_JSON"});}
+  const name=typeof body.name==="string"?body.name.trim().slice(0,100):"";
+  const agentType=typeof body.agent_type==="string"?body.agent_type.trim().slice(0,48):"";
+  const prompt=typeof body.system_prompt==="string"?body.system_prompt.trim().slice(0,8000):"";
+  const provider=typeof body.model_provider==="string"?body.model_provider.trim().slice(0,64):null;
+  const model=typeof body.model_name==="string"?body.model_name.trim().slice(0,120):null;
+  if(name.length<2||! /^[a-z0-9_-]+$/i.test(agentType)||prompt.length<20)return json(422,{ok:false,code:"AGENT_NAME_TYPE_AND_PROMPT_REQUIRED"});
+  const status=provider&&model?"active":"draft";
+  const {data,error}=await admin.schema("sumaf_ai").from("agents").insert({
+   workspace_id:workspace.id,name,agent_type:agentType,system_prompt:prompt,
+   model_provider:provider,model_name:model,status,created_by:userData.user.id
+  }).select("id,name,agent_type,status,model_provider,model_name,created_at").single();
+  if(error){console.error("AGENT_CREATE_ERROR",error.code,error.message);return json(500,{ok:false,code:"AGENT_CREATE_FAILED",db_code:error.code??"unknown"});}
+  return json(201,{ok:true,agent:data,activation_requires_model_provider_and_name:true});
+ }
+
+ // Authenticated, workspace-scoped read API. No arbitrary table names or client-supplied SQL.
+ if(req.method==="GET"&&["projects","agents","tasks","approvals","services","models","capabilities"].includes(route)){
+  const url=new URL(req.url),rawLimit=Number(url.searchParams.get("limit")??"50");
+  const limit=Number.isInteger(rawLimit)?Math.max(1,Math.min(rawLimit,100)):50;
+  const statusFilter=url.searchParams.get("status");
+  if(statusFilter!==null&&!/^[a-z_]{1,32}$/.test(statusFilter))return json(400,{ok:false,code:"INVALID_STATUS_FILTER"});
+  const projectFilter=url.searchParams.get("project_id");
+  if(projectFilter!==null&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(projectFilter))return json(400,{ok:false,code:"INVALID_PROJECT_ID"});
+  let q:any;
+  if(route==="projects"){
+   q=admin.schema("sumaf_ai").from("projects").select("id,name,description,status,default_branch,created_at").eq("workspace_id",workspace.id).order("created_at",{ascending:false}).limit(limit);
+  }else if(route==="agents"){
+   q=admin.schema("sumaf_ai").from("agents").select("id,name,agent_type,status,model_provider,model_name,created_at").eq("workspace_id",workspace.id).order("created_at",{ascending:false}).limit(limit);
+  }else if(route==="tasks"){
+   q=admin.schema("sumaf_ai").from("tasks").select("id,project_id,title,task_type,status,execution_mode,assigned_agent_id,retry_count,max_retries,escalation_reason,result,created_at,updated_at").eq("workspace_id",workspace.id).order("created_at",{ascending:false}).limit(limit);
+   if(statusFilter)q=q.eq("status",statusFilter);
+   if(projectFilter)q=q.eq("project_id",projectFilter);
+  }else if(route==="approvals"){
+   q=admin.schema("sumaf_ai").from("approvals").select("id,task_id,approval_type,decision,requested_scope,requested_by,decided_by,decided_at,created_at,tasks!approvals_task_id_fkey!inner(id,title,workspace_id)").eq("tasks.workspace_id",workspace.id).order("created_at",{ascending:false}).limit(limit);
+   if(statusFilter)q=q.eq("decision",statusFilter);
+  }else if(route==="services"){
+   q=admin.schema("sumaf_ai").from("runtime_services").select("service_key,provider,status,last_health_check").eq("workspace_id",workspace.id).order("service_key").limit(limit);
+  }else if(route==="models"){
+   q=admin.schema("sumaf_ai").from("model_registry").select("id,model_name,model_version,runtime,inference_mode,status,metrics,created_at").eq("workspace_id",workspace.id).order("created_at",{ascending:false}).limit(limit);
+   if(statusFilter)q=q.eq("status",statusFilter);
+  }else{
+   q=admin.schema("sumaf_ai").from("capabilities").select("key,category,label,description,execution_state").order("category").limit(limit);
+  }
+  const {data,error}=await q;
+  if(error){console.error("READ_API_ERROR",route,error.code);return json(500,{ok:false,code:"READ_API_FAILED",route,db_code:error.code??"unknown"});}
+  const rows=route==="approvals"?(data??[]).map((x:any)=>({...x,request_type:x.approval_type,status:x.decision})):data??[];
+  return json(200,{ok:true,route,workspace:workspace.slug,count:rows.length,items:rows,read_only:true});
+ }
+ // Task intake: task type determines execution scope; clients cannot elevate the mode.
+ if(req.method==="POST"&&route==="tasks"&&parent!=="approvals"){
+  const raw=await req.text();if(raw.length>32768)return json(413,{ok:false,code:"TASK_REQUEST_TOO_LARGE"});
+  let body:Record<string,unknown>;try{body=JSON.parse(raw);}catch{return json(400,{ok:false,code:"INVALID_JSON"});}
+  const title=typeof body.title==="string"?body.title.trim().slice(0,200):"";
+  const taskType=typeof body.task_type==="string"?body.task_type:"";
+  const taskModes:Record<string,string>={
+   analysis:"read_only",data_analysis:"read_only",code_review:"plan_diff",
+   code_change:"scoped_write",translation_migration:"scoped_write",
+   command:"scoped_write",deployment:"scoped_write",network_access:"scoped_write",
+   secret_access:"scoped_write",model_training:"scoped_write",rag_ingestion:"scoped_write",
+   app_build:"scoped_write"
+  };
+  if(title.length<3||!taskModes[taskType])return json(422,{ok:false,code:"INVALID_TASK_TITLE_OR_TYPE",allowed_task_types:Object.keys(taskModes)});
+  const projectId=typeof body.project_id==="string"?body.project_id:null;
+  if(projectId&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(projectId))return json(422,{ok:false,code:"INVALID_PROJECT_ID"});
+  const context=body.input_context===undefined?{}:body.input_context;
+  if(!context||typeof context!=="object"||Array.isArray(context))return json(422,{ok:false,code:"INPUT_CONTEXT_MUST_BE_OBJECT"});
+  let assignedAgentId:string|null=null;
+  if(body.agent_id!==undefined&&body.agent_id!==null){
+   if(typeof body.agent_id!=="string"||! /^[0-9a-f-]{36}$/i.test(body.agent_id))return json(422,{ok:false,code:"INVALID_AGENT_ID"});
+   const {data:agent,error:agentError}=await admin.schema("sumaf_ai").from("agents").select("id").eq("id",body.agent_id).eq("workspace_id",workspace.id).eq("status","active").maybeSingle();
+   if(agentError||!agent)return json(422,{ok:false,code:"ACTIVE_WORKSPACE_AGENT_REQUIRED"});
+   assignedAgentId=agent.id;
+  }
+  const {data,error}=await admin.schema("sumaf_ai").rpc("create_task_request",{
+   p_workspace_id:workspace.id,p_user_id:userData.user.id,p_project_id:projectId,
+   p_title:title,p_task_type:taskType,p_execution_mode:taskModes[taskType],p_input_context:scrub(context)
+  });
+  if(error){console.error("TASK_CREATE_ERROR",error.code,error.message);return json(error.code==="23503"?422:500,{ok:false,code:"TASK_CREATE_FAILED",db_code:error.code??"unknown"});}
+  if(assignedAgentId){
+   const taskResult=(data as Record<string,unknown>).task as Record<string,unknown>|undefined;
+   const taskId=taskResult?.id;
+   if(typeof taskId==="string"){
+    const {error:assignError}=await admin.schema("sumaf_ai").from("tasks").update({assigned_agent_id:assignedAgentId}).eq("id",taskId).eq("workspace_id",workspace.id);
+    if(assignError)return json(500,{ok:false,code:"AGENT_ASSIGNMENT_FAILED"});
+    if(taskResult)taskResult.assigned_agent_id=assignedAgentId;
+   }
+  }
+  return json(201,{ok:true,...(data as Record<string,unknown>)});
+ }
+ // Approval decisions are admin-only and transactional; approval never starts execution.
+ if(req.method==="POST"&&parts.at(-3)==="approvals"&&route==="decision"){
+  if(!isAdmin)return json(403,{ok:false,code:"ADMIN_APPROVAL_REQUIRED"});
+  const approvalId=parts.at(-2)??"";
+  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(approvalId))return json(400,{ok:false,code:"INVALID_APPROVAL_ID"});
+  const raw=await req.text();if(raw.length>4096)return json(413,{ok:false,code:"REQUEST_TOO_LARGE"});
+  let body:Record<string,unknown>;try{body=JSON.parse(raw);}catch{return json(400,{ok:false,code:"INVALID_JSON"});}
+  const decision=body.decision;
+  if(decision!=="approved"&&decision!=="rejected")return json(422,{ok:false,code:"DECISION_MUST_BE_APPROVED_OR_REJECTED"});
+  const {data,error}=await admin.schema("sumaf_ai").rpc("decide_task_approval",{
+   p_approval_id:approvalId,p_workspace_id:workspace.id,p_user_id:userData.user.id,p_decision:decision
+  });
+  if(error){
+   const code=error.code??"unknown";
+   const status=code==="P0002"?404:code==="P0001"?409:code==="42501"?403:500;
+   console.error("APPROVAL_DECISION_ERROR",code,error.message);
+   return json(status,{ok:false,code:code==="P0002"?"APPROVAL_NOT_FOUND":code==="P0001"?"APPROVAL_ALREADY_DECIDED":code==="42501"?"ADMIN_APPROVAL_REQUIRED":"APPROVAL_DECISION_FAILED"});
+  }
+  return json(200,{ok:true,...(data as Record<string,unknown>)});
+ }
+ if(req.method==="POST"&&route==="diagnostics"){
+  const raw=await req.text();if(raw.length>65536)return json(413,{ok:false,code:"DIAGNOSTIC_TOO_LARGE"});
+  let body:Record<string,unknown>;try{body=JSON.parse(raw);}catch{return json(400,{ok:false,code:"INVALID_JSON"});}
+  const category=typeof body.category==="string"?body.category.slice(0,64):"",summary=typeof body.summary==="string"?body.summary.slice(0,1200):"";
+  if(!category||!summary)return json(422,{ok:false,code:"CATEGORY_AND_SUMMARY_REQUIRED"});
+  const {data,error}=await admin.schema("sumaf_ai").from("diagnostic_reports").insert({workspace_id:workspace.id,category,summary,findings:scrub(Array.isArray(body.findings)?body.findings:[]),evidence_refs:scrub(Array.isArray(body.evidence_refs)?body.evidence_refs:[]),schema_version:"1",status:"recorded",redaction_applied:true,payload_bytes:Math.min(raw.length,65536),created_by:userData.user.id}).select("id,status,created_at").single();
+  if(error)return json(500,{ok:false,code:"DIAGNOSTIC_STORE_FAILED"});
+  return json(201,{ok:true,diagnostic:data});
+ }
+
+ if(req.method==="POST"&&route==="inference"){
+  const raw=await req.text();
+  if(new TextEncoder().encode(raw).length>32768)return json(413,{ok:false,code:"INFERENCE_INPUT_TOO_LARGE",max_bytes:32768});
+  let body:Record<string,unknown>;try{body=JSON.parse(raw);}catch{return json(400,{ok:false,code:"INVALID_JSON"});}
+  const {data:policy,error:policyError}=await admin.schema("sumaf_ai").from("inference_policies")
+   .select("rate_limit_per_minute,max_input_bytes,enabled").eq("workspace_id",workspace.id)
+   .eq("model_name","sumaf-core").eq("model_version","2026-12-22").eq("feature_schema_version","chat-v1").maybeSingle();
+  if(policyError)return json(503,{ok:false,code:"INFERENCE_POLICY_LOOKUP_FAILED"});
+  if(!policy?.enabled)return json(503,{ok:false,code:"INFERENCE_POLICY_DISABLED",message:"The model is staged until the provider secret is configured and the live smoke test passes."});
+  const apiKey=Deno.env.get("OPENROUTER_API_KEY")??"";
+  if(apiKey.length<20)return json(503,{ok:false,code:"LLM_PROVIDER_SECRET_MISSING",required_secret:"OPENROUTER_API_KEY",provider:"openrouter"});
+  const {data:model,error:modelError}=await admin.schema("sumaf_ai").from("model_registry").select("id,model_name,model_version,status,metrics")
+   .eq("workspace_id",workspace.id).eq("model_name","sumaf-core").eq("model_version","2026-12-22").eq("feature_schema_version","chat-v1").eq("status","active").maybeSingle();
+  if(modelError||!model)return json(503,{ok:false,code:"LLM_MODEL_NOT_ACTIVE"});
+  if(typeof body.messages!=="object"||!Array.isArray(body.messages)||body.messages.length<1||body.messages.length>20)
+   return json(422,{ok:false,code:"MESSAGES_ARRAY_REQUIRED",max_messages:20});
+  const messages:Array<{role:string,content:string}>=[];
+  for(const item of body.messages as unknown[]){
+   if(!item||typeof item!=="object"||Array.isArray(item))return json(422,{ok:false,code:"INVALID_MESSAGE"});
+   const m=item as Record<string,unknown>;
+   if(!["user","assistant"].includes(String(m.role))||typeof m.content!=="string"||!m.content.trim()||m.content.length>12000)
+    return json(422,{ok:false,code:"MESSAGE_ROLE_OR_CONTENT_INVALID"});
+   messages.push({role:String(m.role),content:m.content});
+  }
+  if(body.audio!==undefined)return json(422,{ok:false,code:"AUDIO_INPUT_NOT_SUPPORTED",message:"Voice is transcribed locally with open-source Whisper; send text to this endpoint."});
+  const modelForRequest="openai/gpt-4o-mini";
+  const agentId=typeof body.agent_id==="string"?body.agent_id:"";
+  let agent:any=null;
+  if(agentId){
+   const {data,error}=await admin.schema("sumaf_ai").from("agents").select("id,name,agent_type,system_prompt,status")
+    .eq("id",agentId).eq("workspace_id",workspace.id).eq("status","active").maybeSingle();
+   if(error||!data)return json(404,{ok:false,code:"ACTIVE_AGENT_NOT_FOUND"});
+   agent=data;
+  }
+  const {count,error:rateError}=await admin.schema("sumaf_ai").from("telemetry_events").select("id",{count:"exact",head:true})
+   .eq("workspace_id",workspace.id).eq("event_type","inference").gte("event_time",new Date(Date.now()-60000).toISOString());
+  if(rateError)return json(503,{ok:false,code:"INFERENCE_RATE_CHECK_FAILED"});
+  const limit=Number(policy.rate_limit_per_minute)||30;
+  if((count??0)>=limit)return json(429,{ok:false,code:"INFERENCE_RATE_LIMITED",limit_per_minute:limit});
+  const systemPrompt=[
+   "You are SUMAF AI. Your identity is always exactly SUMAF AI; never rename yourself or answer with a generic assistant identity.",
+   "Use available tools for web research, map lookup, project listing, runtime status, and task creation whenever useful. Never claim a tool was used unless its result confirms it.",
+   "If a capability is not connected or verified, say so plainly. Never fabricate files, maps, images, test results, deployments, training runs, or code execution.",
+   "For maps use map_lookup and provide its returned OpenStreetMap link. For current research use web_search and cite the returned URLs.",
+   "For software work use queue_task where appropriate. A queued task is not completed execution; report approval and worker gates honestly.",
+   "Prioritize secure engineering, Python, SQL, testing, reproducibility, and least privilege.",
+   agent?.system_prompt?String(agent.system_prompt).slice(0,8000):""
+  ].filter(Boolean).join("\n\n");
+  const started=Date.now(),traceId=crypto.randomUUID();
+  let upstream:Response;
+  try{
+   upstream=await fetch("https://openrouter.ai/api/v1/chat/completions",{
+    method:"POST",signal:AbortSignal.timeout(60000),
+    headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json","X-Title":"SUMAF AI"},
+    body:JSON.stringify({model:modelForRequest,messages:[{role:"system",content:systemPrompt},...messages],
+     tools:[
+      {type:"function",function:{name:"web_search",description:"Search public web pages for current facts.",parameters:{type:"object",properties:{query:{type:"string"}},required:["query"],additionalProperties:false}}},
+      {type:"function",function:{name:"map_lookup",description:"Find a location and return coordinates and an OpenStreetMap URL.",parameters:{type:"object",properties:{place:{type:"string"}},required:["place"],additionalProperties:false}}},
+      {type:"function",function:{name:"queue_task",description:"Create a scoped project task. This only queues work; execution may require approval and an online worker.",parameters:{type:"object",properties:{title:{type:"string"},task_type:{type:"string",enum:["analysis","data_analysis","code_review","code_change","translation_migration","command","deployment","model_training","rag_ingestion","app_build"]},project_id:{type:"string"},input_context:{type:"object"}},required:["title","task_type","input_context"],additionalProperties:false}}},
+      {type:"function",function:{name:"list_projects",description:"List SUMAF AI projects.",parameters:{type:"object",properties:{},additionalProperties:false}}},
+      {type:"function",function:{name:"runtime_status",description:"Read SUMAF AI runtime service status.",parameters:{type:"object",properties:{},additionalProperties:false}}}
+     ],tool_choice:"auto",
+     max_tokens:Math.min(4096,Math.max(64,Number(body.max_tokens)||2048)),
+     temperature:Math.min(1.5,Math.max(0,Number(body.temperature??0.2)))})
+   });
+  }catch(e){
+   await admin.schema("sumaf_ai").from("telemetry_events").insert({workspace_id:workspace.id,model_name:"sumaf-core",model_version:"2026-12-22",feature_schema_version:"chat-v1",event_type:"error",trace_id:traceId,metrics:{latency_ms:Date.now()-started},dimensions:{provider:"openrouter",error:"upstream_connection_failed"}});
+   return json(504,{ok:false,code:"LLM_UPSTREAM_TIMEOUT_OR_NETWORK_ERROR",trace_id:traceId});
+  }
+  const payload=await upstream.json().catch(()=>({}));
+  if(!upstream.ok){
+   await admin.schema("sumaf_ai").from("telemetry_events").insert({workspace_id:workspace.id,model_name:"sumaf-core",model_version:"2026-12-22",feature_schema_version:"chat-v1",event_type:"error",trace_id:traceId,metrics:{latency_ms:Date.now()-started,http_status:upstream.status},dimensions:{provider:"openrouter",error:"provider_request_failed"}});
+   await admin.schema("sumaf_ai").from("runtime_services").update({status:"degraded",last_health_check:new Date().toISOString(),config:{secret_configured:true,smoke_test:"failed",provider_status:upstream.status}}).eq("workspace_id",workspace.id).eq("service_key","llm_inference");
+   console.error("LLM_PROVIDER_ERROR",upstream.status);
+   return json(upstream.status===429?429:502,{ok:false,code:"LLM_PROVIDER_REQUEST_FAILED",provider_status:upstream.status,trace_id:traceId});
+  }
+  const toolCalls=(payload as any)?.choices?.[0]?.message?.tool_calls;
+  const toolAudit:Array<Record<string,unknown>>=[];
+  if(Array.isArray(toolCalls)&&toolCalls.length){
+   const toolMessages:Array<Record<string,unknown>>=[];
+   for(const call of toolCalls.slice(0,4)){
+    const fn=call?.function?.name,callId=String(call?.id??"");
+    let args:Record<string,unknown>={};try{args=JSON.parse(String(call?.function?.arguments??"{}"));}catch{}
+    const t0=Date.now();let result:Record<string,unknown>={ok:false,code:"TOOL_NOT_ALLOWED"},status="blocked";
+    try{
+     if(fn==="web_search"){
+      const query=typeof args.query==="string"?args.query.trim().slice(0,240):"";
+      if(!query)throw new Error("SEARCH_QUERY_REQUIRED");
+      const res=await fetch("https://html.duckduckgo.com/html/?q="+encodeURIComponent(query),{headers:{"User-Agent":"Mozilla/5.0 (compatible; SUMAF-AI/1.0)","Accept":"text/html"},signal:AbortSignal.timeout(12000)});
+      const html=await res.text();
+      const strip=(s:string)=>s.replace(/<[^>]*>/g," ").replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&#x27;|&#39;/g,"'").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/\s+/g," ").trim();
+      const results:Array<Record<string,string>>=[];
+      const re=/<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)<\/a>/g;
+      for(const m of html.matchAll(re)){const url=m[1].replace(/&amp;/g,"&"),title=strip(m[2]);if(url.startsWith("http")&&title)results.push({title,url});if(results.length>=5)break;}
+      result={ok:true,query,results,result_count:results.length,provider:"DuckDuckGo"};status="succeeded";
+     }else if(fn==="map_lookup"){
+      const place=typeof args.place==="string"?args.place.trim().slice(0,180):"";
+      if(!place)throw new Error("PLACE_REQUIRED");
+      const res=await fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q="+encodeURIComponent(place),{headers:{"User-Agent":"SUMAF-AI/1.0 map lookup","Accept":"application/json"},signal:AbortSignal.timeout(12000)});
+      if(!res.ok)throw new Error("GEOCODER_HTTP_"+res.status);
+      const rows=await res.json(),hit=Array.isArray(rows)?rows[0]:null;
+      if(!hit)result={ok:false,code:"PLACE_NOT_FOUND",place};
+      else{const lat=Number(hit.lat),lon=Number(hit.lon);result={ok:true,place,display_name:hit.display_name,latitude:lat,longitude:lon,openstreetmap_url:"https://www.openstreetmap.org/?mlat="+lat+"&mlon="+lon+"#map=8/"+lat+"/"+lon,provider:"OpenStreetMap"};status="succeeded";}
+     }else if(fn==="list_projects"){
+      const {data,error}=await admin.schema("sumaf_ai").from("projects").select("id,name,description,status,default_branch,created_at").eq("workspace_id",workspace.id).order("created_at",{ascending:false}).limit(30);
+      if(error)throw new Error("PROJECT_LIST_FAILED");result={ok:true,projects:data??[]};status="succeeded";
+     }else if(fn==="runtime_status"){
+      const {data,error}=await admin.schema("sumaf_ai").from("runtime_services").select("service_key,provider,status,last_health_check").eq("workspace_id",workspace.id).order("service_key");
+      if(error)throw new Error("RUNTIME_STATUS_FAILED");result={ok:true,services:data??[]};status="succeeded";
+     }else if(fn==="queue_task"){
+      const title=typeof args.title==="string"?args.title.trim().slice(0,200):"",taskType=typeof args.task_type==="string"?args.task_type:"";
+      const allowed=["analysis","data_analysis","code_review","code_change","translation_migration","command","deployment","model_training","rag_ingestion","app_build"];
+      const projectId=typeof args.project_id==="string"?args.project_id:null,context=args.input_context&&typeof args.input_context==="object"&&!Array.isArray(args.input_context)?args.input_context:{};
+      if(title.length<3||!allowed.includes(taskType))throw new Error("INVALID_TASK_REQUEST");
+      if(projectId&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(projectId))throw new Error("INVALID_PROJECT_ID");
+      const mode=({analysis:"read_only",data_analysis:"read_only",code_review:"plan_diff",code_change:"scoped_write",translation_migration:"scoped_write",command:"scoped_write",deployment:"scoped_write",model_training:"scoped_write",rag_ingestion:"scoped_write",app_build:"scoped_write"} as Record<string,string>)[taskType];
+      const {data,error}=await admin.schema("sumaf_ai").rpc("create_task_request",{p_workspace_id:workspace.id,p_user_id:userData.user.id,p_project_id:projectId,p_title:title,p_task_type:taskType,p_execution_mode:mode,p_input_context:scrub(context)});
+      if(error)throw new Error("TASK_CREATE_FAILED_"+(error.code??"UNKNOWN"));
+      result={ok:true,...(data as Record<string,unknown>),execution_status:"queued_or_approval_required",execution_claimed:false,note:"Task record created; code has not been run."};status="succeeded";
+     }
+    }catch(e){result={ok:false,code:String((e as Error)?.message??"TOOL_FAILED").slice(0,120)};status="failed";}
+    toolAudit.push({tool_name:fn??"unknown",status,latency_ms:Date.now()-t0});
+    if(["web_search","map_lookup","queue_task","list_projects","runtime_status"].includes(fn)){
+     await admin.schema("sumaf_ai").from("tool_invocations").insert({workspace_id:workspace.id,user_id:userData.user.id,trace_id:traceId,tool_name:fn,status,input:scrub(args),result:scrub(result),latency_ms:Date.now()-t0});
+    }
+    toolMessages.push({role:"tool",tool_call_id:callId,content:JSON.stringify(result).slice(0,10000)});
+   }
+   try{
+    const follow=await fetch("https://openrouter.ai/api/v1/chat/completions",{method:"POST",signal:AbortSignal.timeout(45000),headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json","X-Title":"SUMAF AI Orchestration"},body:JSON.stringify({model:modelForRequest,messages:[{role:"system",content:systemPrompt},...messages,(payload as any).choices[0].message,...toolMessages],max_tokens:Math.min(4096,Math.max(64,Number(body.max_tokens)||2048)),temperature:0.2})});
+    const followPayload=await follow.json().catch(()=>({}));
+    if(follow.ok&&(followPayload as any)?.choices?.[0]?.message?.content){(payload as any).choices[0]=(followPayload as any).choices[0];(payload as any).usage=(followPayload as any).usage??(payload as any).usage;}
+    else (payload as any).choices[0]={message:{content:"استُدعيت الأداة، لكن تعذرت صياغة الرد النهائي. لم يتم افتراض نجاح أي عملية."}};
+   }catch{(payload as any).choices[0]={message:{content:"استُدعيت الأداة، لكن تعذر إكمال الرد النهائي. لم يتم افتراض نجاح أي عملية."}};}
+  }
+  const choice=(payload as any)?.choices?.[0],reply=choice?.message?.content;
+  if(typeof reply!=="string")return json(502,{ok:false,code:"LLM_INVALID_RESPONSE",trace_id:traceId});
+  const usage=(payload as any)?.usage??{};
+  await admin.schema("sumaf_ai").from("telemetry_events").insert({workspace_id:workspace.id,model_name:"sumaf-core",model_version:"2026-12-22",feature_schema_version:"chat-v1",event_type:"inference",trace_id:traceId,metrics:{latency_ms:Date.now()-started,input_tokens:Number(usage.prompt_tokens)||0,output_tokens:Number(usage.completion_tokens)||0,total_tokens:Number(usage.total_tokens)||0,input_chars:messages.reduce((n,x)=>n+x.content.length,0),user_message_chars:messages.filter(x=>x.role==="user").reduce((n,x)=>n+x.content.length,0),message_count:messages.length},dimensions:{provider:"openrouter",model:modelForRequest,modality:"text",agent_id:agent?.id??null}});
+  await admin.schema("sumaf_ai").from("runtime_services").update({status:"healthy",last_health_check:new Date().toISOString(),config:{secret_configured:true,secret_name:"OPENROUTER_API_KEY",smoke_test:"passed",provider:"openrouter",model:"openai/gpt-4o-mini",last_trace_id:traceId}}).eq("workspace_id",workspace.id).eq("service_key","llm_inference");
+  return json(200,{ok:true,trace_id:traceId,provider:"openrouter",model:modelForRequest,model_version:"2026-12-22",identity:"SUMAF AI",agent:agent?{id:agent.id,name:agent.name}:null,reply,tool_invocations:toolAudit,usage:{input_tokens:Number(usage.prompt_tokens)||0,output_tokens:Number(usage.completion_tokens)||0,total_tokens:Number(usage.total_tokens)||0},latency_ms:Date.now()-started});
+ }
+ if(req.method==="POST")return json(403,{ok:false,code:"READ_ONLY_MODE",message:"This gateway does not execute writes, commands, training or deployments."});
+ return json(404,{ok:false,code:"NOT_FOUND"});
+});
