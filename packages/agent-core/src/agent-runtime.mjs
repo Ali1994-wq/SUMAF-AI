@@ -1,6 +1,6 @@
 export function classifyRequestIntent(input) {
   const text = String(input ?? "").toLowerCase();
-  if (/(?:\b(?:sql|database|schema|migration|query)\b|قاعدة بيانات|قواعد البيانات|استعلام|ترحيل|مخطط قاعدة)/i.test(text)) return "database";
+  if (/(?:\b(?:sql|database|postgres|postgresql|schema|migration|query)\b|قاعدة بيانات|قواعد البيانات|استعلام|ترحيل|مخطط قاعدة)/i.test(text)) return "database";
   if (/(?:\b(?:debug|fix|refactor|edit|modify|insert|remove|delete|code|coding|build|test)\b|إصلاح|تصحيح|تعديل|أضف|اضف|احذف|حذف|إدراج|أدرج|كود|برمجة|اختبار)/i.test(text)) return "code";
   if (/(?:\b(?:deploy|hosting|release|publish)\b|نشر|استضافة|إطلاق)/i.test(text)) return "deployment";
   if (/(?:\b(?:research|search|investigate|compare)\b|بحث|ابحث|تحقق|قارن|مصادر)/i.test(text)) return "research";
@@ -67,6 +67,7 @@ export async function runAgentLoop({ messages, tools, invoke, executeTool, audit
       } catch {
         args = {};
       }
+      const toolStarted = Date.now();
       let execution = await executeTool(name, args);
       let attempts = 1;
       if (retryReadOnly && execution?.retryable === true && execution?.readOnly === true) {
@@ -75,7 +76,7 @@ export async function runAgentLoop({ messages, tools, invoke, executeTool, audit
       }
       const result = execution?.result && typeof execution.result === "object" ? execution.result : { ok: false, code: "INVALID_TOOL_RESULT" };
       const status = ["succeeded", "failed", "blocked"].includes(execution?.status) ? execution.status : (result.ok ? "succeeded" : "failed");
-      const entry = { tool_name: name, status, attempts, round: rounds + 1 };
+      const entry = { tool_name: name, status, attempts, round: rounds + 1, latency_ms: Date.now() - toolStarted };
       toolAudit.push(entry);
       await audit({ ...entry, input: args, result });
       transcript.push({ role: "tool", tool_call_id: callId, content: JSON.stringify(result).slice(0, 12000) });
