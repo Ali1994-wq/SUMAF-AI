@@ -45,7 +45,7 @@ test("main screen keeps chat simple and removes workspace panels", () => {
   assert.ok(source.includes('jpg:"image/jpeg",jpeg:"image/jpeg",png:"image/png"'));
   assert.match(source, /حجم المرفق يتجاوز 5MB/);
   assert.match(source, /ATTACHMENT_TOO_LARGE/);
-  assert.match(source, /extractPdfText\(file\)/);
+  assert.match(source, /extractPdfText\(file,/);
   assert.match(source, /\\.pdf\$/i);
   assert.match(pdfHelper, /MAX_PDF_BYTES = 5 \* 1024 \* 1024/);
   assert.match(pdfHelper, /MAX_PDF_PAGES = 20/);
