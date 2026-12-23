@@ -31,6 +31,7 @@ test("main screen keeps chat simple and removes workspace panels", () => {
   assert.match(voiceWorker, /Xenova\/whisper-tiny/);
   assert.match(voiceWorker, /automatic-speech-recognition/);
   assert.match(voiceWorker, /device: "wasm"/);
+  assert.match(voiceWorker, /00ead4754424f1696e396b7d9165a4aaef45187a/);
   assert.doesNotMatch(source, /openai\/gpt-audio|audio:\{data:/);
   assert.match(gateway, /AUDIO_INPUT_NOT_SUPPORTED/);
   assert.doesNotMatch(gateway, /gpt-audio|input_audio|messagesForModel/);
@@ -55,11 +56,14 @@ test("main screen keeps chat simple and removes workspace panels", () => {
   for (const app of ["Supabase","GitHub","Google Drive","OneDrive","Canva","Airtable","Asana","Jira","MEGA Cloud","Vercel","Cloudflare","Stripe","OpenAI","OpenRouter","Hugging Face","Notion","Slack","Discord","Dropbox","Figma","GitLab","Bitbucket","Linear"]) assert.ok(source.includes(app), `missing integration ${app}`);
   assert.match(source, /connectApiIntegration/);
   assert.match(source, /disconnectApiIntegration/);
+  assert.match(source, /unlinkIdentity/);
+  assert.match(source, /disconnectOAuthIdentity/);
   assert.match(source, /IntegrationIcon/);
   assert.match(api, /sumaf-ai-integrations/);
   assert.match(source, /savePreferences/);
   assert.match(source, /changePassword/);
   assert.match(source, /changeEmail/);
+  assert.match(source, /clearVoiceModelCache/);
   assert.match(source, /clearVoiceModelCache/);
   assert.match(source, /deleteAllChats/);
   assert.match(source, /preferences\.saveHistory/);
@@ -83,6 +87,7 @@ test("main screen keeps chat simple and removes workspace panels", () => {
   assert.match(integrationSecurityMigration, /revoke all on sumaf_ai\.integration_connections from anon,authenticated/);
   assert.match(integrationSecurityMigration, /grant all on sumaf_ai\.integration_connections to service_role/);
   assert.match(integrations, /verifyCredential/);
+  assert.match(integrations, /user\/repos\?per_page=1/);
   assert.match(integrations, /store_integration_secret/);
   assert.match(integrations, /PROVIDER_AUTH_FAILED/);
   assert.match(integrations, /google_drive/);
