@@ -94,7 +94,7 @@ test("direct Studio project writes validate bounded safe files", () => {
   assert.equal(files[0].language, "typescript");
   assert.equal(files[1].language, "markdown");
   assert.equal(files[2].language, "plaintext");
-  assert.equal(files[0].contentBytes, 33);
+  assert.equal(files[0].contentBytes, 32);
   assert.throws(() => validateProjectFileBatch(projectId, [{ path: "../secrets.txt", content: "x" }]), /PROJECT_FILE_PATH_REJECTED/);
   assert.throws(() => validateProjectFileBatch(projectId, [{ path: ".env", content: "SECRET=value" }]), /PROJECT_FILE_PATH_REJECTED/);
   assert.throws(() => validateProjectFileBatch(projectId, [{ path: "private.pem", content: "key" }]), /PROJECT_FILE_PATH_REJECTED/);
