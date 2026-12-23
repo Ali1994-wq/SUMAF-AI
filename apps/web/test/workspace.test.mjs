@@ -52,7 +52,7 @@ test("main screen keeps chat simple and removes workspace panels", () => {
   assert.match(pdfHelper, /MAX_EXTRACTED_CHARS = 18000/);
   assert.match(pdfHelper, /pdfjs-dist@\$\{PDFJS_VERSION\}\/build/);
   assert.match(pdfHelper, /TESSERACT_VERSION = "6.0.1"/);
-  assert.match(pdfHelper, /createWorker\("ara\\+eng"/);
+  assert.match(pdfHelper, /tesseract\.createWorker\("ara\+eng"/);
   assert.match(pdfHelper, /extractScannedPdfText/);
   assert.match(pdfHelper, /MAX_OCR_PAGES = 5/);
   assert.match(pdfHelper, /extractImageText/);
