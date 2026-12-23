@@ -7,6 +7,7 @@ test("main screen keeps chat simple and removes workspace panels", () => {
   const api = readFileSync(new URL("../src/lib/api.ts", import.meta.url), "utf8");
   const styles = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
   const voiceWorker = readFileSync(new URL("../src/lib/voice-transcriber.worker.ts", import.meta.url), "utf8");
+  const pdfHelper = readFileSync(new URL("../src/lib/pdf-text.ts", import.meta.url), "utf8");
   const gateway = readFileSync(new URL("../../../supabase/functions/sumaf-ai-gateway/index.ts", import.meta.url), "utf8");
   const integrations = readFileSync(new URL("../../../supabase/functions/sumaf-ai-integrations/index.ts", import.meta.url), "utf8");
   const chatMigration = readFileSync(new URL("../../../supabase/migrations/20261223090000_sumaf_ai_chat_actions_and_user_preferences.sql", import.meta.url), "utf8");
@@ -42,7 +43,15 @@ test("main screen keeps chat simple and removes workspace panels", () => {
   assert.doesNotMatch(source, /Project Terminal|SUMAF PROJECT TERMINAL|runProjectTerminal|terminalCommand|terminalLines|work-terminal/);
   assert.match(source, /importProjectFiles/);
   assert.ok(source.includes('jpg:"image/jpeg",jpeg:"image/jpeg",png:"image/png"'));
-  assert.match(source, /حجم الصورة يتجاوز 5MB/);
+  assert.match(source, /حجم المرفق يتجاوز 5MB/);
+  assert.match(source, /ATTACHMENT_TOO_LARGE/);
+  assert.match(source, /extractPdfText\(file\)/);
+  assert.match(source, /\\.pdf\$/i);
+  assert.match(pdfHelper, /MAX_PDF_BYTES = 5 \* 1024 \* 1024/);
+  assert.match(pdfHelper, /MAX_PDF_PAGES = 20/);
+  assert.match(pdfHelper, /MAX_EXTRACTED_CHARS = 18000/);
+  assert.match(pdfHelper, /pdfjs-dist@\$\{PDFJS_VERSION\}\/build/);
+  assert.match(pdfHelper, /OCR غير مدعوم حالياً/);
   assert.match(source, /imageMimeByType/);
   assert.match(source, /file.type\|\|""/);
   assert.match(source, /imageMimeByExt\[ext\]\|\|imageMimeByType/);
