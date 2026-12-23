@@ -74,7 +74,13 @@ test("main screen keeps chat simple and removes workspace panels", () => {
   assert.match(integrationsMigration, /delete_integration_secret/);
   assert.match(integrations, /verifyCredential/);
   assert.match(integrations, /store_integration_secret/);
-  assert.match(integrations, /PROVIDER_AUTH_FAILED/);\n  assert.match(integrations, /google_drive/);\n  assert.match(integrations, /onedrive/);\n  assert.match(integrations, /api.canva.com/);\n  assert.match(integrations, /api.airtable.com/);\n  assert.match(integrations, /app.asana.com/);\n  assert.match(integrations, /atlassian.net/);
+  assert.match(integrations, /PROVIDER_AUTH_FAILED/);
+  assert.match(integrations, /google_drive/);
+  assert.match(integrations, /onedrive/);
+  assert.match(integrations, /api.canva.com/);
+  assert.match(integrations, /api.airtable.com/);
+  assert.match(integrations, /app.asana.com/);
+  assert.match(integrations, /atlassian.net/);
   assert.match(source, /INTEGRATION_CATALOG/);
   assert.match(source, /menu-trigger/);
   assert.match(source, /setMenuSection\("history"\)/);
