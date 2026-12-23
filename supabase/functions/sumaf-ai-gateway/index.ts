@@ -259,10 +259,10 @@ Deno.serve(async(req:Request)=>{
  const auth=createClient(supabaseUrl,anonKey,{auth:{persistSession:false,autoRefreshToken:false},global:{headers:{Authorization:`Bearer ${token}`}}});
  const {data:userData,error:authError}=await auth.auth.getUser(token);
  if(authError||!userData.user)return json(401,{ok:false,code:"INVALID_SESSION"});
- const {data:membership,error:membershipError}=await admin.schema("sumaf_ai").from("memberships").select("role,status").eq("user_id",userData.user.id).maybeSingle();
- if(membershipError||!membership||membership.status!=="active")return json(403,{ok:false,code:"SUMAF_MEMBERSHIP_REQUIRED"});
  const {data:workspace,error:workspaceError}=await admin.schema("sumaf_ai").from("workspaces").select("id,name,slug").eq("slug","sumaf-ai").single();
  if(workspaceError||!workspace)return json(503,{ok:false,code:"WORKSPACE_NOT_READY"});
+ const {data:membership,error:membershipError}=await admin.schema("sumaf_ai").from("memberships").select("role,status").eq("user_id",userData.user.id).eq("workspace_id",workspace.id).eq("status","active").maybeSingle();
+ if(membershipError||!membership)return json(403,{ok:false,code:"SUMAF_WORKSPACE_MEMBERSHIP_REQUIRED"});
 
  const isAdmin=["owner","admin"].includes(membership.role);
  // Owner/admin-only one-time worker credential provisioning. The raw token is returned once and never stored.
