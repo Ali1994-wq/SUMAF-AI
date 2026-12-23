@@ -104,3 +104,56 @@ test("agent caps tool work and performs a no-tools final response", async () => 
   assert.equal(result.toolCallCount, 1);
   assert.equal(result.payload.choices[0].message.content, "بلغ حد التنفيذ.");
 });
+
+
+test("gateway executes repeated tool rounds and retains tool schemas for every follow-up", async () => {
+  const gateway = (await import("node:fs")).readFileSync(new URL("../../../supabase/functions/sumaf-ai-gateway/index.ts", import.meta.url), "utf8");
+  assert.match(gateway, /while\(Array\.isArray\(toolCalls\)&&toolCalls\.length&&round<5&&toolCallCount<16\)/);
+  assert.match(gateway, /tools:availableTools,tool_choice:"auto"/);
+  assert.match(gateway, /AGENT_TOOL_BUDGET_REACHED/);
+  assert.match(gateway, /agent_rounds:round,tool_call_count:toolCallCount/);
+});
+
+test("project RAG indexes file content, imports and symbols and is searchable", async () => {
+  const { readFileSync } = await import("node:fs");
+  const migration = readFileSync(new URL("../../../supabase/migrations/20261223133000_sumaf_ai_project_rag_and_mcp_registry.sql", import.meta.url), "utf8");
+  const gateway = readFileSync(new URL("../../../supabase/functions/sumaf-ai-gateway/index.ts", import.meta.url), "utf8");
+  assert.match(migration, /project_file_chunks/);
+  assert.match(migration, /project_file_index/);
+  assert.match(migration, /search_vector tsvector/);
+  assert.match(migration, /project_files_index_after_write/);
+  assert.match(migration, /on delete cascade/);
+  assert.match(gateway, /search_project_context/);
+  assert.match(gateway, /textSearch\("search_vector"/);
+});
+
+test("MCP connectors require a verified provider, explicit tool grants, and audit events", async () => {
+  const { readFileSync } = await import("node:fs");
+  const gateway = readFileSync(new URL("../../../supabase/functions/sumaf-ai-gateway/index.ts", import.meta.url), "utf8");
+  const migration = readFileSync(new URL("../../../supabase/migrations/20261223133000_sumaf_ai_project_rag_and_mcp_registry.sql", import.meta.url), "utf8");
+  const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
+  assert.match(gateway, /VERIFIED_PROVIDER_CONNECTION_REQUIRED/);
+  assert.match(gateway, /MCP_TOOL_NOT_GRANTED/);
+  assert.match(gateway, /mcp\.permission\.granted/);
+  assert.match(gateway, /MCP_WRITE_REQUIRES_APPROVAL/);
+  assert.match(migration, /mcp_tool_permissions/);
+  assert.match(migration, /access_mode in \('read','write'\)/);
+  assert.match(app, /تفعيل MCP/);
+  assert.match(app, /منح قراءة/);
+});
+
+test("studio writes and deletes are persisted then reloaded before success is reported", async () => {
+  const { readFileSync } = await import("node:fs");
+  const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
+  const start = app.indexOf("async function applyStudioRequest");
+  const end = app.indexOf("async function transcribeVoice", start);
+  const studio = app.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.match(studio, /project_files"\)\.update\(base\)/);
+  assert.match(studio, /project_files"\)\.insert\(/);
+  assert.match(studio, /project_files"\)\.delete\(\)/);
+  assert.match(studio, /const refreshed=await loadProjectFiles/);
+  assert.match(studio, /persisted\.content!==changed\.content/);
+  assert.match(studio, /remainingDeleted\.length/);
+  assert.doesNotMatch(studio, /queue_task|create_task_request/);
+});
