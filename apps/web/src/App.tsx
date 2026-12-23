@@ -5,6 +5,7 @@ import { extractImageText, extractPdfText, type OcrProgress } from "./lib/pdf-te
 import { configurationReady, fetchPublicRepoSnapshot, gateway, loadProjectFiles, loadProjects, loadWorkspaces, supabase, type ChatMessage, type InferenceResponse, type Project, type ProjectFile, type Workspace, type AndroidBuildJob, createAndroidBuild, getAndroidBuild, loadLatestAndroidBuild, type VideoGenerationJob, type MegaConnection, createVideoGeneration, getVideoGeneration, prepareMegaConnection, getMegaConnection, loadLatestVideoGeneration, searchWeb, searchImages, generateImage, type ImageSearchResult, loadIntegrationConnections, connectApiIntegration, disconnectApiIntegration, loadRemoteDevices, requestLocalDeviceTask, type LocalDeviceCommand, type RemoteDevice, type RemoteWorker, type IntegrationConnection } from "./lib/api";
 
 import { parseGeneratedProjectFiles } from "./lib/project-generator";
+import { getProjectTemplate } from "./lib/project-templates";
 
 function attachmentKey(file:File){return file.name+":"+file.size+":"+file.lastModified;}
 function displayMessageText(value:string){return value.split(/(\`\`\`[\s\S]*?\`\`\`)/g).map((part,index)=>{if(index%2!==0)return part;return part.replace(/\\r\\n/g,"\n").replace(/\\n/g,"\n").replace(/\\t/g,"\t").replace(/(^|\s)\/n(?=\s|$)/g,"\n").replace(/(?:\/n)+$/g,"");}).join("");}
