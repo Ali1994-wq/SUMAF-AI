@@ -98,7 +98,7 @@ The first server implementation intentionally enables only the providers whose c
 
 - Google Drive (Google OAuth; confidential web client)
 - OneDrive (Microsoft identity platform; confidential web client)
-- Slack (OAuth v2; PKCE must be enabled in the Slack app configuration)
+- Slack (OAuth v2; PKCE must be enabled in the Slack app configuration; read-only channel scope)
 - Dropbox (OAuth code + PKCE public-client flow)
 - Zoom (OAuth code + PKCE public-client flow)
 - Spotify (Authorization Code with PKCE)
@@ -108,7 +108,7 @@ GitHub remains on the existing fine-grained personal access token path in this p
 The new function expects server-side environment variables:
 - `SUMAF_OAUTH_GOOGLE_DRIVE_CLIENT_ID` and `SUMAF_OAUTH_GOOGLE_DRIVE_CLIENT_SECRET`
 - `SUMAF_OAUTH_ONEDRIVE_CLIENT_ID` and `SUMAF_OAUTH_ONEDRIVE_CLIENT_SECRET`
-- `SUMAF_OAUTH_SLACK_CLIENT_ID` and `SUMAF_OAUTH_SLACK_CLIENT_SECRET`
+- `SUMAF_OAUTH_SLACK_CLIENT_ID` (Slack app must have PKCE enabled; no client secret is sent in the PKCE exchange)
 - `SUMAF_OAUTH_DROPBOX_CLIENT_ID`
 - `SUMAF_OAUTH_ZOOM_CLIENT_ID`
 - `SUMAF_OAUTH_SPOTIFY_CLIENT_ID`
