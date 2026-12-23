@@ -16,14 +16,18 @@ It does not accept arbitrary shell strings, arbitrary executable paths, user-sup
 
 ## Local setup
 
-Keep `worker.token` outside source control and set permissions to 0600. The worker uses the project gateway URL and a scoped opaque token. The database stores only the token hash.
+Keep `worker.token` in this directory, outside source control, and set permissions to 0600. The worker uses the project gateway URL and a scoped opaque token. The database stores only the token hash.
 
-Start with:
+From the repository root:
 
 ```bash
+cd apps/termux-worker
 python -m py_compile worker.py
+python -m unittest discover -s . -p 'test_*.py'
 bash start-worker.sh
 bash worker-status.sh
 ```
+
+The start, stop, and status scripts resolve their files relative to their own location; they no longer assume that the repository is installed directly in Termux's home directory.
 
 The worker is intended to remain running in Termux. Android battery management may suspend it; disable battery optimization for Termux if continuous polling is required.

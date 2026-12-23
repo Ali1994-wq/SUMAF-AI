@@ -38,6 +38,13 @@ jobs:
         run: pnpm --filter @sumaf-ai/gateway test
       - name: Test MEGA storage provider
         run: pnpm --filter @sumaf-ai/storage test
+      - name: Test Termux worker safe handlers
+        run: |
+          python -m py_compile apps/termux-worker/worker.py
+          python -m unittest discover -s apps/termux-worker -p 'test_*.py'
+          bash -n apps/termux-worker/start-worker.sh
+          bash -n apps/termux-worker/stop-worker.sh
+          bash -n apps/termux-worker/worker-status.sh
       - name: Lint MEGA storage provider
         run: pnpm --filter @sumaf-ai/storage lint
       - name: Typecheck and build web workspace
