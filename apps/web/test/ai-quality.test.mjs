@@ -16,6 +16,9 @@ const qualityCases = [
   ["Fix the failing unit test and refactor the parser", "code"],
   ["Deploy the app to production", "deployment"],
   ["Create a project website with authentication", "project"],
+  ["Build a website for a logistics company", "project"],
+  ["Build an inventory management app", "project"],
+  ["Build and run the unit tests for this parser", "code"],
   ["Research the latest MCP protocol changes", "research"]
 ];
 
