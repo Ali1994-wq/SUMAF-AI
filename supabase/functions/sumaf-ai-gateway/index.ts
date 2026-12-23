@@ -662,7 +662,7 @@ Deno.serve(async(req:Request)=>{
    "Ask at most one focused clarification only when an essential detail prevents a useful answer. Otherwise make a reasonable, explicitly stated assumption and proceed.",
    "For coding and project work, inspect the existing project context before proposing changes; preserve unrelated files and explain exactly what changed and what remains untested.",
    "Classify requests as conversation/research, project or website generation, file/code editing, SQL/schema generation, live database migration, connected-platform operation, deployment, or local-device execution.",
-   "For ordinary Studio project creation and file generation or editing, use create_project and write_project_files so changes appear directly in Studio. For local Termux file operations, use queue_task with workspace_operation and a real project_id; for local tests, builds and package commands use project_command, which requires server-side approval. Destructive local file operations use workspace_destructive and require approval. Never provide an absolute root or approval flag. For connected external apps, use only registered MCP tools with explicit per-tool grants; read tools may execute directly, while write tools create an approval request and execute once after an administrator approves.",
+   "For ordinary Studio project creation and file generation or editing, use create_project and write_project_files so changes appear directly in Studio. For local Termux file operations, use queue_task with workspace_operation and a real project_id; for local tests, builds and package commands use project_command, which requires server-side approval. Destructive local file operations use workspace_destructive and require approval. Never provide an absolute root or approval flag. For API-token apps connected in SUMAF authentication, use integration_api_request with a provider and relative API path; GET reads execute directly, while POST/PUT/PATCH/DELETE are queued and executed only after administrator approval. Use MCP tools only when a server is separately registered. Never reuse ChatGPT connector credentials or invent external hosts.",
    "For SQL generation, return safe PostgreSQL migration content and explain assumptions. Never claim generated SQL was applied. Never run DDL or DML against a live database through model output or a browser client.",
    "Only use a provider integration when it is connected for this user and workspace and its verified scopes cover the requested action. If no compatible integration exists, explain the missing connection and provide a safe SQL/file artifact or setup instructions.",
    "Sensitive, destructive, permission-changing, secret, production migration, and deployment operations require explicit approval and trusted server-side enforcement. Never expose tokens, service-role keys, or secrets to the model or browser.",
@@ -684,7 +684,8 @@ Deno.serve(async(req:Request)=>{
    {type:"function",function:{name:"list_integrations",description:"List verified connected integrations and their granted scopes. Never returns credentials.",parameters:{type:"object",properties:{},additionalProperties:false}}},
    {type:"function",function:{name:"search_project_context",description:"Search indexed project files and file relationships. Use before answering or editing an existing project.",parameters:{type:"object",properties:{project_id:{type:"string"},query:{type:"string"}},required:["project_id","query"],additionalProperties:false}}},
    {type:"function",function:{name:"mcp_list_tools",description:"Discover explicitly granted tools on registered MCP servers.",parameters:{type:"object",properties:{},additionalProperties:false}}},
-   {type:"function",function:{name:"mcp_call_tool",description:"Call a granted MCP tool. Read tools execute directly; write tools create an approval request.",parameters:{type:"object",properties:{server_id:{type:"string"},tool_name:{type:"string"},arguments:{type:"object"}},required:["server_id","tool_name","arguments"],additionalProperties:false}}}
+   {type:"function",function:{name:"mcp_call_tool",description:"Call a granted MCP tool. Read tools execute directly; write tools create an approval request.",parameters:{type:"object",properties:{server_id:{type:"string"},tool_name:{type:"string"},arguments:{type:"object"}},required:["server_id","tool_name","arguments"],additionalProperties:false}}},
+   {type:"function",function:{name:"integration_api_request",description:"Use an API credential already connected in SUMAF's authentication page. The provider base URL and authorization header are selected server-side; provide only a relative API path. GET requests execute as reads. POST, PUT, PATCH and DELETE create an approval task and execute only after approval. Never include a host, token, password or secret in the request.",parameters:{type:"object",properties:{provider:{type:"string",enum:["supabase","github","vercel","cloudflare","stripe","openai","openrouter","huggingface","notion","slack","discord","dropbox","figma","gitlab","bitbucket","linear","google_drive","onedrive","canva","airtable","asana","jira"]},method:{type:"string",enum:["GET","POST","PUT","PATCH","DELETE"]},path:{type:"string"},query:{type:"object"},body:{type:"object"}},required:["provider","method","path"],additionalProperties:false}}}
   ];
   const initialConversation:Array<Record<string,unknown>>=[{role:"system",content:systemPrompt},...messages];
   const initialResponse=await fetch(apiEndpoint,{method:"POST",signal:AbortSignal.timeout(60000),headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json","X-Title":"SUMAF AI"},body:JSON.stringify({model:modelForRequest,messages:initialConversation,...(providerName==="openrouter"?{reasoning:{effort:reasoningEffort}}:{}),tools:availableTools,tool_choice:"auto",max_tokens:Math.min(4096,Math.max(64,Number(body.max_tokens)||2048)),temperature:Math.min(1.5,Math.max(0,Number(body.temperature??0.2)))})});
@@ -818,6 +819,28 @@ Deno.serve(async(req:Request)=>{
       }else{
        const response=await callMcp(server.endpoint_url,secret,"tools/call",{name:toolName,arguments:toolArgs});
        result={ok:true,provider:server.provider,tool_name:toolName,result:scrub(response)};status="succeeded";
+      }
+     }else if(fn==="integration_api_request"){
+      const requestInput=validateIntegrationApiInput(args as Record<string,unknown>);
+      if(requestInput.method==="GET"){
+       const response=await performIntegrationApiRequest(workspace.id,userData.user.id,requestInput as unknown as Record<string,unknown>);
+       result={...response,provider:requestInput.provider,method:requestInput.method,path:requestInput.path};
+       status=response.ok?"succeeded":"failed";
+      }else{
+       const {data:connection}=await admin.schema("sumaf_ai").from("integration_connections").select("status")
+        .eq("workspace_id",workspace.id).eq("user_id",userData.user.id).eq("provider",requestInput.provider).maybeSingle();
+       if(connection?.status!=="connected")throw new Error("INTEGRATION_NOT_CONNECTED");
+       const {data:credential}=await admin.schema("sumaf_ai").rpc("read_integration_secret",{p_workspace_id:workspace.id,p_user_id:userData.user.id,p_provider:requestInput.provider});
+       if(typeof credential!=="string"||credential.length<8)throw new Error("INTEGRATION_CREDENTIAL_UNAVAILABLE");
+       const title=(requestInput.provider+" "+requestInput.method+" "+requestInput.path).slice(0,200);
+       const {data:task,error:taskError}=await admin.schema("sumaf_ai").rpc("create_task_request",{
+        p_workspace_id:workspace.id,p_user_id:userData.user.id,p_project_id:null,p_title:title,
+        p_task_type:"command",p_execution_mode:"scoped_write",
+        p_input_context:{integration_api_request:requestInput}
+       });
+       if(taskError)throw new Error("INTEGRATION_APPROVAL_REQUEST_FAILED");
+       result={ok:true,approval_required:true,provider:requestInput.provider,method:requestInput.method,path:requestInput.path,approval_task:task};
+       status="succeeded";
       }
      }else if(fn==="queue_task"){
       const title=typeof args.title==="string"?args.title.trim().slice(0,200):"",taskType=typeof args.task_type==="string"?args.task_type:"";
