@@ -1,4 +1,4 @@
-const PDFJS_VERSION = "4.10.38";
+const PDFJS_VERSION = "6.5.438";
 const MAX_PDF_BYTES = 5 * 1024 * 1024;
 const MAX_PDF_PAGES = 20;
 const MAX_EXTRACTED_CHARS = 18000;
@@ -24,9 +24,9 @@ async function loadPdfJs(): Promise<PdfJsModule> {
   if (!pdfJsPromise) {
     pdfJsPromise = (async () => {
       const base = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_VERSION}/build/`;
-      const moduleUrl = base + "pdf.min.mjs";
+      const moduleUrl = base + "pdf.mjs";
       const pdfjs = (await import(/* @vite-ignore */ moduleUrl)) as PdfJsModule;
-      pdfjs.GlobalWorkerOptions.workerSrc = base + "pdf.worker.min.mjs";
+      pdfjs.GlobalWorkerOptions.workerSrc = base + "pdf.worker.mjs";
       return pdfjs;
     })().catch((error) => {
       pdfJsPromise = null;
