@@ -498,7 +498,7 @@ export default function App() {
       if(saved.error)throw saved.error;
     }
     const refreshed=await loadProjectFiles(client,workspaceId,targetProjectId);
-    if(targetProjectId===projectId){setFiles(refreshed);setSelectedPath(files[0]?.path||"");setStudioView("editor");}
+    setProjectId(targetProjectId);setFiles(refreshed);setSelectedPath(files[0]?.path||refreshed[0]?.path||"");setStudioView("editor");
     return {count:files.length,result};
   }
   async function applyStudioRequest(e?:FormEvent,requestOverride?:string):Promise<string|null>{
