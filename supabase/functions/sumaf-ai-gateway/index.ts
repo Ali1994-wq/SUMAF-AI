@@ -19,6 +19,74 @@ async function callMcp(endpoint:string,token:string,method:string,params:Record<
  return await mcpResponse(await send({jsonrpc:"2.0",id:crypto.randomUUID(),method,params}));
 }
 
+const INTEGRATION_API_BASES:Record<string,string>={
+ supabase:"https://api.supabase.com/v1",github:"https://api.github.com",vercel:"https://api.vercel.com",
+ cloudflare:"https://api.cloudflare.com/client/v4",stripe:"https://api.stripe.com/v1",openai:"https://api.openai.com/v1",
+ openrouter:"https://openrouter.ai/api/v1",huggingface:"https://huggingface.co/api",notion:"https://api.notion.com/v1",
+ slack:"https://slack.com/api",discord:"https://discord.com/api/v10",dropbox:"https://api.dropboxapi.com/2",
+ figma:"https://api.figma.com/v1",gitlab:"https://gitlab.com/api/v4",bitbucket:"https://api.bitbucket.org/2.0",
+ linear:"https://api.linear.app",google_drive:"https://www.googleapis.com/drive/v3",onedrive:"https://graph.microsoft.com/v1.0",
+ canva:"https://api.canva.com/rest/v1",airtable:"https://api.airtable.com/v0",asana:"https://app.asana.com/api/1.0"
+};
+const INTEGRATION_PROVIDERS=new Set([...Object.keys(INTEGRATION_API_BASES),"jira"]);
+function integrationApiConfig(provider:string,token:string){
+ let base=INTEGRATION_API_BASES[provider]||"";
+ const headers:Record<string,string>={Accept:"application/json"};
+ if(provider==="jira"){
+  const [baseUrl,login]=token.split("|",2);const [email,apiToken]=String(login||"").split(":",2);
+  let parsed:URL;try{parsed=new URL(baseUrl);}catch{throw new Error("JIRA_BASE_URL_INVALID");}
+  if(parsed.protocol!=="https:"||!/^([a-z0-9-]+\.)?atlassian\.net$/i.test(parsed.hostname)||!email||!apiToken)throw new Error("JIRA_CREDENTIAL_FORMAT_INVALID");
+  base=parsed.origin;headers.Authorization="Basic "+btoa(email+":"+apiToken);
+ }else if(provider==="stripe")headers.Authorization="Basic "+btoa(token+":");
+ else if(provider==="figma")headers["X-Figma-Token"]=token;
+ else if(provider==="gitlab")headers["PRIVATE-TOKEN"]=token;
+ else if(provider==="linear")headers.Authorization=token;
+ else if(provider==="discord")headers.Authorization=token.startsWith("Bot ")?token:"Bot "+token;
+ else if(provider==="bitbucket"&&token.includes(":"))headers.Authorization="Basic "+btoa(token);
+ else headers.Authorization="Bearer "+token;
+ if(provider==="notion")headers["Notion-Version"]="2022-06-28";
+ return {base,headers};
+}
+function validateIntegrationApiInput(input:Record<string,unknown>){
+ const provider=String(input.provider||""),method=String(input.method||"").toUpperCase(),path=String(input.path||"");
+ if(!INTEGRATION_PROVIDERS.has(provider))throw new Error("INTEGRATION_PROVIDER_UNSUPPORTED");
+ if(!["GET","POST","PUT","PATCH","DELETE"].includes(method))throw new Error("INTEGRATION_METHOD_UNSUPPORTED");
+ if(!path.startsWith("/")||path.startsWith("//")||path.length<2||path.length>512||path.includes("?")||path.includes("#")||path.includes("\\\\")||path.includes("://"))throw new Error("INTEGRATION_PATH_INVALID");
+ let decoded:string;try{decoded=decodeURIComponent(path);}catch{throw new Error("INTEGRATION_PATH_INVALID");}
+ if(decoded.split("/").some(part=>part==="."||part==="..")||/[\\u0000-\\u001f]/.test(decoded))throw new Error("INTEGRATION_PATH_INVALID");
+ const query=input.query===undefined?{}:input.query;
+ if(!query||typeof query!=="object"||Array.isArray(query))throw new Error("INTEGRATION_QUERY_INVALID");
+ const body=input.body===undefined?undefined:input.body;
+ if(body!==undefined&&(!body||typeof body!=="object"||Array.isArray(body)||new TextEncoder().encode(JSON.stringify(body)).length>100000))throw new Error("INTEGRATION_BODY_INVALID");
+ if(method==="GET"&&body!==undefined)throw new Error("GET_BODY_NOT_ALLOWED");
+ return {provider,method,path,query:query as Record<string,unknown>,body};
+}
+async function performIntegrationApiRequest(workspaceId:string,userId:string,input:Record<string,unknown>){
+ const request=validateIntegrationApiInput(input);
+ const {data:connection,error:connectionError}=await admin.schema("sumaf_ai").from("integration_connections")
+  .select("status").eq("workspace_id",workspaceId).eq("user_id",userId).eq("provider",request.provider).maybeSingle();
+ if(connectionError||connection?.status!=="connected")throw new Error("INTEGRATION_NOT_CONNECTED");
+ const {data:secret,error:secretError}=await admin.schema("sumaf_ai").rpc("read_integration_secret",{
+  p_workspace_id:workspaceId,p_user_id:userId,p_provider:request.provider
+ });
+ if(secretError||typeof secret!=="string"||secret.length<8)throw new Error("INTEGRATION_CREDENTIAL_UNAVAILABLE");
+ const config=integrationApiConfig(request.provider,secret);
+ if(!config.base)throw new Error("INTEGRATION_PROVIDER_UNSUPPORTED");
+ const url=new URL(config.base.replace(/\\/$/,"")+request.path);
+ for(const [key,value] of Object.entries(request.query)){
+  if(Array.isArray(value)){for(const item of value){if(["string","number","boolean"].includes(typeof item))url.searchParams.append(key,String(item));}}
+  else if(["string","number","boolean"].includes(typeof value))url.searchParams.set(key,String(value));
+  else throw new Error("INTEGRATION_QUERY_VALUE_INVALID");
+ }
+ const headers={...config.headers};
+ let body:string|undefined;
+ if(request.body!==undefined){headers["Content-Type"]="application/json";body=JSON.stringify(request.body);}
+ const response=await fetch(url.toString(),{method:request.method,headers,body,redirect:"error",signal:AbortSignal.timeout(20000)});
+ const raw=await response.text();
+ let data:unknown;try{data=JSON.parse(raw);}catch{data=raw.slice(0,120000);}
+ return {ok:response.ok,status:response.status,data,body_truncated:raw.length>120000};
+}
+
 const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info, x-device-token","Access-Control-Allow-Methods":"GET, POST, OPTIONS","Content-Type":"application/json","Cache-Control":"no-store"};
 const json=(status:number,body:Record<string,unknown>)=>new Response(JSON.stringify(body),{status,headers:cors});
 function scrub(v:unknown,d=0):unknown{if(d>5)return "[depth-limited]";if(typeof v==="string")return v.slice(0,2000);if(Array.isArray(v))return v.slice(0,30).map(x=>scrub(x,d+1));if(v&&typeof v==="object"){const o:Record<string,unknown>={};for(const[k,x]of Object.entries(v as Record<string,unknown>).slice(0,40))o[k]=/token|password|secret|api.?key|authorization|cookie|credential|email/i.test(k)?"[REDACTED]":scrub(x,d+1);return o;}if(typeof v==="number"||typeof v==="boolean"||v===null)return v;return String(v).slice(0,500);}
