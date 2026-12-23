@@ -12,7 +12,7 @@ begin
    where m.workspace_id is null and w.created_by = m.user_id;
   if v_workspace_count = 1 then
     update sumaf_ai.memberships
-       set workspace_id = (select min(id) from sumaf_ai.workspaces)
+       set workspace_id = (select id from sumaf_ai.workspaces order by created_at asc limit 1)
      where workspace_id is null;
   end if;
   if exists(select 1 from sumaf_ai.memberships where workspace_id is null) then
