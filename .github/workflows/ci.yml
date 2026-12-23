@@ -89,6 +89,30 @@ jobs:
           create table sumaf_ai.workspaces (id uuid primary key);
           create table sumaf_ai.projects (id uuid primary key);
           create table sumaf_ai.memberships (user_id uuid, status text, role text);
+          create table sumaf_ai.project_files (
+            id uuid primary key default gen_random_uuid(),
+            workspace_id uuid not null,
+            project_id uuid not null,
+            path text not null,
+            content text not null,
+            language text not null,
+            created_by uuid not null,
+            updated_by uuid not null,
+            created_at timestamptz not null default now(),
+            updated_at timestamptz not null default now()
+          );
+          create table sumaf_ai.tool_invocations (
+            id uuid primary key default gen_random_uuid(),
+            workspace_id uuid not null,
+            user_id uuid not null,
+            trace_id text not null,
+            tool_name text not null check (tool_name = any(array['web_search','map_lookup','queue_task','list_projects','runtime_status']::text[])),
+            status text not null check (status = any(array['succeeded','failed','blocked']::text[])),
+            input jsonb not null default '{}'::jsonb,
+            result jsonb not null default '{}'::jsonb,
+            latency_ms integer,
+            created_at timestamptz not null default now()
+          );
           create function sumaf_ai.is_active_member() returns boolean language sql stable as $function$ select false $function$;
           create function sumaf_ai.is_admin() returns boolean language sql stable as $function$ select false $function$;
           grant usage on schema sumaf_ai to authenticated, service_role;
@@ -220,6 +244,7 @@ jobs:
           psql -h localhost -U postgres -d sumaf_ai_ui_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261223100000_sumaf_ai_google_drive_and_onedrive_tokens.sql
           psql -h localhost -U postgres -d sumaf_ai_ui_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261223102000_sumaf_ai_expand_app_integration_catalog.sql
           psql -h localhost -U postgres -d sumaf_ai_ui_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261223103000_sumaf_ai_lock_integration_credentials_to_service_role.sql
+          psql -h localhost -U postgres -d sumaf_ai_ui_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261223133000_sumaf_ai_project_rag_and_mcp_registry.sql
           psql -h localhost -U postgres -d sumaf_ai_ui_test -v ON_ERROR_STOP=1 <<'SQL'
           do $$
           begin
@@ -235,5 +260,41 @@ jobs:
             if not exists (select 1 from information_schema.tables where table_schema='sumaf_ai' and table_name='integration_connections') then
               raise exception 'integration connections migration missing';
             end if;
+          end $$;
+          SQL
+      - name: Exercise project RAG indexing and MCP permission defaults
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d sumaf_ai_ui_test -v ON_ERROR_STOP=1 <<'SQL'
+          insert into auth.users(id) values ('00000000-0000-4000-8000-000000000001');
+          insert into sumaf_ai.workspaces(id) values ('00000000-0000-4000-8000-000000000002');
+          insert into sumaf_ai.projects(id) values ('00000000-0000-4000-8000-000000000003');
+          insert into sumaf_ai.project_files(id,workspace_id,project_id,path,content,language,created_by,updated_by)
+          values ('00000000-0000-4000-8000-000000000004','00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000003','src/main.ts','import { helper } from "./helper"; export function keepMe(){ return helper(); } const removeMe = true;','typescript','00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000001');
+          do $$
+          begin
+            if (select count(*) from sumaf_ai.project_file_chunks where file_id='00000000-0000-4000-8000-000000000004') < 1 then raise exception 'project file chunks were not created'; end if;
+            if not exists (select 1 from sumaf_ai.project_file_index where file_id='00000000-0000-4000-8000-000000000004' and 'keepMe'=any(symbols) and './helper'=any(imports)) then raise exception 'project file relationships were not indexed'; end if;
+          end $$;
+          update sumaf_ai.project_files set content='export function keepMe(){ return "updated"; } export function insertedHere(){ return true; }' where id='00000000-0000-4000-8000-000000000004';
+          do $$
+          begin
+            if not exists (select 1 from sumaf_ai.project_file_chunks where file_id='00000000-0000-4000-8000-000000000004' and content like '%insertedHere%') then raise exception 'updated project file was not re-indexed'; end if;
+            if exists (select 1 from sumaf_ai.project_file_chunks where file_id='00000000-0000-4000-8000-000000000004' and content like '%removeMe%') then raise exception 'removed code remains in project index'; end if;
+          end $$;
+          insert into sumaf_ai.mcp_servers(workspace_id,user_id,provider,endpoint_url)
+          values ('00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000001','github','https://api.githubcopilot.com/mcp/');
+          insert into sumaf_ai.mcp_tool_permissions(server_id,tool_name,access_mode)
+          select id,'repos.list','read' from sumaf_ai.mcp_servers where provider='github';
+          do $$
+          begin
+            if exists (select 1 from sumaf_ai.mcp_tool_permissions where tool_name='repos.list' and enabled=true) then raise exception 'MCP permissions must default deny'; end if;
+          end $$;
+          delete from sumaf_ai.project_files where id='00000000-0000-4000-8000-000000000004';
+          do $$
+          begin
+            if exists (select 1 from sumaf_ai.project_file_chunks where file_id='00000000-0000-4000-8000-000000000004') then raise exception 'deleted file chunks were not removed'; end if;
+            if exists (select 1 from sumaf_ai.project_file_index where file_id='00000000-0000-4000-8000-000000000004') then raise exception 'deleted file index was not removed'; end if;
           end $$;
           SQL
