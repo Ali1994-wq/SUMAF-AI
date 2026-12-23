@@ -6,7 +6,7 @@ const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
 const admin = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
 const authClient = createClient(SUPABASE_URL, ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
-const providers = new Set(["supabase","github","vercel","cloudflare","stripe","openai","openrouter","huggingface","notion","slack","discord","dropbox","figma","gitlab","bitbucket","linear","google_drive","onedrive","canva","airtable","asana","jira"]);\nconst MCP_ENDPOINTS:Record<string,string>={github:"https://api.githubcopilot.com/mcp/",supabase:"https://mcp.supabase.com/mcp",vercel:"https://mcp.vercel.com",cloudflare:"https://mcp.cloudflare.com/mcp",notion:"https://mcp.notion.com/mcp",linear:"https://mcp.linear.app/mcp",gitlab:"https://gitlab.com/api/v4/mcp",bitbucket:"https://mcp.atlassian.com/v1/sse"};
+const providers = new Set(["supabase","github","vercel","cloudflare","stripe","openai","openrouter","huggingface","notion","slack","discord","dropbox","figma","gitlab","bitbucket","linear","google_drive","onedrive","canva","airtable","asana","jira"]);
 const cors = { "access-control-allow-origin":"*", "access-control-allow-headers":"authorization, content-type", "access-control-allow-methods":"GET, POST, DELETE, OPTIONS", "access-control-max-age":"86400" };
 function json(body: unknown, status=200) { return new Response(JSON.stringify(body), { status, headers:{...cors,"content-type":"application/json; charset=utf-8","cache-control":"no-store"} }); }
 function fail(status:number, code:string, message:string) { return json({error:{code,message}},status); }
