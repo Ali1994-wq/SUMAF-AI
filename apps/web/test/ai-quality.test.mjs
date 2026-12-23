@@ -119,8 +119,8 @@ test("gateway exposes direct Studio project writes without approval tasks", asyn
   assert.match(gateway, /code_executed:false,build_executed:false/);
   assert.match(gateway, /PROJECT_FILE_INDEX_VERIFY_FAILED/);
   assert.match(gateway, /create_project","write_project_files","queue_task/);
-  assert.match(gateway, /Never queue ordinary file or project generation for approval/);
-  assert.ok(gateway.indexOf("agent?.system_prompt?") < gateway.indexOf("Never queue ordinary file or project generation for approval"));
+  assert.match(gateway, /For ordinary Studio project creation and file generation or editing/);
+  assert.ok(gateway.indexOf("agent?.system_prompt?") < gateway.indexOf("For ordinary Studio project creation and file generation or editing"));
 });
 
 test("newly generated projects always refresh and activate Studio state", async () => {
@@ -343,4 +343,20 @@ test("agent retries a failed read-only tool once only when explicitly transient"
   assert.equal(permanentCalls, 1);
   assert.equal(result.toolAudit[0].attempts, 2);
   assert.equal(result.toolAudit[1].attempts, 1);
+});
+
+test("authenticated app connections are exposed through a bounded REST bridge", async () => {
+  const fs = await import("node:fs");
+  const gateway = fs.readFileSync(new URL("../../../supabase/functions/sumaf-ai-gateway/index.ts", import.meta.url), "utf8");
+  const integrations = fs.readFileSync(new URL("../../../supabase/functions/sumaf-ai-integrations/index.ts", import.meta.url), "utf8");
+  assert.match(gateway, /name:"integration_api_request"/);
+  assert.match(gateway, /INTEGRATION_API_BASES/);
+  assert.match(gateway, /INTEGRATION_PATH_INVALID/);
+  assert.match(gateway, /SENSITIVE_QUERY_KEY_NOT_ALLOWED/);
+  assert.match(gateway, /SENSITIVE_ENDPOINT_NOT_ALLOWED/);
+  assert.match(gateway, /INTEGRATION_BODY_INVALID_OR_SENSITIVE/);
+  assert.match(gateway, /redirect:"error"/);
+  assert.match(gateway, /p_execution_mode:"scoped_write"/);
+  assert.match(gateway, /integration\.api\.executed/);
+  assert.match(integrations, /agent_tools:\{available:true,mode:"provider_rest_api"\}/);
 });

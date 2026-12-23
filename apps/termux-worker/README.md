@@ -2,17 +2,22 @@
 
 This worker runs on Android inside Termux and polls the SUMAF AI gateway over outbound HTTPS.
 
-## Current execution scope
+## Project execution contract
 
-The worker accepts only fixed, allowlisted read-only handlers:
+- Every local project task carries a server-validated `project_id`; the model never supplies an absolute filesystem root.
+- The worker materializes the project file snapshot into its fixed local directory: `workspaces/<project_id>/`.
+- Project file operations use relative paths only. Reads, lists, writes and directory creation use the non-approval `plan_diff` path. Delete and move are approval-gated.
+- Project commands use argv arrays, an executable allowlist, bounded output and timeouts. They never invoke a shell string. Every code/test/build/package command requires a server-side approved task lease.
+- Changed files are returned with the completion payload and persisted to `sumaf_ai.project_files`; the database trigger refreshes the project file index.
+- The worker accepts the approval flag only from the Gateway claim response, which derives it from the database approval record. It ignores any approval value inside task input.
 
-- `static_code_review`: static source checks; never runs submitted code.
-- `static_data_profile`: CSV/JSON profiling.
-- `static_analysis`: structural text analysis.
-- `pwd`: reports the worker's fixed working directory.
-- `node_version`, `python_version`, `git_version`: runs fixed version arguments using `subprocess.run` with argument arrays and no shell.
+## Protected paths and limits
 
-It does not accept arbitrary shell strings, arbitrary executable paths, user-supplied arguments, file writes, network commands, or submitted-code execution.
+The executor rejects traversal, symlink escapes, credential/config paths, `.env` files, private-key formats and dependency/cache directories. Project snapshots and returned changes are bounded to 200 files and 5 MiB total; individual files are limited to 1 MiB. Task leases expire and are validated again when results are submitted.
+
+## Security boundary
+
+This is a project-scoped workspace adapter, **not a hostile-code sandbox**. The worker process still runs as the Termux app user. Setting the command working directory, HOME and TMPDIR to the project workspace reduces accidental access, but a permitted program or project script can still access other files available to that Android app user. Code execution is approval-gated. Do not run untrusted project code unless you accept that boundary; strict isolation requires a separate OS user, container or VM with only the project directory mounted.
 
 ## Local setup
 

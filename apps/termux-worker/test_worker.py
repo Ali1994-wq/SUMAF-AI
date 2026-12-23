@@ -1,10 +1,12 @@
+import tempfile
 import unittest
+from pathlib import Path
 
 import worker
 
 
 class TermuxWorkerSafetyTests(unittest.TestCase):
-    def test_only_fixed_handlers_are_registered(self):
+    def test_only_fixed_static_handlers_are_registered(self):
         self.assertEqual(
             set(worker.HANDLERS),
             {
@@ -62,6 +64,74 @@ class TermuxWorkerSafetyTests(unittest.TestCase):
         self.assertEqual(result["characters"], 8)
         self.assertEqual(result["words"], 2)
         self.assertEqual(len(result["sha256"]), 64)
+
+
+class TermuxProjectBridgeTests(unittest.TestCase):
+    PROJECT_ID = "7b06dff6-ca36-4b3f-a1ae-2e54a3021a71"
+
+    def setUp(self):
+        self.old_workspace_base = worker.WORKSPACE_BASE
+        self.temp = tempfile.TemporaryDirectory()
+        worker.WORKSPACE_BASE = Path(self.temp.name)
+
+    def tearDown(self):
+        worker.WORKSPACE_BASE = self.old_workspace_base
+        self.temp.cleanup()
+
+    def test_workspace_write_returns_project_file_delta(self):
+        claim = {
+            "execution_authorized": False,
+            "files": [],
+            "task": {
+                "id": "task-1",
+                "project_id": self.PROJECT_ID,
+                "input_context": {
+                    "operation": "write",
+                    "path": "src/main.py",
+                    "content": "print('SUMAF')\n",
+                },
+            },
+        }
+        result, changes = worker.execute_project_task(claim, "workspace_operation")
+        self.assertTrue(result["ok"])
+        self.assertEqual(len(changes), 1)
+        self.assertEqual(changes[0]["path"], "src/main.py")
+        self.assertEqual(changes[0]["content"], "print('SUMAF')\n")
+
+    def test_project_command_requires_server_approval(self):
+        claim = {
+            "execution_authorized": False,
+            "files": [],
+            "task": {
+                "id": "task-2",
+                "project_id": self.PROJECT_ID,
+                "input_context": {"argv": ["python", "--version"], "cwd": "."},
+            },
+        }
+        with self.assertRaisesRegex(worker.ExecutorError, "APPROVAL_REQUIRED"):
+            worker.execute_project_task(claim, "project_command")
+
+    def test_snapshot_rejects_parent_traversal(self):
+        root = worker.project_workspace(self.PROJECT_ID)
+        with self.assertRaisesRegex(worker.ExecutorError, "PROTECTED_PROJECT_PATH"):
+            worker.materialize_project_snapshot(root, [{"path": "../outside.txt", "content": "x"}])
+
+    def test_snapshot_cleans_untracked_files_but_keeps_dependency_cache(self):
+        root = worker.project_workspace(self.PROJECT_ID)
+        stale = root / "stale.txt"
+        stale.write_text("stale", encoding="utf-8")
+        dependency = root / "node_modules" / "package" / "index.js"
+        dependency.parent.mkdir(parents=True)
+        dependency.write_text("cached", encoding="utf-8")
+        worker.materialize_project_snapshot(root, [{"path": "src/main.py", "content": "print('ok')\\n"}])
+        self.assertFalse(stale.exists())
+        self.assertTrue(dependency.exists())
+        self.assertTrue((root / "src/main.py").exists())
+
+    def test_unapproved_delete_is_rejected(self):
+        root = worker.project_workspace(self.PROJECT_ID)
+        with self.assertRaisesRegex(worker.ExecutorError, "APPROVAL_REQUIRED"):
+            worker.workspace_operation(str(root), "delete", "missing.txt", approval_granted=False)
 
 
 if __name__ == "__main__":
