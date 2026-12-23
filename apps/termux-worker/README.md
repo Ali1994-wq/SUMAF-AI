@@ -13,7 +13,7 @@ This worker runs on Android inside Termux and polls the SUMAF AI gateway over ou
 
 ## Protected paths and limits
 
-The executor rejects traversal, symlink escapes, credential/config paths, `.env` files, private-key formats and dependency/cache directories. Project snapshots and returned changes are bounded to 30 files and 5 MiB total; individual files are limited to 1 MiB. Task leases expire and are validated again when results are submitted.
+The executor rejects traversal, symlink escapes, credential/config paths, `.env` files, private-key formats and dependency/cache directories. Project snapshots and returned changes are bounded to 200 files and 5 MiB total; individual files are limited to 1 MiB. Task leases expire and are validated again when results are submitted.
 
 ## Security boundary
 
