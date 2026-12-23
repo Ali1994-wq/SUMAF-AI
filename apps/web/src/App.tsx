@@ -8,7 +8,7 @@ import { PROJECT_TEMPLATE_OPTIONS, getProjectTemplate, type ProjectTemplateKind 
 import { parseGeneratedProjectFiles } from "./lib/project-generator";
 
 function attachmentKey(file:File){return file.name+":"+file.size+":"+file.lastModified;}
-function displayMessageText(value:string){return value.split(/(```[\\s\\S]*?```)/g).map((part,index)=>index%2===0?part.replace(/\\r\\n/g,"\n").replace(/\\n/g,"\n").replace(/\\t/g,"\t"):part).join("");}
+function displayMessageText(value:string){return value.split(/(\`\`\`[\s\S]*?\`\`\`)/g).map((part,index)=>{if(index%2!==0)return part;return part.replace(/\\r\\n/g,"\n").replace(/\\n/g,"\n").replace(/\\t/g,"\t").replace(/(^|\s)\/n(?=\s|$)/g,"\n").replace(/(?:\/n)+$/g,"");}).join("");}
 
 const INTEGRATION_CATALOG = [
   {id:"supabase",name:"Supabase",group:"البنية الخلفية",kind:"api",description:"ربط مشروع وقاعدة بيانات Supabase باستخدام Personal Access Token."},
