@@ -134,12 +134,15 @@ test("MCP connectors require a verified provider, explicit tool grants, and audi
   const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
   assert.match(gateway, /VERIFIED_PROVIDER_CONNECTION_REQUIRED/);
   assert.match(gateway, /MCP_TOOL_NOT_GRANTED/);
+  assert.match(gateway, /readOnlyHint!==true/);
+  assert.match(gateway, /MCP_TOOL_NOT_DECLARED_READ_ONLY/);
   assert.match(gateway, /mcp\.permission\.granted/);
   assert.match(gateway, /MCP_WRITE_REQUIRES_APPROVAL/);
   assert.match(migration, /mcp_tool_permissions/);
   assert.match(migration, /access_mode in \('read','write'\)/);
   assert.match(app, /تفعيل MCP/);
   assert.match(app, /منح قراءة/);
+  assert.match(app, /منح كتابة \(بموافقة\)/);
 });
 
 test("studio writes and deletes are persisted then reloaded before success is reported", async () => {
