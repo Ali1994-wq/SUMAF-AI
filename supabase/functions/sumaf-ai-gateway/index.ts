@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { runAgentLoop, classifyRequestIntent } from "../../../packages/agent-core/src/agent-runtime.mjs";
+import { classifyRequestIntent } from "../../../packages/agent-core/src/agent-runtime.mjs";
 const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info, x-device-token","Access-Control-Allow-Methods":"GET, POST, OPTIONS","Content-Type":"application/json","Cache-Control":"no-store"};
 const json=(status:number,body:Record<string,unknown>)=>new Response(JSON.stringify(body),{status,headers:cors});
 function scrub(v:unknown,d=0):unknown{if(d>5)return "[depth-limited]";if(typeof v==="string")return v.slice(0,2000);if(Array.isArray(v))return v.slice(0,30).map(x=>scrub(x,d+1));if(v&&typeof v==="object"){const o:Record<string,unknown>={};for(const[k,x]of Object.entries(v as Record<string,unknown>).slice(0,40))o[k]=/token|password|secret|api.?key|authorization|cookie|credential|email/i.test(k)?"[REDACTED]":scrub(x,d+1);return o;}if(typeof v==="number"||typeof v==="boolean"||v===null)return v;return String(v).slice(0,500);}
@@ -431,6 +431,9 @@ Deno.serve(async(req:Request)=>{
    {type:"function",function:{name:"search_project_context",description:"Search indexed project files and file relationships. Use before answering or editing an existing project.",parameters:{type:"object",properties:{project_id:{type:"string"},query:{type:"string"}},required:["project_id","query"],additionalProperties:false}}}
   ];
   const initialConversation:Array<Record<string,unknown>>=[{role:"system",content:systemPrompt},...messages];
+  const initialResponse=await fetch(apiEndpoint,{method:"POST",signal:AbortSignal.timeout(60000),headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json","X-Title":"SUMAF AI"},body:JSON.stringify({model:modelForRequest,messages:initialConversation,...(providerName==="openrouter"?{reasoning:{effort:reasoningEffort}}:{}),tools:availableTools,tool_choice:"auto",max_tokens:Math.min(4096,Math.max(64,Number(body.max_tokens)||2048)),temperature:Math.min(1.5,Math.max(0,Number(body.temperature??0.2)))})});
+  let payload:any=await initialResponse.json().catch(()=>({}));
+  if(!initialResponse.ok){await admin.schema("sumaf_ai").from("telemetry_events").insert({workspace_id:workspace.id,model_name:"sumaf-core",model_version:"2026-12-22",feature_schema_version:"chat-v1",event_type:"error",trace_id:traceId,metrics:{latency_ms:Date.now()-started,http_status:initialResponse.status},dimensions:{provider:providerName,error:"provider_request_failed"}});return json(initialResponse.status===429?429:502,{ok:false,code:"LLM_PROVIDER_REQUEST_FAILED",provider_status:initialResponse.status,trace_id:traceId});}
   let conversation=[...initialConversation],toolAudit:Array<Record<string,unknown>>=[],toolCallCount=0,round=0,limitReached=false;
   let toolCalls=(payload as any)?.choices?.[0]?.message?.tool_calls;
   while(Array.isArray(toolCalls)&&toolCalls.length&&round<5&&toolCallCount<16){
