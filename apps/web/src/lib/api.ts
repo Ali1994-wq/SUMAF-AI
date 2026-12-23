@@ -11,6 +11,8 @@ export type Project = { id: string; workspace_id: string; name: string; project_
 export type ProjectFile = { id?: string; workspace_id: string; project_id: string | null; path: string; content: string; language: string; created_by?: string; updated_by?: string };
 export type ChatMessage = { role: "user" | "assistant"; text: string; contextText?: string };
 export type InferenceResponse = { ok: boolean; reply: string; trace_id: string; model?: string; usage?: { input_tokens: number; output_tokens: number; total_tokens: number }; latency_ms?: number; tool_invocations?: Array<{ tool_name: string; status: string; latency_ms: number }> };
+export type RemoteDevice = { id:string; device_name:string; platform:string; status:string; last_seen_at:string|null; agent_version:string|null };
+export async function loadRemoteDevices(token:string) { return gateway<{ok:boolean;devices:RemoteDevice[];role:string}>("/dashboard",token); }
 
 export async function gateway<T>(path: string, token: string, init: RequestInit = {}): Promise<T> {
   if (!gatewayUrl) throw new Error("VITE_GATEWAY_URL is not configured");
