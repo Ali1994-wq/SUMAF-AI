@@ -30,7 +30,7 @@ const INTEGRATION_CATALOG = [
   {id:"discord_oauth",name:"Discord Sign-in",group:"الحسابات",kind:"oauth",provider:"discord",description:"ربط هوية Discord عبر OAuth."},
   {id:"notion_oauth",name:"Notion Sign-in",group:"الحسابات",kind:"oauth",provider:"notion",description:"ربط هوية Notion عبر OAuth."},
   {id:"figma_oauth",name:"Figma Sign-in",group:"الحسابات",kind:"oauth",provider:"figma",description:"ربط هوية Figma عبر OAuth."},
-  {id:"microsoft",name:"Microsoft",group:"الحسابات والملفات",kind:"oauth",provider:"azure",description:"ربط حساب Microsoft عبر OAuth."},
+  {id:"microsoft",name:"Microsoft",group:"الحسابات والملفات",kind:"oauth",provider:"azure",description:"ربط هوية Microsoft عبر OAuth."},\n  {id:"onedrive",name:"OneDrive",group:"الحسابات والملفات",kind:"oauth",provider:"azure",scopes:"openid profile email offline_access https://graph.microsoft.com/Files.ReadWrite.AppFolder",description:"ربط مساحة OneDrive بصلاحية مجلد التطبيق."},
   {id:"zoom",name:"Zoom",group:"التواصل",kind:"oauth",provider:"zoom",description:"ربط هوية Zoom عبر OAuth."},
   {id:"spotify",name:"Spotify",group:"الوسائط",kind:"oauth",provider:"spotify",description:"ربط هوية Spotify عبر OAuth."},
   {id:"twitch",name:"Twitch",group:"الوسائط",kind:"oauth",provider:"twitch",description:"ربط هوية Twitch عبر OAuth."}
@@ -255,7 +255,7 @@ export default function App() {
     setIntegrationMessage("");
     if(item.kind==="api"){setIntegrationCredentialProvider(item.id);setIntegrationCredential("");return;}
     if(item.kind==="mega"){await setupMega();return;}
-    if(item.kind==="oauth"){await startOAuth(item.provider,true,item.scopes);return;}
+    if(item.kind==="oauth"){if(item.id==="google_drive"||item.id==="onedrive")sessionStorage.setItem("sumaf_pending_oauth_connector",item.id);await startOAuth(item.provider,true,item.scopes);return;}
   }
   async function saveIntegrationCredential(){
     if(!token||!workspaceId||!integrationCredentialProvider||integrationCredential.length<8)return;
@@ -364,7 +364,7 @@ export default function App() {
   }
 
   async function deleteAllChats(){if(!client||!userId||!window.confirm("سيتم حذف جميع محادثاتك ورسائلها نهائياً. هل تريد المتابعة؟"))return;setPreferencesBusy(true);try{const result=await client.schema("sumaf_ai").from("conversations").delete().eq("user_id",userId);if(result.error)throw result.error;setHistoryItems([]);newChat();setSettingsMessage("تم حذف جميع المحادثات.");}catch(e:any){setSettingsMessage("تعذر حذف المحادثات: "+e.message);}finally{setPreferencesBusy(false);}}
-  useEffect(()=>{if(integrationOpen&&token&&workspaceId){void refreshIntegrationList();void refreshMegaStatus();}},[integrationOpen,token,workspaceId]);
+  useEffect(()=>{if(integrationOpen&&token&&workspaceId){void refreshIntegrationList();void refreshMegaStatus();}},[integrationOpen,token,workspaceId]);useEffect(()=>{const pending=sessionStorage.getItem("sumaf_pending_oauth_connector");const providerToken=(session as any)?.provider_token;if(!pending||!providerToken||!token||!workspaceId)return;sessionStorage.removeItem("sumaf_pending_oauth_connector");void connectApiIntegration(token,workspaceId,pending,providerToken).then(result=>{setIntegrationConnections(current=>[...current.filter(item=>item.provider!==pending),result.connection]);setIntegrationMessage("تم ربط "+(pending==="google_drive"?"Google Drive":"OneDrive")+" والتحقق من صلاحية الوصول، وحُفظ رمز OAuth مشفراً.");}).catch((e:any)=>setIntegrationMessage(e.message||"تعذر إكمال ربط مساحة الملفات."));},[session,token,workspaceId]);
 
   async function generateProjectCode(spec:string){
     const project=projects.find(item=>item.id===projectId);
