@@ -32,7 +32,9 @@ export function parseGeneratedProjectFiles(reply: string): GeneratedProjectFile[
   const seen = new Set<string>();
   let total = 0;
   return bundle.files.map((file: any) => {
-    const path = typeof file?.path === "string" ? file.path.replace(/\\/g, "/") : "";
+    const rawPath = typeof file?.path === "string" ? file.path.trim().replace(/\\/g, "/") : "";
+    // Models commonly prefix relative paths with ./; normalize that harmless prefix before validation.
+    const path = rawPath.replace(/^(?:\.\/)+/, "");
     const ext = path.split(".").pop()?.toLowerCase() || "";
     const content = typeof file?.content === "string" ? file.content : "";
     if (!path || path.startsWith("/") || path.length > 180 ||
