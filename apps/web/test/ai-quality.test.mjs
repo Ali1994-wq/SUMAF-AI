@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classifyRequestIntent, extractAssistantText, chunkProjectFile, toolPermissionDecision, runAgentLoop } from "../../../packages/agent-core/src/agent-runtime.mjs";
+import { classifyRequestIntent, agentTypeForIntent, extractAssistantText, chunkProjectFile, toolPermissionDecision, runAgentLoop } from "../../../packages/agent-core/src/agent-runtime.mjs";
+import { classifyRequestIntent as classifyGatewayRequestIntent, agentTypeForIntent as gatewayAgentTypeForIntent } from "../../../supabase/functions/sumaf-ai-gateway/agent-runtime.mjs";
 
 const qualityCases = [
   ["اشرح لي الفرق بين الذاكرة والتخزين", "conversation"],
@@ -27,6 +28,52 @@ test("repeatable Arabic and English AI intent quality suite", () => {
   const passed = results.filter(item => item.actual === item.expected);
   assert.equal(passed.length, results.length, JSON.stringify(results.filter(item => item.actual !== item.expected)));
   assert.equal(Math.round((passed.length / results.length) * 100), 100);
+});
+
+test("deployed Edge Function intent classifier stays in parity with agent-core", () => {
+  const cases = [
+    ["Build a website for a logistics company", "project"],
+    ["Build an inventory management app", "project"],
+    ["Build and run the unit tests for this parser", "code"],
+    ["Run the tests for the authentication module", "code"],
+    ["Create a new mobile application", "project"]
+  ];
+  for (const [prompt, expected] of cases) {
+    assert.equal(classifyRequestIntent(prompt), expected, `agent-core: ${prompt}`);
+    assert.equal(classifyGatewayRequestIntent(prompt), expected, `gateway: ${prompt}`);
+  }
+});
+
+test("request intents select the correct specialist agent in both runtimes", () => {
+  const cases = [
+    ["deployment", "devops_deployment"],
+    ["database", "database_engineering"],
+    ["code", "software_engineering"],
+    ["project", "software_engineering"],
+    ["research", "research_analysis"],
+    ["conversation", null]
+  ];
+  for (const [intent, expected] of cases) {
+    assert.equal(agentTypeForIntent(intent), expected);
+    assert.equal(gatewayAgentTypeForIntent(intent), expected);
+  }
+});
+
+test("gateway automatically selects specialists and refreshes orchestration health after success", async () => {
+  const gateway = (await import("node:fs")).readFileSync(new URL("../../../supabase/functions/sumaf-ai-gateway/index.ts", import.meta.url), "utf8");
+  assert.match(gateway, /const specialistType=agentTypeForIntent\(requestIntent\)/);
+  assert.match(gateway, /eq\("agent_type",specialistType\)/);
+  assert.match(gateway, /agent_routing:agent\?\(agentId\?"explicit":"automatic"\):"general"/);
+  assert.match(gateway, /eq\("service_key","agent_orchestration"\)/);
+  assert.match(gateway, /eq\("service_key","local_agent"\)/);
+  assert.match(gateway, /eq\("service_key","task_worker"\)/);
+  assert.match(gateway, /deviceAge<=120000/);
+  assert.match(gateway, /workerAge<=90000/);
+  assert.match(gateway, /local_agent:deviceCheck\.error\?"unknown"/);
+  assert.match(gateway, /version:48/);
+  assert.match(gateway, /request_intent:requestIntent/);
+  assert.match(gateway, /retrieval_mode:"postgres_full_text_search"/);
+  assert.match(gateway, /semantic_embeddings:false/);
 });
 
 test("project file chunking covers the source with deterministic overlap", () => {
