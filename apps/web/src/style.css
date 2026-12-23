@@ -194,3 +194,5 @@
 @media(min-width:700px){.integration-catalog{display:grid;grid-template-columns:1fr 1fr}.integration-item{min-width:0}}
 
 .side-menu-project-switch{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border:1px solid #334964;border-radius:8px;background:#101d30}.side-menu-project-switch small{color:#8fa3bd;font-size:9px}.side-menu-project-switch select{width:100%;border:1px solid #3c526f;background:#0a1422;color:#edf3fa;border-radius:6px;padding:8px;font:inherit;font-size:10px}:root[data-theme="light"] .side-menu-project-switch{background:#edf2f8;border-color:#cbd7e5}:root[data-theme="light"] .side-menu-project-switch select{background:#fff;color:#152238;border-color:#cbd7e5}
+
+.integration-state.identity-only{color:#aab6c7;background:rgba(148,163,184,.10);border:1px solid rgba(148,163,184,.24)}
