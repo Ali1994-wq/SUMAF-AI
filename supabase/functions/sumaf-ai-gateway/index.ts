@@ -522,6 +522,9 @@ Deno.serve(async(req:Request)=>{
     const fn=call?.function?.name,callId=String(call?.id??"");
     let args:Record<string,unknown>={};try{args=JSON.parse(String(call?.function?.arguments??"{}"));}catch{}
     const t0=Date.now();let result:Record<string,unknown>={ok:false,code:"TOOL_NOT_ALLOWED"},status="blocked";
+    const retryableReadOnly=new Set(["web_search","map_lookup","list_projects","runtime_status","list_integrations","search_project_context","mcp_list_tools"]);
+    let attempts=0;
+    do{attempts++;
     try{
      if(fn==="web_search"){
       const query=typeof args.query==="string"?args.query.trim().slice(0,240):"";if(!query)throw new Error("SEARCH_QUERY_REQUIRED");
@@ -594,7 +597,8 @@ Deno.serve(async(req:Request)=>{
       if(error)throw new Error("TASK_CREATE_FAILED_"+(error.code??"UNKNOWN"));result={ok:true,...(data as Record<string,unknown>),execution_status:"queued_or_approval_required",execution_claimed:false,note:"Task record created; task execution is not confirmed."};status="succeeded";
      }
     }catch(e){result={ok:false,code:String((e as Error)?.message??"TOOL_FAILED").slice(0,160)};status="failed";}
-    const auditEntry={tool_name:fn??"unknown",status,latency_ms:Date.now()-t0,round,attempt:1};
+    }while(status==="failed"&&attempts<2&&retryableReadOnly.has(String(fn))&&/(?:FETCH|NETWORK|TIMEOUT|HTTP_5\\d\\d|HTTP_429|CONNECTION|FAILED_5\\d\\d)/i.test(String(result.code??"")));
+    const auditEntry={tool_name:fn??"unknown",status,latency_ms:Date.now()-t0,round,attempt:attempts};
     toolAudit.push(auditEntry);
     if(["web_search","map_lookup","queue_task","list_projects","runtime_status","list_integrations","search_project_context","mcp_list_tools","mcp_call_tool"].includes(String(fn))){
      const {error:auditError}=await admin.schema("sumaf_ai").from("tool_invocations").insert({workspace_id:workspace.id,user_id:userData.user.id,trace_id:traceId,tool_name:fn,status,input:scrub(args),result:scrub(result),latency_ms:Date.now()-t0});
