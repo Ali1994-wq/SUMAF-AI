@@ -357,7 +357,52 @@ jobs:
             latency_ms integer,
             created_at timestamptz not null default now()
           );
-          create table sumaf_ai.conversations (id uuid primary key, user_id uuid not null, title text, updated_at timestamptz not null default now());
+ 
+          create table sumaf_ai.tasks (
+            id uuid primary key default gen_random_uuid(), project_id uuid, workspace_id uuid not null,
+            title text not null, task_type text not null, status text not null default 'queued',
+            execution_mode text not null default 'read_only', requested_by uuid, assigned_agent_id uuid,
+            retry_count integer not null default 0, max_retries integer not null default 2, escalation_reason text,
+            input_context jsonb not null default '{}'::jsonb, result jsonb,
+            created_at timestamptz not null default now(), updated_at timestamptz not null default now(),
+            claimed_by_worker_id uuid, lease_token_hash text, lease_expires_at timestamptz,
+            started_at timestamptz, completed_at timestamptz
+          );
+          create table sumaf_ai.approvals (
+            id uuid primary key default gen_random_uuid(), task_id uuid not null, approval_type text not null,
+            decision text not null default 'pending', requested_scope jsonb not null default '{}'::jsonb,
+            requested_by uuid, decided_by uuid, decided_at timestamptz, created_at timestamptz not null default now()
+          );
+          create table sumaf_ai.agents (
+            id uuid primary key default gen_random_uuid(), workspace_id uuid not null, name text not null,
+            agent_type text not null, system_prompt text, model_provider text, model_name text,
+            status text not null default 'draft', created_by uuid, created_at timestamptz not null default now()
+          );
+          create table sumaf_ai.worker_credentials (
+            id uuid primary key default gen_random_uuid(), workspace_id uuid not null, worker_name text not null,
+            token_hash text not null, scopes text[] not null default array['heartbeat','claim','complete']::text[],
+            status text not null default 'active', last_seen_at timestamptz, expires_at timestamptz,
+            created_at timestamptz not null default now()
+          );
+          create table sumaf_ai.command_allowlist (
+            id uuid primary key default gen_random_uuid(), command_pattern text not null unique,
+            platform text not null, working_directory_scope text not null,
+            network_required boolean not null default false, enabled boolean not null default false,
+            approved_by uuid, created_at timestamptz not null default now()
+          );
+          create table sumaf_ai.execution_runs (
+            id uuid primary key default gen_random_uuid(), workspace_id uuid not null, task_id uuid not null,
+            worker_credential_id uuid not null, sandbox_session_id uuid, attempt integer not null default 1,
+            status text not null, command_key text not null, command text not null, exit_code integer,
+            stdout text not null default '', stderr text not null default '',
+            test_results jsonb not null default '{}'::jsonb, metadata jsonb not null default '{}'::jsonb,
+            started_at timestamptz not null default now(), finished_at timestamptz, created_at timestamptz not null default now()
+          );
+          create table sumaf_ai.audit_events (
+            id bigserial primary key, actor_user_id uuid, event_type text not null,
+            resource_type text not null, resource_id text, details jsonb not null default '{}'::jsonb,
+            created_at timestamptz not null default now()
+          );          create table sumaf_ai.conversations (id uuid primary key, user_id uuid not null, title text, updated_at timestamptz not null default now());
           create schema vault;
           create table vault.secrets (id uuid primary key);
           create view vault.decrypted_secrets as select id, 'test-only'::text as decrypted_secret from vault.secrets;
