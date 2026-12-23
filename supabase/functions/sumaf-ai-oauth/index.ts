@@ -8,7 +8,7 @@ const APP_ORIGIN = (Deno.env.get("SUMAF_APP_ORIGIN") || "https://sumaf-ai.vercel
 const CALLBACK_BASE = SUPABASE_URL.replace(/\/$/, "") + "/functions/v1/sumaf-ai-oauth/callback/";
 const admin = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
 const auth = createClient(SUPABASE_URL, ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
-const providers = new Set(["github", "google_drive", "onedrive", "slack", "dropbox", "zoom", "spotify"]);
+const providers = new Set(["google_drive", "onedrive", "slack", "dropbox", "zoom", "spotify"]);
 const scopes: Record<string, string> = {
   github: "read:user user:email repo",
   google_drive: "openid email profile https://www.googleapis.com/auth/drive.file",
@@ -23,7 +23,7 @@ function config(provider: string): ProviderConfig | null {
   const prefix = "SUMAF_OAUTH_" + provider.toUpperCase();
   const clientId = Deno.env.get(prefix + "_CLIENT_ID") || "";
   const clientSecret = Deno.env.get(prefix + "_CLIENT_SECRET") || "";
-  const publicClient = provider === "zoom" || provider === "spotify";
+  const publicClient = provider === "dropbox" || provider === "zoom" || provider === "spotify";
   if (!clientId || (!publicClient && !clientSecret)) return null;
   const endpoints: Record<string, Omit<ProviderConfig, "clientId" | "clientSecret" | "publicClient">> = {
     github: { authorize: "https://github.com/login/oauth/authorize", token: "https://github.com/login/oauth/access_token", profile: "https://api.github.com/user" },
