@@ -340,7 +340,7 @@ export default function App() {
   async function loadConversation(item:any){
     if(!client)return;setHistoryActionBusy(true);
     try{const result=await client.schema("sumaf_ai").from("conversation_messages").select("role,content,usage").eq("conversation_id",item.id).order("created_at",{ascending:true}).limit(100);if(result.error)throw result.error;
-      setConversationId(item.id);setCurrentConversationLocked(Boolean(item.is_locked));
+      setConversationId(item.id);setProjectId(item.project_id||"");setCurrentConversationLocked(Boolean(item.is_locked));
       setMessages((result.data||[]).filter((m:any)=>m.role==="user"||m.role==="assistant").map((m:any)=>({role:m.role,text:m.usage?.input_mode==="voice"?"[رسالة صوتية]":m.content,contextText:m.content})));
       setHistorySelectedId(null);setMenuOpen(false);
     }catch(e:any){setError(e.message);}finally{setHistoryActionBusy(false);}
