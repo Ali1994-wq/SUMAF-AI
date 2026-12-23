@@ -265,7 +265,7 @@ Deno.serve(async(req:Request)=>{
   const title=typeof body.title==="string"?body.title.trim().slice(0,200):"";
   const taskType=typeof body.task_type==="string"?body.task_type:"";
   const taskModes:Record<string,string>={
-   analysis:"read_only",data_analysis:"read_only",code_review:"plan_diff",
+   analysis:"read_only",data_analysis:"read_only",device_info:"read_only",code_review:"plan_diff",
    code_change:"scoped_write",translation_migration:"scoped_write",
    command:"scoped_write",deployment:"scoped_write",network_access:"scoped_write",
    secret_access:"scoped_write",model_training:"scoped_write",rag_ingestion:"scoped_write",
