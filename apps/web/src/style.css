@@ -328,3 +328,16 @@ html,body,#root{width:100%;min-width:320px;min-height:100%;margin:0}
   .studio-toolbar{overflow-x:auto;scrollbar-width:thin}
   .studio-actions{flex:0 0 auto}
 }
+
+
+/* Larger, accessible drag handles for resizing the SUMAF workspace. */
+.splitter-chat{width:10px;min-width:10px;}
+.splitter-studio{height:10px;min-height:10px;}
+.splitter:focus-visible{outline:2px solid #d1b16e;outline-offset:-2px;background:#29415d;}
+.splitter-chat span{width:3px;height:42px;}
+.splitter-studio span{width:48px;height:3px;}
+@media(max-width:760px){
+  .ide-body{grid-template-rows:minmax(0,38fr) 10px minmax(0,62fr)!important;}
+  .splitter-chat{width:100%;min-width:0;height:10px;min-height:10px;}
+  .workspace-right{grid-template-rows:minmax(0,7fr) 10px minmax(0,3fr)!important;}
+}
