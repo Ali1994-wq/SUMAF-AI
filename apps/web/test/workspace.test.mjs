@@ -117,6 +117,10 @@ test("main screen keeps chat simple and removes workspace panels", () => {
   assert.match(source, /setMenuSection\("history"\)/);
   assert.match(source, /سجل الدردشات/);
   assert.match(source, /التحكم عن بعد/);
+  assert.match(source, /loadRemoteDevices/);
+  assert.match(source, /npx -y @wonderwhy-er\/desktop-commander@latest remote/);
+  assert.match(source, /5\*60\*1000/);
+  assert.match(source, /لا يعني تلقائياً أن SUMAF AI أصبح متصلاً/);
   assert.match(source, /المهام المجدولة/);
   assert.match(source, /التطبيقات والاتصالات/);
   assert.match(source, /الإعدادات/);
