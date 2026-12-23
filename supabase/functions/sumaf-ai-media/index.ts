@@ -171,6 +171,41 @@ async function getVideo(req: Request, id: string) {
   }
   return json({ job: latest, downloadUrl });
 }
+
+async function createAttachment(req: Request) {
+  const user = await userFrom(req);
+  if (!user) return error(401, "AUTH_REQUIRED", "A valid SUMAF AI session is required.");
+  const form = await req.formData().catch(() => null);
+  if (!form) return error(400, "MULTIPART_REQUIRED", "A multipart file upload is required.");
+  const workspaceId = String(form.get("workspaceId") || "");
+  const projectId = String(form.get("projectId") || "");
+  const file = form.get("file");
+  if (!validUuid(workspaceId) || !validUuid(projectId) || !(file instanceof File))
+    return error(400, "INVALID_ATTACHMENT_REQUEST", "Workspace, project and file are required.");
+  const membership = await member(user.id, workspaceId);
+  if (!membership) return error(403, "WORKSPACE_FORBIDDEN", "Active workspace membership is required.");
+  const { data: project } = await admin.schema("sumaf_ai").from("projects").select("id")
+    .eq("id", projectId).eq("workspace_id", workspaceId).maybeSingle();
+  if (!project) return error(404, "PROJECT_NOT_FOUND", "Project was not found in this workspace.");
+  const allowed = new Set(["image/jpeg","image/png","image/webp","image/gif","image/avif"]);
+  if (!allowed.has(file.type) || file.size < 1 || file.size > 5 * 1024 * 1024)
+    return error(413, "ATTACHMENT_TYPE_OR_SIZE_REJECTED", "Only JPEG, PNG, WebP, GIF or AVIF images up to 5 MiB are accepted.");
+  const id = crypto.randomUUID();
+  const ext = ({ "image/jpeg":"jpg", "image/png":"png", "image/webp":"webp", "image/gif":"gif", "image/avif":"avif" } as Record<string,string>)[file.type];
+  const path = workspaceId + "/" + user.id + "/" + projectId + "/" + id + "." + ext;
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const { error: uploadError } = await admin.storage.from(MEDIA_BUCKET).upload(path, bytes, {
+    contentType: file.type, upsert: false, cacheControl: "60"
+  });
+  if (uploadError) return error(502, "ATTACHMENT_STORAGE_FAILED", "Image could not be stored privately.");
+  const { data: signed, error: signedError } = await admin.storage.from(MEDIA_BUCKET).createSignedUrl(path, 300);
+  if (signedError || !signed?.signedUrl) {
+    await admin.storage.from(MEDIA_BUCKET).remove([path]);
+    return error(502, "ATTACHMENT_SIGNING_FAILED", "A temporary private image URL could not be created.");
+  }
+  return json({ ok: true, attachment: { id, name: file.name.slice(0,160), mimeType: file.type, size: file.size, signedUrl: signed.signedUrl, expiresIn: 300 } }, 201);
+}
+
 async function prepareMega(req: Request) {
   const user = await userFrom(req);
   if (!user) return error(401, "AUTH_REQUIRED", "A valid SUMAF AI session is required.");
@@ -226,6 +261,7 @@ Deno.serve(async (req: Request) => {
       megaAdapter: "megacmd_local",
       megaConnectionAvailable: false
     });
+    if (req.method === "POST" && last === "attachments") return await createAttachment(req);
     if (req.method === "POST" && last === "videos") return await createVideo(req);
     if (req.method === "GET" && parts.at(-2) === "videos") return await getVideo(req, last);
     if (req.method === "POST" && last === "mega" && parts.at(-2) === "connections") return await prepareMega(req);
