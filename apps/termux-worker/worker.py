@@ -1,7 +1,5 @@
-[Reading 146 lines from start (total: 146 lines, 0 remaining)]
-
 #!/usr/bin/env python
-import csv, io, json, os, re, sys, time, urllib.request, urllib.error, hashlib, subprocess, shutil
+import csv, io, json, os, re, sys, time, urllib.request, urllib.error, hashlib, subprocess
 from datetime import datetime, timezone
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -81,8 +79,8 @@ def static_analysis(ctx):
             "note":"لم يتم استدعاء نموذج لغوي في هذا العامل؛ استخدم SUMAF Core للمراجعة الدلالية."}
 
 def fixed_version(ctx, executable, args):
-    path = shutil.which(executable)
-    if not path:
+    path = os.path.join(os.path.dirname(sys.executable), executable)
+    if not os.path.isfile(path) or not os.access(path, os.X_OK):
         return {"available": False, "command": executable, "error": "COMMAND_NOT_INSTALLED"}
     result = subprocess.run([path] + args, cwd=BASE_DIR, stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=8,
@@ -111,7 +109,7 @@ def process_task(claim):
         stdout=json.dumps(result,ensure_ascii=False)
         request("/worker/complete",{"task_id":task["id"],"lease_token":lease,"status":"completed","exit_code":0,
                 "stdout":stdout,"stderr":"","tests":{"static_checks":"passed","code_executed":False},
-                "metadata":{"executor":"sumaf-termux-static-worker","executor_version":"0.3.0","command_key":key}})
+                "metadata":{"executor":"sumaf-termux-static-worker","executor_version":"0.3.1","command_key":key}})
         log("completed task="+task["id"]+" executor="+key)
     except Exception as exc:
         try:
@@ -146,5 +144,3 @@ def main():
             time.sleep(10)
 
 if __name__=="__main__": main()
-
-[executed on device: localhost (9f0651a8-bf22-4edd-afe1-b1367e17a4e1)]
