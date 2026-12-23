@@ -192,17 +192,18 @@ Deno.serve(async(req:Request)=>{
    else q=admin.schema("sumaf_ai").from(name).select("*",{count:"exact",head:true}).eq("workspace_id",workspace.id);
    const {count,error}=await q;return [name,error?null:(count??0)];
   }));
-  const [capabilities,services,agents,tasks,approvals,models,devices]=await Promise.all([
+  const [capabilities,services,agents,tasks,approvals,models,devices,workers]=await Promise.all([
    admin.schema("sumaf_ai").from("capabilities").select("key,category,label,execution_state").order("category").limit(100),
    admin.schema("sumaf_ai").from("runtime_services").select("service_key,provider,status,last_health_check").eq("workspace_id",workspace.id).limit(50),
    admin.schema("sumaf_ai").from("agents").select("id,name,agent_type,status,model_provider,model_name").eq("workspace_id",workspace.id).limit(30),
    admin.schema("sumaf_ai").from("tasks").select("id,title,task_type,status,execution_mode,created_at").eq("workspace_id",workspace.id).order("created_at",{ascending:false}).limit(10),
    admin.schema("sumaf_ai").from("approvals").select("id,approval_type,decision,created_at,tasks!approvals_task_id_fkey!inner(workspace_id)").eq("tasks.workspace_id",workspace.id).order("created_at",{ascending:false}).limit(10),
    admin.schema("sumaf_ai").from("model_registry").select("id,model_name,model_version,runtime,status,created_at").eq("workspace_id",workspace.id).order("created_at",{ascending:false}).limit(20),
-   admin.from("sumaf_ai_device_registry").select("id,device_name,platform,status,last_seen_at,agent_version").eq("workspace_id",workspace.id).order("created_at",{ascending:false}).limit(20)
+   admin.from("sumaf_ai_device_registry").select("id,device_name,platform,status,last_seen_at,agent_version").eq("workspace_id",workspace.id).order("created_at",{ascending:false}).limit(20),
+   admin.schema("sumaf_ai").from("worker_credentials").select("id,worker_name,status,scopes,last_seen_at,expires_at").eq("workspace_id",workspace.id).order("created_at",{ascending:false}).limit(20)
   ]);
-  if([capabilities,services,agents,tasks,approvals,models,devices].some(x=>x.error))return json(500,{ok:false,code:"DASHBOARD_READ_FAILED"});
-  return json(200,{ok:true,workspace,role:membership.role,counts:Object.fromEntries(counts),capabilities:capabilities.data??[],services:services.data??[],agents:agents.data??[],tasks:tasks.data??[],approvals:(approvals.data??[]).map(x=>({...x,request_type:x.approval_type,status:x.decision})),models:(models.data??[]).map(x=>({...x,provider:x.runtime,version:x.model_version})),devices:devices.data??[],generated_at:new Date().toISOString()});
+  if([capabilities,services,agents,tasks,approvals,models,devices,workers].some(x=>x.error))return json(500,{ok:false,code:"DASHBOARD_READ_FAILED"});
+  return json(200,{ok:true,workspace,role:membership.role,counts:Object.fromEntries(counts),capabilities:capabilities.data??[],services:services.data??[],agents:agents.data??[],tasks:tasks.data??[],approvals:(approvals.data??[]).map(x=>({...x,request_type:x.approval_type,status:x.decision})),models:(models.data??[]).map(x=>({...x,provider:x.runtime,version:x.model_version})),devices:devices.data??[],workers:workers.data??[],generated_at:new Date().toISOString()});
  }
 
  // Agent registration is workspace-scoped and admin-controlled. Draft agents cannot receive tasks.
