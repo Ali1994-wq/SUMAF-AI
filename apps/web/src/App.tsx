@@ -184,7 +184,7 @@ export default function App() {
         const isImage=Boolean(imageMime);
         if(isImage&&file.size>5*1024*1024)throw new Error("حجم الصورة يتجاوز 5MB: "+path);
         if(!isImage&&file.size>200*1024)throw new Error("حجم الملف يتجاوز 200KB: "+path);
-        if(isImage){images.push(file);continue;}
+        if(isImage){images.push(file.type===imageMime?file:new File([file],file.name,{type:imageMime}));continue;}
         documents.push(file);
         let content:string;
         if(isImage){
@@ -194,7 +194,7 @@ export default function App() {
           content="data:"+imageMime+";base64,"+btoa(binary);
         }else{
           content=await file.text();
-          if(content.includes("\\u0000"))throw new Error("الملف ليس نصياً: "+path);
+          if(content.includes("\u0000"))throw new Error("الملف ليس نصياً: "+path);
         }
         const language=isImage?"image":languageFor(path);
         const existing=await client.schema("sumaf_ai").from("project_files").select("id").eq("workspace_id",workspaceId).eq("project_id",projectId).eq("path",path).maybeSingle();
@@ -493,7 +493,7 @@ export default function App() {
     }else{
       const history:Array<{role:string;content:any}>=[...messages.slice(-18).map(m=>({role:m.role,content:(m as any).contextText||m.text})),{role:"user",content:text}];
       const latestMessage=history.at(-1);if(selectedFile&&latestMessage){latestMessage.content+="\n\nSelected project file: "+selectedFile.path+"\n"+selectedFile.content.slice(0,5000);}
-      if(pendingAttachments.length&&latestMessage){const imageParts:any[]=[{type:"text",text}];for(const file of pendingAttachments){if(file.size>5*1024*1024)throw new Error("ATTACHMENT_TOO_LARGE");if((file.type||"").startsWith("image/")){const baseUrl=String(import.meta.env.VITE_SUPABASE_URL||"").replace(/\/$/,"");if(!baseUrl)throw new Error("SUPABASE_URL_NOT_CONFIGURED");const form=new FormData();form.append("workspaceId",workspaceId);form.append("projectId",projectId);form.append("file",file,file.name);const uploaded=await fetch(baseUrl+"/functions/v1/sumaf-ai-media/attachments",{method:"POST",headers:{authorization:"Bearer "+token},body:form});const result=await uploaded.json().catch(()=>({}));if(!uploaded.ok||!result?.attachment?.signedUrl)throw new Error(result?.error?.code||"ATTACHMENT_UPLOAD_FAILED");imageParts.push({type:"image_url",image_url:{url:result.attachment.signedUrl}});}else{if(file.size>200*1024)throw new Error("DOCUMENT_TOO_LARGE");const documentText=await file.text();if(documentText.includes("\\u0000"))throw new Error("DOCUMENT_IS_NOT_TEXT");imageParts[0].text+="\\n\\n[Attached text file: "+file.name+"]\\n"+documentText;}}latestMessage.content=imageParts;}
+      if(pendingAttachments.length&&latestMessage){const imageParts:any[]=[{type:"text",text}];for(const file of pendingAttachments){if(file.size>5*1024*1024)throw new Error("ATTACHMENT_TOO_LARGE");if((file.type||"").startsWith("image/")||/\\.(jpe?g|png|webp|gif|avif)$/i.test(file.name)){const baseUrl=String(import.meta.env.VITE_SUPABASE_URL||"").replace(/\/$/,"");if(!baseUrl)throw new Error("SUPABASE_URL_NOT_CONFIGURED");const form=new FormData();form.append("workspaceId",workspaceId);form.append("projectId",projectId);form.append("file",file,file.name);const uploaded=await fetch(baseUrl+"/functions/v1/sumaf-ai-media/attachments",{method:"POST",headers:{authorization:"Bearer "+token},body:form});const result=await uploaded.json().catch(()=>({}));if(!uploaded.ok||!result?.attachment?.signedUrl)throw new Error(result?.error?.code||"ATTACHMENT_UPLOAD_FAILED");imageParts.push({type:"image_url",image_url:{url:result.attachment.signedUrl}});}else{if(file.size>200*1024)throw new Error("DOCUMENT_TOO_LARGE");const documentText=await file.text();if(documentText.includes("\\u0000"))throw new Error("DOCUMENT_IS_NOT_TEXT");imageParts[0].text+="\\n\\n[Attached text file: "+file.name+"]\\n"+documentText;}}latestMessage.content=imageParts;}
       const searchIntent=/(ابحث|بحث|مصادر|مراجع|روابط|آخر|احدث|أحدث|حديث|حالياً|حاليا|اليوم|هذا الأسبوع|هذا الشهر|تحقق من|تأكد من|ما الجديد|آخر الأخبار|according to|sources|citations|references|latest|current|today|this week|research|look up|search the web)/i.test(text);
       let sourceBlock="";
       if(searchIntent){
