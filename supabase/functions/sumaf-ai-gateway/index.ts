@@ -573,7 +573,9 @@ Deno.serve(async(req:Request)=>{
       const {data,error}=await admin.schema("sumaf_ai").from("project_file_chunks").select("path,chunk_index,content,content_hash").eq("workspace_id",workspace.id).eq("project_id",projectId).textSearch("search_vector",query,{type:"websearch",config:"simple"}).limit(8);
       if(error)throw new Error("PROJECT_CONTEXT_SEARCH_FAILED_"+(error.code??"UNKNOWN"));
       const {data:indexData,error:indexError}=await admin.schema("sumaf_ai").from("project_file_index").select("path,language,imports,symbols").eq("workspace_id",workspace.id).eq("project_id",projectId).limit(100);
-      if(indexError)throw new Error("PROJECT_RELATION_INDEX_FAILED");result={ok:true,query,matches:data??[],file_relationships:indexData??[],indexed:true};status="succeeded";
+      if(indexError)throw new Error("PROJECT_RELATION_INDEX_FAILED");
+       await admin.schema("sumaf_ai").from("runtime_services").update({status:"configured",last_health_check:new Date().toISOString(),config:{retrieval_mode:"postgres_full_text_search",semantic_embeddings:false,indexed_files:(indexData??[]).length,matched_chunks:(data??[]).length}}).eq("workspace_id",workspace.id).eq("service_key","rag_pipeline");
+       result={ok:true,query,matches:data??[],file_relationships:indexData??[],indexed:true,retrieval_mode:"postgres_full_text_search",semantic_embeddings:false};status="succeeded";
 
      }else if(fn==="mcp_list_tools"){
       const {data:servers,error}=await admin.schema("sumaf_ai").from("mcp_servers").select("id,provider,endpoint_url,status").eq("workspace_id",workspace.id).eq("user_id",userData.user.id).eq("status","active");
