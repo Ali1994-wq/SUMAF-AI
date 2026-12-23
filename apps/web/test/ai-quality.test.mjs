@@ -112,6 +112,8 @@ test("gateway executes repeated tool rounds and retains tool schemas for every f
   assert.match(gateway, /tools:availableTools,tool_choice:"auto"/);
   assert.match(gateway, /AGENT_TOOL_BUDGET_REACHED/);
   assert.match(gateway, /agent_rounds:round,tool_call_count:toolCallCount/);
+  assert.match(gateway, /attempts<2&&retryableReadOnly\.has\(String\(fn\)\)/);
+  assert.match(gateway, /attempt:attempts/);
 });
 
 test("project RAG indexes file content, imports and symbols and is searchable", async () => {
