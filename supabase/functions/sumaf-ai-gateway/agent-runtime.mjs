@@ -3,7 +3,7 @@ export function classifyRequestIntent(input) {
   if (!text) return "conversation";
   if (/(?:\b(?:deploy|hosting|release|publish)\b|نشر|استضافة|إطلاق)/i.test(text)) return "deployment";
   if (/(?:\b(?:sql|database|postgres|postgresql|schema|migration|query|table|rls)\b|قاعدة بيانات|قواعد البيانات|استعلام|ترحيل|مخطط قاعدة|جدول|سياسة rls)/i.test(text)) return "database";
-  if (/(?:\b(?:debug|fix|refactor|edit|modify|insert|remove|delete|code|coding|build|test|patch)\b|إصلاح|تصحيح|تعديل|أضف|اضف|احذف|حذف|إدراج|أدرج|كود|اختبار|عدّل|عدل)/i.test(text)) return "code";
+  if (/(?:\b(?:debug|fix|refactor|edit|modify|insert|remove|delete|code|coding|test|tests|testing|patch)\b|إصلاح|تصحيح|تعديل|أضف|اضف|احذف|حذف|إدراج|أدرج|كود|اختبار|عدّل|عدل)/i.test(text)) return "code";
   if (/(?:\b(?:research|search|investigate|compare|latest|current|sources)\b|بحث|ابحث|تحقق|قارن|مصادر|آخر تحديث|أحدث)/i.test(text)) return "research";
   if (/(?:\b(?:project|website|application|app|create|generate|build)\b|مشروع|موقع|تطبيق|أنشئ|انشئ|إنشاء|اصنع)/i.test(text)) return "project";
   return "conversation";
@@ -88,7 +88,12 @@ export async function runAgentLoop({ messages, tools, invoke, executeTool, audit
       const toolStarted = Date.now();
       let execution = await executeTool(name, args);
       let attempts = 1;
-      if (retryReadOnly && execution?.retryable === true && execution?.readOnly === true) {
+      // Retry only an explicitly failed, transient, read-only operation.
+      // A successful result must never be repeated merely because a provider
+      // also marks it retryable; this avoids duplicate reads and side effects
+      // in misclassified adapters.
+      if (retryReadOnly && execution?.status === "failed" &&
+          execution?.retryable === true && execution?.readOnly === true) {
         attempts++;
         execution = await executeTool(name, args);
       }
