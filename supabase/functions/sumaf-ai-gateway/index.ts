@@ -188,6 +188,7 @@ Deno.serve(async(req:Request)=>{
   const counts=await Promise.all(names.map(async name=>{
    let q:any;
    if(name==="capabilities")q=admin.schema("sumaf_ai").from(name).select("*",{count:"exact",head:true});
+   else if(name==="sumaf_ai_device_registry")q=admin.from(name).select("*",{count:"exact",head:true}).eq("workspace_id",workspace.id);
    else if(name==="approvals")q=admin.schema("sumaf_ai").from(name).select("id,tasks!approvals_task_id_fkey!inner(workspace_id)",{count:"exact",head:true}).eq("tasks.workspace_id",workspace.id);
    else q=admin.schema("sumaf_ai").from(name).select("*",{count:"exact",head:true}).eq("workspace_id",workspace.id);
    const {count,error}=await q;return [name,error?null:(count??0)];
