@@ -14,10 +14,28 @@ def log(msg):
     line = datetime.now(timezone.utc).isoformat() + " " + str(msg)[:500]
     with open(LOG_PATH, "a", encoding="utf-8") as f: f.write(line + "\n")
 
+def gateway_headers(worker_token, publishable_key):
+    if not isinstance(worker_token, str) or len(worker_token.strip()) < 64:
+        raise ValueError("WORKER_TOKEN_MISSING")
+    if not isinstance(publishable_key, str) or len(publishable_key.strip()) < 8:
+        raise ValueError("GATEWAY_PUBLISHABLE_KEY_MISSING")
+    return {
+        "Content-Type": "application/json",
+        "apikey": publishable_key.strip(),
+        "x-worker-token": worker_token.strip(),
+    }
+
 def request(path, payload=None):
     data = None if payload is None else json.dumps(payload).encode()
+    with open(TOKEN_PATH, encoding="utf-8") as f:
+        worker_token = f.read().strip()
+    config_path = os.path.join(BASE_DIR, "agent.json")
+    publishable_key = os.environ.get("SUMAF_GATEWAY_API_KEY", "").strip()
+    if not publishable_key and os.path.isfile(config_path):
+        with open(config_path, encoding="utf-8") as f:
+            publishable_key = str(json.load(f).get("publishable_key") or "").strip()
     req = urllib.request.Request(BASE + path, data=data, method="POST",
-        headers={"Content-Type":"application/json","x-worker-token":open(TOKEN_PATH,encoding="utf-8").read().strip()})
+        headers=gateway_headers(worker_token, publishable_key))
     with urllib.request.urlopen(req, timeout=35) as res:
         return json.loads(res.read().decode())
 
