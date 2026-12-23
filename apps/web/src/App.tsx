@@ -4,7 +4,7 @@ import { Bot, Mic, Square, Paperclip, Copy, ChevronDown, CloudUpload, Code2, Dow
 import { extractImageText, extractPdfText, type OcrProgress } from "./lib/pdf-text";
 import { configurationReady, fetchPublicRepoSnapshot, gateway, loadProjectFiles, loadProjects, loadWorkspaces, supabase, type ChatMessage, type InferenceResponse, type Project, type ProjectFile, type Workspace, type AndroidBuildJob, createAndroidBuild, getAndroidBuild, loadLatestAndroidBuild, type VideoGenerationJob, type MegaConnection, createVideoGeneration, getVideoGeneration, prepareMegaConnection, getMegaConnection, loadLatestVideoGeneration, searchWeb, searchImages, generateImage, type ImageSearchResult, loadIntegrationConnections, connectApiIntegration, disconnectApiIntegration, loadRemoteDevices, requestLocalDeviceTask, type LocalDeviceCommand, type RemoteDevice, type RemoteWorker, type IntegrationConnection } from "./lib/api";
 
-import { parseGeneratedProjectFiles } from "./lib/project-generator";
+import { parseGeneratedProjectFiles, parseGeneratedProjectChanges } from "./lib/project-generator";
 import { getProjectTemplate } from "./lib/project-templates";
 
 function attachmentKey(file:File){return file.name+":"+file.size+":"+file.lastModified;}
@@ -114,6 +114,7 @@ export default function App() {
   const [conversationId,setConversationId] = useState<string|null>(null);
   const [lastInference,setLastInference] = useState<InferenceResponse|null>(null); const [voiceModelStatus,setVoiceModelStatus] = useState(""); const voiceWorkerRef=useRef<Worker|null>(null); const voiceRequestRef=useRef<number>(0); const defaultPreferences={theme:"dark",compactMode:false,enterToSend:true,saveHistory:true,notifications:false,reduceMotion:false}; const [preferences,setPreferences]=useState(defaultPreferences); const [preferencesBusy,setPreferencesBusy]=useState(false); const [settingsLoaded,setSettingsLoaded]=useState(false); const [settingsLoadError,setSettingsLoadError]=useState(""); const [authNotice,setAuthNotice]=useState(""); const settingsRequestRef=useRef(0); const [newPassword,setNewPassword]=useState(""); const [newEmail,setNewEmail]=useState(""); const [settingsMessage,setSettingsMessage]=useState("");
   const [studioView,setStudioView] = useState<"editor"|"preview">("editor");
+  const [studioRequest,setStudioRequest]=useState(""); const [studioRequestBusy,setStudioRequestBusy]=useState(false);
   const [terminalInput,setTerminalInput] = useState(""); const [terminalLines,setTerminalLines] = useState<string[]>(["SUMAF Project Terminal — وضع ملفات المشروع","البيئة: مساحة ملفات المشروع المحفوظة في Supabase","اكتب help لعرض الأوامر المتاحة. تنفيذ Shell ونظام Linux غير متصل حالياً."]); const [terminalBusy,setTerminalBusy] = useState(false);
   const client=supabase; const token=session?.access_token as string|undefined; const userId=session?.user?.id as string|undefined;
   const selectedFile = useMemo(()=>files.find(f=>f.path===selectedPath)||files[0], [files,selectedPath]);
@@ -471,7 +472,48 @@ export default function App() {
     if(targetProjectId===projectId){setFiles(refreshed);setSelectedPath(files[0]?.path||"");setStudioView("editor");}
     return {count:files.length,result};
   }
-  async function transcribeVoice(blob:Blob):Promise<string>{
+  async function transcribeVoice(blob:Blob):Promise<string>{  async function applyStudioRequest(e?:FormEvent){
+    e?.preventDefault();
+    const request=studioRequest.trim();
+    if(!request||!client||!token||!workspaceId||!projectId||!userId||studioRequestBusy||currentConversationLocked)return;
+    const project=projects.find(item=>item.id===projectId);
+    if(!project){setError("اختر مشروعاً أولاً.");return;}
+    setStudioRequestBusy(true);setError("");
+    try{
+      const current=await loadProjectFiles(client,workspaceId,projectId);
+      if(!current.length)throw new Error("لا توجد ملفات في المشروع. أنشئ ملفاً أولاً.");
+      const system="You are SUMAF AI in-place code editor. Apply the user's requested change to the EXISTING project. Return ONLY JSON: {\\"files\\":[{\\"path\\":\\"relative/path\\",\\"content\\":\\"complete updated file content\\"}],\\"deleted_files\\":[\\"relative/path\\"],\\"summary\\":\\"brief Arabic summary\\"}. Include only changed files. For deletions include only explicitly requested file paths. For code removal inside a file, return the complete updated file with that code removed; do not delete the whole file. Preserve unrelated code and files. Choose the exact existing file and insertion location from its content. Never invent paths. Never delete a file unless the request clearly asks to delete that file. If target or scope is ambiguous, return {\\"files\\":[],\\"deleted_files\\":[],\\"summary\\":\\"NEEDS_CLARIFICATION: ...\\"}. No secrets, credentials, .env files, or shell scripts. Project: "+project.name+".";
+      const context=current.map(file=>"\n--- FILE: "+file.path+" ---\n"+file.content).join("\n");
+      const result=await gateway<InferenceResponse>("/inference",token,{method:"POST",body:JSON.stringify({messages:[{role:"user",content:system+"\n\nUSER REQUEST:\n"+request+"\n\nCURRENT PROJECT FILES:"+context}],max_tokens:6000,temperature:0.1})});
+      const changes=parseGeneratedProjectChanges(result.reply);
+      if(changes.summary.startsWith("NEEDS_CLARIFICATION:"))throw new Error(changes.summary.replace("NEEDS_CLARIFICATION:","طلب توضيح:").trim());
+      if(!changes.files.length&&!changes.deletedFiles.length)throw new Error("لم ينتج النظام تعديلاً محدداً. أعد صياغة المطلوب مع ذكر العنصر أو الملف.");
+      const existingPaths=new Set(current.map(file=>file.path));
+      const unknown=changes.deletedFiles.filter(path=>!existingPaths.has(path));
+      if(unknown.length)throw new Error("رفض حذف مسار غير موجود في المشروع: "+unknown.join(", "));
+      if(changes.deletedFiles.length&&!window.confirm("سيتم حذف الملفات التالية نهائياً من المشروع:\n"+changes.deletedFiles.join("\n")+"\nهل تؤكد الحذف؟"))throw new Error("تم إلغاء الحذف.");
+      for(const file of changes.files){
+        const old=current.find(item=>item.path===file.path);
+        const base={workspace_id:workspaceId,project_id:projectId,path:file.path,content:file.content,language:file.language,updated_by:userId};
+        const saved=old?.id
+          ? await withFreshAuth(()=>client.schema("sumaf_ai").from("project_files").update(base).eq("id",old.id).select("id").single())
+          : await withFreshAuth(()=>client.schema("sumaf_ai").from("project_files").insert({...base,created_by:userId}).select("id").single());
+        if(saved.error)throw saved.error;
+      }
+      if(changes.deletedFiles.length){
+        const ids=current.filter(file=>changes.deletedFiles.includes(file.path)).map(file=>file.id).filter(Boolean);
+        if(ids.length){const removed=await withFreshAuth(()=>client.schema("sumaf_ai").from("project_files").delete().in("id",ids).eq("workspace_id",workspaceId).eq("project_id",projectId));if(removed.error)throw removed.error;}
+      }
+      const refreshed=await loadProjectFiles(client,workspaceId,projectId);
+      setFiles(refreshed);
+      setSelectedPath(currentPath=>refreshed.some(file=>file.path===currentPath)?currentPath:(refreshed[0]?.path||""));
+      setStudioView("editor");
+      setTerminalLines(lines=>[...lines,"[SUMAF AI] "+(changes.summary||"تم تطبيق التعديلات داخل الملفات."),"الملفات المعدلة: "+(changes.files.map(file=>file.path).join(", ")||"لا يوجد"),"الملفات المحذوفة: "+(changes.deletedFiles.join(", ")||"لا يوجد")].slice(-120));
+      setStudioRequest("");
+    }catch(error:any){setError(error?.message||"تعذر تطبيق تعديل الاستديو.");}
+    finally{setStudioRequestBusy(false);}
+  }
+
     if(blob.size>5*1024*1024)throw new Error("التسجيل يتجاوز الحد المسموح 5MB.");
     const AudioContextClass=window.AudioContext||((window as any).webkitAudioContext as typeof AudioContext);
     if(!AudioContextClass)throw new Error("المتصفح لا يدعم معالجة الصوت.");
@@ -606,7 +648,7 @@ export default function App() {
       <div className="workspace-right">
         <section className="studio-pane">
           <div className="studio-toolbar"><div className="studio-heading"><Code2 size={16}/><b>الاستديو</b><select aria-label="ملف المشروع" value={selectedPath} onChange={e=>setSelectedPath(e.target.value)} disabled={!files.length}><option value="">اختر ملفاً</option>{files.map(file=><option key={file.path} value={file.path}>{file.path}</option>)}</select></div><div className="studio-actions"><button className={studioView==="editor"?"studio-tab active":"studio-tab"} onClick={()=>setStudioView("editor")}><FileCode2 size={13}/> الكود</button><button className={studioView==="preview"?"studio-tab active":"studio-tab"} onClick={()=>setStudioView("preview")}><Eye size={13}/> المعاينة</button><button className="studio-action" onClick={()=>void saveFile()} disabled={busy||!selectedFile}><Save size={14}/> حفظ</button><button className="studio-run" onClick={()=>{if(selectedFile?.path.toLowerCase().endsWith(".html")){setStudioView("preview");setTerminalLines(current=>[...current,"$ run "+selectedFile.path,"تم فتح معاينة HTML داخل الاستديو."]);}else{setTerminalLines(current=>[...current,"$ run","تشغيل التطبيق يتطلب Linux Sandbox غير موصل حالياً. لم يتم تنفيذ build أو تشغيل خادم."]);setStudioView("editor");}}} disabled={!selectedFile}><span>▶</span> تشغيل</button></div></div>
-          <div className="studio-filebar"><span>{selectedFile?.path||"لا يوجد ملف محدد"}</span><small>{selectedFile?languageFor(selectedFile.path):"أنشئ مشروعاً أو ملفاً من Terminal"}</small></div>
+          <div className="studio-filebar"><span>{selectedFile?.path||"لا يوجد ملف محدد"}</span><small>{selectedFile?languageFor(selectedFile.path):"أنشئ مشروعاً أو ملفاً من Terminal"}</small></div><form onSubmit={applyStudioRequest} style={{display:"flex",gap:8,padding:"8px 12px",borderBottom:"1px solid #263449",background:"#101b2c"}}><input value={studioRequest} onChange={e=>setStudioRequest(e.target.value)} placeholder="اطلب تعديلاً على الكود الحالي أو حذف جزء/ملف…" aria-label="طلب تعديل الكود داخل الاستديو" disabled={studioRequestBusy||busy||!projectId} style={{flex:1,minWidth:0,background:"#0b1422",color:"#fff",border:"1px solid #34445c",borderRadius:8,padding:"9px 11px"}}/><button type="submit" disabled={studioRequestBusy||!studioRequest.trim()||!projectId} style={{whiteSpace:"nowrap",borderRadius:8,padding:"8px 14px"}}>{studioRequestBusy?"جارٍ التطبيق…":"تطبيق التعديل"}</button></form>
           <div className="studio-content">{studioView==="editor"?selectedFile?<Editor height="100%" language={selectedFile.language||languageFor(selectedFile.path)} value={selectedFile.content} onChange={value=>updateSelectedContent(value||"")} theme="vs-dark" options={{fontSize:13,minimap:{enabled:false},wordWrap:"on",automaticLayout:true,scrollBeyondLastLine:false,autoIndent:"full",formatOnPaste:true,formatOnType:true,detectIndentation:true,insertSpaces:true,tabSize:2,padding:{top:12,bottom:12},fontFamily:"'DM Mono',monospace"}}/>:<div className="studio-empty"><Code2 size={28}/><b>لا توجد ملفات بعد</b></div>:<iframe className="studio-preview" title="معاينة المشروع" srcDoc={previewDocument} sandbox="allow-scripts"/>}</div>
           <div className="studio-status"><span>{selectedFile?"ملف المشروع · محفوظ عند الضغط على حفظ":"بانتظار اختيار ملف"}</span><span>{studioView==="preview"?"معاينة معزولة":"Monaco Editor"}</span></div>
         </section>
