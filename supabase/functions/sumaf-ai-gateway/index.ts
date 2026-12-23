@@ -479,6 +479,14 @@ Deno.serve(async(req:Request)=>{
   const requestText=typeof latestUserMessage?.content==="string"?latestUserMessage.content:
    Array.isArray(latestUserMessage?.content)?latestUserMessage.content.map((part:any)=>typeof part?.text==="string"?part.text:"").join("\n"):"";
   const requestIntent=classifyRequestIntent(requestText);
+  const specialistType=agentTypeForIntent(requestIntent);
+  if(!agent&&specialistType){
+   const {data:routedAgent,error:routingError}=await admin.schema("sumaf_ai").from("agents")
+    .select("id,name,agent_type,system_prompt,status,model_provider,model_name")
+    .eq("workspace_id",workspace.id).eq("agent_type",specialistType).eq("status","active").limit(1).maybeSingle();
+   if(routingError)return json(503,{ok:false,code:"SPECIALIST_AGENT_LOOKUP_FAILED"});
+   if(routedAgent)agent=routedAgent;
+  }
   const complexRequest=requestIntent!=="conversation"||requestText.length>1800||messages.some(m=>Array.isArray(m.content)&&m.content.some((part:any)=>part?.type==="image_url"));
   if(providerName==="openrouter")modelForRequest=complexRequest?advancedModel:fastModel;
   const configuredEffort=typeof modelMetrics.reasoning_effort==="string"?modelMetrics.reasoning_effort:"high";
@@ -636,9 +644,9 @@ Deno.serve(async(req:Request)=>{
   }
   if(!reply)return json(502,{ok:false,code:"LLM_EMPTY_RESPONSE",trace_id:traceId,provider:providerName,model:modelForRequest});
   const usage=(payload as any)?.usage??{};
-  await admin.schema("sumaf_ai").from("telemetry_events").insert({workspace_id:workspace.id,model_name:"sumaf-core",model_version:"2026-12-22",feature_schema_version:"chat-v1",event_type:"inference",trace_id:traceId,metrics:{latency_ms:Date.now()-started,agent_rounds:round,tool_call_count:toolCallCount,agent_limit_reached:limitReached,input_tokens:Number(usage.prompt_tokens)||0,output_tokens:Number(usage.completion_tokens)||0,total_tokens:Number(usage.total_tokens)||0,input_chars:messages.reduce((n,x)=>n+x.content.length,0),user_message_chars:messages.filter(x=>x.role==="user").reduce((n,x)=>n+x.content.length,0),message_count:messages.length},dimensions:{provider:providerName,model:modelForRequest,modality:"text",api_key_source:apiKeySource,agent_id:agent?.id??null}});
+  await admin.schema("sumaf_ai").from("telemetry_events").insert({workspace_id:workspace.id,model_name:"sumaf-core",model_version:"2026-12-22",feature_schema_version:"chat-v1",event_type:"inference",trace_id:traceId,metrics:{latency_ms:Date.now()-started,agent_rounds:round,tool_call_count:toolCallCount,agent_limit_reached:limitReached,input_tokens:Number(usage.prompt_tokens)||0,output_tokens:Number(usage.completion_tokens)||0,total_tokens:Number(usage.total_tokens)||0,input_chars:messages.reduce((n,x)=>n+x.content.length,0),user_message_chars:messages.filter(x=>x.role==="user").reduce((n,x)=>n+x.content.length,0),message_count:messages.length},dimensions:{provider:providerName,model:modelForRequest,modality:"text",api_key_source:apiKeySource,agent_id:agent?.id??null,agent_type:agent?.agent_type??null,agent_routing:agent?(agentId?"explicit":"automatic"):"general",request_intent:requestIntent}});
   await admin.schema("sumaf_ai").from("runtime_services").update({status:"healthy",last_health_check:new Date().toISOString(),config:{secret_configured:true,secret_name:apiKeySource==="user_vault"?"user_vault":"OPENROUTER_API_KEY",smoke_test:"passed",provider:providerName,model:modelForRequest,last_trace_id:traceId}}).eq("workspace_id",workspace.id).eq("service_key","llm_inference");
-  return json(200,{ok:true,trace_id:traceId,provider:providerName,model:modelForRequest,model_version:"2026-12-22",request_intent:requestIntent,identity:"SUMAF AI",agent:agent?{id:agent.id,name:agent.name}:null,reply,tool_invocations:toolAudit,agent_rounds:round,tool_call_count:toolCallCount,agent_limit_reached:limitReached,usage:{input_tokens:Number(usage.prompt_tokens)||0,output_tokens:Number(usage.completion_tokens)||0,total_tokens:Number(usage.total_tokens)||0},latency_ms:Date.now()-started});
+  return json(200,{ok:true,trace_id:traceId,provider:providerName,model:modelForRequest,model_version:"2026-12-22",request_intent:requestIntent,identity:"SUMAF AI",agent:agent?{id:agent.id,name:agent.name,agent_type:agent.agent_type,routing:agentId?"explicit":"automatic"}:null,reply,tool_invocations:toolAudit,agent_rounds:round,tool_call_count:toolCallCount,agent_limit_reached:limitReached,usage:{input_tokens:Number(usage.prompt_tokens)||0,output_tokens:Number(usage.completion_tokens)||0,total_tokens:Number(usage.total_tokens)||0},latency_ms:Date.now()-started});
  }
  if(req.method==="POST")return json(403,{ok:false,code:"READ_ONLY_MODE",message:"This gateway does not execute writes, commands, training or deployments."});
  return json(404,{ok:false,code:"NOT_FOUND"});
