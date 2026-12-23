@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { classifyRequestIntent, agentTypeForIntent, extractAssistantText, chunkProjectFile, toolPermissionDecision, runAgentLoop } from "../../../packages/agent-core/src/agent-runtime.mjs";
+import { validateProjectFileBatch, validateProjectName, isProjectType } from "../../../supabase/functions/sumaf-ai-gateway/project-files.mjs";
 import { classifyRequestIntent as classifyGatewayRequestIntent, agentTypeForIntent as gatewayAgentTypeForIntent } from "../../../supabase/functions/sumaf-ai-gateway/agent-runtime.mjs";
 
 const qualityCases = [
@@ -80,6 +81,32 @@ test("gateway automatically selects specialists and refreshes orchestration heal
   assert.match(gateway, /request_intent:requestIntent/);
   assert.match(gateway, /retrieval_mode:"postgres_full_text_search"/);
   assert.match(gateway, /semantic_embeddings:false/);
+});
+
+test("direct Studio project writes validate bounded safe files", () => {
+  const projectId = "4c588d98-d5ea-4f0d-9eea-2bc9ed468fb5";
+  const files = validateProjectFileBatch(projectId, [
+    { path: "src/App.tsx", content: "export default function App() {}", },
+    { path: "README.md", content: "# Afro" },
+    { path: ".gitignore", content: "node_modules" }
+  ]);
+  assert.equal(files.length, 3);
+  assert.equal(files[0].language, "typescript");
+  assert.equal(files[1].language, "markdown");
+  assert.equal(files[2].language, "plaintext");
+  assert.equal(files[0].contentBytes, 33);
+  assert.throws(() => validateProjectFileBatch(projectId, [{ path: "../secrets.txt", content: "x" }]), /PROJECT_FILE_PATH_REJECTED/);
+  assert.throws(() => validateProjectFileBatch(projectId, [{ path: ".env", content: "SECRET=value" }]), /PROJECT_FILE_PATH_REJECTED/);
+  assert.throws(() => validateProjectFileBatch(projectId, [{ path: "private.pem", content: "key" }]), /PROJECT_FILE_PATH_REJECTED/);
+  assert.throws(() => validateProjectFileBatch(projectId, [{ path: "src/App.tsx", content: "a" }, { path: "src/App.tsx", content: "b" }]), /PROJECT_FILE_PATH_DUPLICATE/);
+  assert.throws(() => validateProjectFileBatch(projectId, [{ path: "large.txt", content: "x".repeat(1024 * 1024 + 1) }]), /PROJECT_FILE_TOO_LARGE/);
+});
+
+test("project creation validates names and supported project types", () => {
+  assert.equal(validateProjectName("  Afro Messenger  "), "Afro Messenger");
+  assert.throws(() => validateProjectName("x"), /PROJECT_NAME_INVALID/);
+  assert.equal(isProjectType("web_app"), true);
+  assert.equal(isProjectType("unknown"), false);
 });
 
 test("project file chunking covers the source with deterministic overlap", () => {
