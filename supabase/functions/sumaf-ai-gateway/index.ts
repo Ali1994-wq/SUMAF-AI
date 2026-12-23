@@ -1,6 +1,23 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { classifyRequestIntent } from "../../../packages/agent-core/src/agent-runtime.mjs";
+
+const MCP_ENDPOINTS:Record<string,string>={github:"https://api.githubcopilot.com/mcp/",supabase:"https://mcp.supabase.com/mcp",vercel:"https://mcp.vercel.com",cloudflare:"https://mcp.cloudflare.com/mcp",notion:"https://mcp.notion.com/mcp",linear:"https://mcp.linear.app/mcp",gitlab:"https://gitlab.com/api/v4/mcp",bitbucket:"https://mcp.atlassian.com/v1/sse"};
+async function mcpResponse(response:Response){
+ const raw=await response.text();if(!response.ok)throw new Error("MCP_HTTP_"+response.status);
+ let payload:any;
+ if(response.headers.get("content-type")?.includes("text/event-stream")){const events=raw.split(/\r?\n/).filter(line=>line.startsWith("data:")).map(line=>line.slice(5).trim()).filter(Boolean);const data=events.reverse().find(line=>line.startsWith("{"));if(!data)throw new Error("MCP_EMPTY_RESPONSE");payload=JSON.parse(data);}else payload=JSON.parse(raw||"{}");
+ if(payload.error)throw new Error("MCP_RPC_ERROR:"+String(payload.error.message??"request_failed").slice(0,120));return payload.result??{};
+}
+async function callMcp(endpoint:string,token:string,method:string,params:Record<string,unknown>={}){
+ const headers:Record<string,string>={"Authorization":"Bearer "+token,"Content-Type":"application/json","Accept":"application/json, text/event-stream"};
+ const send=(body:Record<string,unknown>)=>fetch(endpoint,{method:"POST",headers,body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});
+ const init=await send({jsonrpc:"2.0",id:crypto.randomUUID(),method:"initialize",params:{protocolVersion:"2025-03-26",capabilities:{},clientInfo:{name:"SUMAF AI",version:"1.0.0"}}});
+ await mcpResponse(init);const session=init.headers.get("Mcp-Session-Id");if(session)headers["Mcp-Session-Id"]=session;
+ await send({jsonrpc:"2.0",method:"notifications/initialized",params:{}});
+ return await mcpResponse(await send({jsonrpc:"2.0",id:crypto.randomUUID(),method,params}));
+}
+
 const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info, x-device-token","Access-Control-Allow-Methods":"GET, POST, OPTIONS","Content-Type":"application/json","Cache-Control":"no-store"};
 const json=(status:number,body:Record<string,unknown>)=>new Response(JSON.stringify(body),{status,headers:cors});
 function scrub(v:unknown,d=0):unknown{if(d>5)return "[depth-limited]";if(typeof v==="string")return v.slice(0,2000);if(Array.isArray(v))return v.slice(0,30).map(x=>scrub(x,d+1));if(v&&typeof v==="object"){const o:Record<string,unknown>={};for(const[k,x]of Object.entries(v as Record<string,unknown>).slice(0,40))o[k]=/token|password|secret|api.?key|authorization|cookie|credential|email/i.test(k)?"[REDACTED]":scrub(x,d+1);return o;}if(typeof v==="number"||typeof v==="boolean"||v===null)return v;return String(v).slice(0,500);}
@@ -332,6 +349,35 @@ Deno.serve(async(req:Request)=>{
   return json(201,{ok:true,diagnostic:data});
  }
 
+
+ if(req.method==="POST"&&parent==="mcp"&&route==="servers"){
+  let body:Record<string,unknown>;try{body=JSON.parse(await req.text());}catch{return json(400,{ok:false,code:"INVALID_JSON"});}
+  const provider=typeof body.provider==="string"?body.provider:"",endpoint=MCP_ENDPOINTS[provider];
+  if(!endpoint)return json(422,{ok:false,code:"MCP_PROVIDER_NOT_SUPPORTED"});
+  const {data:connection,error:connectionError}=await admin.schema("sumaf_ai").from("integration_connections").select("id,status").eq("workspace_id",workspace.id).eq("user_id",userData.user.id).eq("provider",provider).eq("status","connected").maybeSingle();
+  if(connectionError||!connection)return json(409,{ok:false,code:"VERIFIED_PROVIDER_CONNECTION_REQUIRED",provider});
+  const {data:secret}=await admin.schema("sumaf_ai").rpc("read_integration_secret",{p_workspace_id:workspace.id,p_user_id:userData.user.id,p_provider:provider});
+  if(typeof secret!=="string"||secret.length<8)return json(409,{ok:false,code:"PROVIDER_CREDENTIAL_UNAVAILABLE"});
+  const {data:server,error}=await admin.schema("sumaf_ai").from("mcp_servers").upsert({workspace_id:workspace.id,user_id:userData.user.id,provider,endpoint_url:endpoint,status:"active",updated_at:new Date().toISOString()},{onConflict:"workspace_id,user_id,provider"}).select("id,provider,endpoint_url,status,created_at").single();
+  if(error)return json(500,{ok:false,code:"MCP_SERVER_REGISTER_FAILED"});
+  await admin.schema("sumaf_ai").from("audit_events").insert({actor_user_id:userData.user.id,event_type:"mcp.server.registered",resource_type:"mcp_server",resource_id:server.id,details:{provider,endpoint_host:new URL(endpoint).host}});
+  return json(201,{ok:true,server,permissions:"deny_by_default"});
+ }
+ if(req.method==="POST"&&parent==="mcp"&&route==="permissions"){
+  let body:Record<string,unknown>;try{body=JSON.parse(await req.text());}catch{return json(400,{ok:false,code:"INVALID_JSON"});}
+  const serverId=typeof body.server_id==="string"?body.server_id:"",toolName=typeof body.tool_name==="string"?body.tool_name.trim().slice(0,120):"",accessMode=body.access_mode==="write"?"write":"read";
+  if(!/^[0-9a-f-]{36}$/i.test(serverId)||! /^[a-zA-Z0-9_.-]{1,120}$/.test(toolName))return json(422,{ok:false,code:"INVALID_MCP_PERMISSION"});
+  const {data:server,error:serverError}=await admin.schema("sumaf_ai").from("mcp_servers").select("id,provider,endpoint_url").eq("id",serverId).eq("workspace_id",workspace.id).eq("user_id",userData.user.id).eq("status","active").maybeSingle();
+  if(serverError||!server)return json(404,{ok:false,code:"MCP_SERVER_NOT_FOUND"});
+  const {data:secret}=await admin.schema("sumaf_ai").rpc("read_integration_secret",{p_workspace_id:workspace.id,p_user_id:userData.user.id,p_provider:server.provider});
+  if(typeof secret!=="string"||secret.length<8)return json(409,{ok:false,code:"PROVIDER_CREDENTIAL_UNAVAILABLE"});
+  let available:any;try{available=await callMcp(server.endpoint_url,secret,"tools/list",{});}catch(e){return json(502,{ok:false,code:"MCP_DISCOVERY_FAILED",detail:String((e as Error).message??"MCP_ERROR").slice(0,160)});}
+  if(!(available.tools??[]).some((tool:any)=>tool.name===toolName))return json(404,{ok:false,code:"MCP_TOOL_NOT_FOUND"});
+  const {data:permission,error}=await admin.schema("sumaf_ai").from("mcp_tool_permissions").upsert({server_id:serverId,tool_name:toolName,access_mode:accessMode,enabled:true,granted_by:userData.user.id},{onConflict:"server_id,tool_name"}).select("id,server_id,tool_name,access_mode,enabled").single();
+  if(error)return json(500,{ok:false,code:"MCP_PERMISSION_SAVE_FAILED"});
+  await admin.schema("sumaf_ai").from("audit_events").insert({actor_user_id:userData.user.id,event_type:"mcp.permission.granted",resource_type:"mcp_tool",resource_id:permission.id,details:{provider:server.provider,tool_name:toolName,access_mode:accessMode}});
+  return json(201,{ok:true,permission,write_execution:"approval_required"});
+ }
  if(req.method==="POST"&&route==="inference"){
   const raw=await req.text();
   if(new TextEncoder().encode(raw).length>32768)return json(413,{ok:false,code:"INFERENCE_INPUT_TOO_LARGE",max_bytes:32768});
@@ -428,7 +474,9 @@ Deno.serve(async(req:Request)=>{
    {type:"function",function:{name:"list_projects",description:"List projects in the current SUMAF workspace.",parameters:{type:"object",properties:{},additionalProperties:false}}},
    {type:"function",function:{name:"runtime_status",description:"Read SUMAF AI runtime service status.",parameters:{type:"object",properties:{},additionalProperties:false}}},
    {type:"function",function:{name:"list_integrations",description:"List verified connected integrations and their granted scopes. Never returns credentials.",parameters:{type:"object",properties:{},additionalProperties:false}}},
-   {type:"function",function:{name:"search_project_context",description:"Search indexed project files and file relationships. Use before answering or editing an existing project.",parameters:{type:"object",properties:{project_id:{type:"string"},query:{type:"string"}},required:["project_id","query"],additionalProperties:false}}}
+   {type:"function",function:{name:"search_project_context",description:"Search indexed project files and file relationships. Use before answering or editing an existing project.",parameters:{type:"object",properties:{project_id:{type:"string"},query:{type:"string"}},required:["project_id","query"],additionalProperties:false}}},
+   {type:"function",function:{name:"mcp_list_tools",description:"Discover explicitly granted tools on registered MCP servers.",parameters:{type:"object",properties:{},additionalProperties:false}}},
+   {type:"function",function:{name:"mcp_call_tool",description:"Call a granted MCP tool. Read tools execute directly; write tools create an approval request.",parameters:{type:"object",properties:{server_id:{type:"string"},tool_name:{type:"string"},arguments:{type:"object"}},required:["server_id","tool_name","arguments"],additionalProperties:false}}}
   ];
   const initialConversation:Array<Record<string,unknown>>=[{role:"system",content:systemPrompt},...messages];
   const initialResponse=await fetch(apiEndpoint,{method:"POST",signal:AbortSignal.timeout(60000),headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json","X-Title":"SUMAF AI"},body:JSON.stringify({model:modelForRequest,messages:initialConversation,...(providerName==="openrouter"?{reasoning:{effort:reasoningEffort}}:{}),tools:availableTools,tool_choice:"auto",max_tokens:Math.min(4096,Math.max(64,Number(body.max_tokens)||2048)),temperature:Math.min(1.5,Math.max(0,Number(body.temperature??0.2)))})});
@@ -476,6 +524,34 @@ Deno.serve(async(req:Request)=>{
       if(error)throw new Error("PROJECT_CONTEXT_SEARCH_FAILED_"+(error.code??"UNKNOWN"));
       const {data:indexData,error:indexError}=await admin.schema("sumaf_ai").from("project_file_index").select("path,language,imports,symbols").eq("workspace_id",workspace.id).eq("project_id",projectId).limit(100);
       if(indexError)throw new Error("PROJECT_RELATION_INDEX_FAILED");result={ok:true,query,matches:data??[],file_relationships:indexData??[],indexed:true};status="succeeded";
+
+     }else if(fn==="mcp_list_tools"){
+      const {data:servers,error}=await admin.schema("sumaf_ai").from("mcp_servers").select("id,provider,endpoint_url,status").eq("workspace_id",workspace.id).eq("user_id",userData.user.id).eq("status","active");
+      if(error)throw new Error("MCP_SERVER_LIST_FAILED");const discovered=[];
+      for(const server of servers??[]){
+       const {data:secret}=await admin.schema("sumaf_ai").rpc("read_integration_secret",{p_workspace_id:workspace.id,p_user_id:userData.user.id,p_provider:server.provider});
+       if(typeof secret!=="string"||secret.length<8)continue;
+       const available=await callMcp(server.endpoint_url,secret,"tools/list",{});
+       const {data:grants}=await admin.schema("sumaf_ai").from("mcp_tool_permissions").select("tool_name,access_mode").eq("server_id",server.id).eq("enabled",true);
+       const allowed=new Set((grants??[]).filter((grant:any)=>grant.access_mode==="read").map((grant:any)=>grant.tool_name));
+       discovered.push({server_id:server.id,provider:server.provider,tools:(available.tools??[]).filter((tool:any)=>allowed.has(tool.name)).map((tool:any)=>({name:tool.name,description:tool.description,inputSchema:tool.inputSchema}))});
+      }
+      result={ok:true,servers:discovered,write_tools_require_approval:true};status="succeeded";
+     }else if(fn==="mcp_call_tool"){
+      const serverId=typeof args.server_id==="string"?args.server_id:"",toolName=typeof args.tool_name==="string"?args.tool_name:"",toolArgs=args.arguments&&typeof args.arguments==="object"&&!Array.isArray(args.arguments)?args.arguments as Record<string,unknown>:{};
+      const {data:server,error:serverError}=await admin.schema("sumaf_ai").from("mcp_servers").select("id,provider,endpoint_url").eq("id",serverId).eq("workspace_id",workspace.id).eq("user_id",userData.user.id).eq("status","active").maybeSingle();
+      if(serverError||!server)throw new Error("MCP_SERVER_NOT_FOUND");
+      const {data:grant,error:grantError}=await admin.schema("sumaf_ai").from("mcp_tool_permissions").select("access_mode,enabled").eq("server_id",serverId).eq("tool_name",toolName).maybeSingle();
+      if(grantError||!grant?.enabled)throw new Error("MCP_TOOL_NOT_GRANTED");
+      if(grant.access_mode!=="read"){
+       const {data:task,error:taskError}=await admin.schema("sumaf_ai").rpc("create_task_request",{p_workspace_id:workspace.id,p_user_id:userData.user.id,p_project_id:null,p_title:"طلب تنفيذ MCP: "+toolName,p_task_type:"command",p_execution_mode:"scoped_write",p_input_context:{provider:server.provider,server_id:server.id,tool_name:toolName,arguments:scrub(toolArgs)}});
+       if(taskError)throw new Error("MCP_WRITE_APPROVAL_REQUEST_FAILED");result={ok:false,code:"MCP_WRITE_REQUIRES_APPROVAL",approval_task:task};status="blocked";
+      }else{
+       const {data:secret}=await admin.schema("sumaf_ai").rpc("read_integration_secret",{p_workspace_id:workspace.id,p_user_id:userData.user.id,p_provider:server.provider});
+       if(typeof secret!=="string"||secret.length<8)throw new Error("MCP_PROVIDER_CREDENTIAL_MISSING");
+       const response=await callMcp(server.endpoint_url,secret,"tools/call",{name:toolName,arguments:toolArgs});
+       result={ok:true,provider:server.provider,tool_name:toolName,result:scrub(response)};status="succeeded";
+      }
      }else if(fn==="queue_task"){
       const title=typeof args.title==="string"?args.title.trim().slice(0,200):"",taskType=typeof args.task_type==="string"?args.task_type:"",allowed=["analysis","data_analysis","code_review","translation_migration","command","deployment","model_training","rag_ingestion"];
       const projectId=typeof args.project_id==="string"?args.project_id:null,context=args.input_context&&typeof args.input_context==="object"&&!Array.isArray(args.input_context)?args.input_context:{};
@@ -488,7 +564,7 @@ Deno.serve(async(req:Request)=>{
     }catch(e){result={ok:false,code:String((e as Error)?.message??"TOOL_FAILED").slice(0,160)};status="failed";}
     const auditEntry={tool_name:fn??"unknown",status,latency_ms:Date.now()-t0,round,attempt:1};
     toolAudit.push(auditEntry);
-    if(["web_search","map_lookup","queue_task","list_projects","runtime_status","list_integrations","search_project_context"].includes(String(fn))){
+    if(["web_search","map_lookup","queue_task","list_projects","runtime_status","list_integrations","search_project_context","mcp_list_tools","mcp_call_tool"].includes(String(fn))){
      const {error:auditError}=await admin.schema("sumaf_ai").from("tool_invocations").insert({workspace_id:workspace.id,user_id:userData.user.id,trace_id:traceId,tool_name:fn,status,input:scrub(args),result:scrub(result),latency_ms:Date.now()-t0});
      if(auditError)console.error("TOOL_AUDIT_WRITE_FAILED",String(fn),auditError.code);
     }
