@@ -9,6 +9,8 @@ test("main screen keeps chat simple and removes workspace panels", () => {
   const voiceWorker = readFileSync(new URL("../src/lib/voice-transcriber.worker.ts", import.meta.url), "utf8");
   const pdfHelper = readFileSync(new URL("../src/lib/pdf-text.ts", import.meta.url), "utf8");
   const gateway = readFileSync(new URL("../../../supabase/functions/sumaf-ai-gateway/index.ts", import.meta.url), "utf8");
+  const termuxWorker = readFileSync(new URL("../../termux-worker/worker.py", import.meta.url), "utf8");
+  const termuxMigration = readFileSync(new URL("../../../supabase/migrations/20261223120000_sumaf_ai_termux_readonly_device_commands.sql", import.meta.url), "utf8");
   const integrations = readFileSync(new URL("../../../supabase/functions/sumaf-ai-integrations/index.ts", import.meta.url), "utf8");
   const chatMigration = readFileSync(new URL("../../../supabase/migrations/20261223090000_sumaf_ai_chat_actions_and_user_preferences.sql", import.meta.url), "utf8");
   const integrationsMigration = readFileSync(new URL("../../../supabase/migrations/20261223093000_sumaf_ai_secure_integration_connections.sql", import.meta.url), "utf8");
@@ -67,6 +69,11 @@ test("main screen keeps chat simple and removes workspace panels", () => {
   assert.match(source, /requestLocalDeviceTask/);
   assert.match(api, /LocalDeviceCommand/);
   assert.match(api, /task_type:"device_info"/);
+  assert.match(gateway, /device_info:"read_only"/);
+  assert.match(termuxMigration, /v_task\.task_type='device_info'/);
+  assert.match(termuxWorker, /executor_version":"0\.3\.1"/);
+  assert.match(termuxWorker, /subprocess\.run\(\[path\] \+ args/);
+  assert.doesNotMatch(termuxWorker, /shell\s*=\s*True|os\.system\(|subprocess\.Popen\(/);
   assert.match(source, /aria-live="polite"/);
   assert.match(source, /imageMimeByType/);
   assert.match(source, /file.type\|\|""/);
