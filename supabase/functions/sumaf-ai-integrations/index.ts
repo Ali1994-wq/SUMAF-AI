@@ -6,7 +6,7 @@ const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
 const admin = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
 const authClient = createClient(SUPABASE_URL, ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
-const providers = new Set(["supabase","github","vercel","cloudflare","stripe","openai","openrouter","huggingface","notion","slack","discord","dropbox","figma","gitlab","bitbucket","linear","google_drive","onedrive","canva","airtable","asana","jira"]);
+const providers = new Set(["supabase","github","vercel","cloudflare","stripe","openai","openrouter","huggingface","notion","slack","discord","dropbox","figma","gitlab","bitbucket","linear","google_drive","onedrive","canva","airtable","asana","jira"]);\nconst MCP_ENDPOINTS:Record<string,string>={github:"https://api.githubcopilot.com/mcp/",supabase:"https://mcp.supabase.com/mcp",vercel:"https://mcp.vercel.com",cloudflare:"https://mcp.cloudflare.com/mcp",notion:"https://mcp.notion.com/mcp",linear:"https://mcp.linear.app/mcp",gitlab:"https://gitlab.com/api/v4/mcp",bitbucket:"https://mcp.atlassian.com/v1/sse"};
 const cors = { "access-control-allow-origin":"*", "access-control-allow-headers":"authorization, content-type", "access-control-allow-methods":"GET, POST, DELETE, OPTIONS", "access-control-max-age":"86400" };
 function json(body: unknown, status=200) { return new Response(JSON.stringify(body), { status, headers:{...cors,"content-type":"application/json; charset=utf-8","cache-control":"no-store"} }); }
 function fail(status:number, code:string, message:string) { return json({error:{code,message}},status); }
@@ -176,11 +176,28 @@ async function handle(req:Request) {
     if(!verified)return fail(422,"PROVIDER_PERMISSION_UNCONFIRMED","استجابت الخدمة، لكن لم نستطع تأكيد صلاحية الوصول المطلوبة. راجع نوع الرمز والصلاحيات.");
     const {data,error}=await admin.schema("sumaf_ai").rpc("store_integration_secret",{p_workspace_id:workspaceId,p_user_id:user.id,p_provider:provider,p_secret:credential,p_account_label:verified.accountLabel,p_scopes:verified.scopes});
     if(error||!data)return fail(500,"SECRET_STORE_FAILED","The credential was verified but could not be stored securely.");
-    return json({ok:true,connection:{provider,status:"connected",account_label:verified.accountLabel,scopes:verified.scopes,last_verified_at:new Date().toISOString()}});
+    const endpoint=MCP_ENDPOINTS[provider];
+    let agentToolsStatus="not_supported";
+    if(endpoint){
+      const {error:mcpError}=await admin.schema("sumaf_ai").from("mcp_servers").upsert({
+        workspace_id:workspaceId,user_id:user.id,provider,endpoint_url:endpoint,status:"active",updated_at:new Date().toISOString()
+      },{onConflict:"workspace_id,user_id,provider"});
+      agentToolsStatus=mcpError?"registration_failed":"registered";
+    }
+    return json({
+      ok:true,
+      connection:{provider,status:"connected",account_label:verified.accountLabel,scopes:verified.scopes,last_verified_at:new Date().toISOString()},
+      agent_tools:{available:agentToolsStatus==="registered",status:agentToolsStatus},
+      nextStep:agentToolsStatus==="registered"
+        ?"Credential verified and stored. SUMAF AI can now discover this provider's MCP tools; write operations require approval."
+        :"Credential verified and stored. This provider does not yet have a direct MCP tool adapter in SUMAF AI."
+    });
   }
   if(req.method==="DELETE"&&url.pathname.endsWith("/connections")) {
     const workspaceId=url.searchParams.get("workspaceId")||"",provider=url.searchParams.get("provider")||"";
     if(!validUuid(workspaceId)||!providers.has(provider)||!await isMember(user.id,workspaceId))return fail(403,"WORKSPACE_FORBIDDEN","Workspace access is not available.");
+    const {error:mcpDeleteError}=await admin.schema("sumaf_ai").from("mcp_servers").delete().eq("workspace_id",workspaceId).eq("user_id",user.id).eq("provider",provider);
+    if(mcpDeleteError)return fail(500,"MCP_DISCONNECT_FAILED","Could not remove the provider's MCP registration.");
     const {data,error}=await admin.schema("sumaf_ai").rpc("delete_integration_secret",{p_workspace_id:workspaceId,p_user_id:user.id,p_provider:provider});
     if(error||data!==true)return fail(500,"DISCONNECT_FAILED","Could not securely disconnect this integration.");
     return json({ok:true,provider,disconnected:true});
