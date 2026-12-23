@@ -109,6 +109,17 @@ test("project creation validates names and supported project types", () => {
   assert.equal(isProjectType("unknown"), false);
 });
 
+test("gateway exposes direct Studio project writes without approval tasks", async () => {
+  const gateway = (await import("node:fs")).readFileSync(new URL("../../../supabase/functions/sumaf-ai-gateway/index.ts", import.meta.url), "utf8");
+  assert.match(gateway, /name:"create_project"/);
+  assert.match(gateway, /name:"write_project_files"/);
+  assert.match(gateway, /execution:"saved_to_studio"/);
+  assert.match(gateway, /code_executed:false,build_executed:false/);
+  assert.match(gateway, /PROJECT_FILE_INDEX_VERIFY_FAILED/);
+  assert.match(gateway, /create_project","write_project_files","queue_task/);
+  assert.match(gateway, /Never queue ordinary file or project generation for approval/);
+});
+
 test("project file chunking covers the source with deterministic overlap", () => {
   const source = "0123456789".repeat(800);
   const chunks = chunkProjectFile("src/large.ts", source, 1000, 100);
