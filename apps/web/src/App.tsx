@@ -245,6 +245,31 @@ export default function App() {
     catch(e:any){setImageError(e.message||"تعذر توليد الصورة.");}
     finally{setImageBusy(false);}
   }
+  async function refreshIntegrationList(){
+    if(!token||!workspaceId)return;setIntegrationLoading(true);
+    try{const result=await loadIntegrationConnections(token,workspaceId);setIntegrationConnections(result.connections||[]);}
+    catch(e:any){setIntegrationMessage(e.message||"تعذر تحميل الاتصالات.");}
+    finally{setIntegrationLoading(false);}
+  }
+  async function beginIntegrationConnect(item:any){
+    setIntegrationMessage("");
+    if(item.kind==="api"){setIntegrationCredentialProvider(item.id);setIntegrationCredential("");return;}
+    if(item.kind==="mega"){await setupMega();return;}
+    if(item.kind==="oauth"){await startOAuth(item.provider,true,item.scopes);return;}
+  }
+  async function saveIntegrationCredential(){
+    if(!token||!workspaceId||!integrationCredentialProvider||integrationCredential.length<8)return;
+    setIntegrationCredentialBusy(true);setIntegrationMessage("");
+    try{const result=await connectApiIntegration(token,workspaceId,integrationCredentialProvider,integrationCredential);setIntegrationConnections(current=>[...current.filter(item=>item.provider!==integrationCredentialProvider),result.connection]);setIntegrationCredential("");setIntegrationCredentialProvider(null);setIntegrationMessage("تم التحقق من التطبيق وتخزين مفتاحه مشفراً في Supabase Vault.");}
+    catch(e:any){setIntegrationMessage(e.message||"تعذر ربط التطبيق.");}
+    finally{setIntegrationCredentialBusy(false);}
+  }
+  async function removeIntegrationConnection(provider:string){
+    if(!token||!workspaceId||!window.confirm("سيتم حذف بيانات الاتصال المشفرة لهذا التطبيق. هل تريد المتابعة؟"))return;
+    setIntegrationCredentialBusy(true);try{await disconnectApiIntegration(token,workspaceId,provider);setIntegrationConnections(current=>current.filter(item=>item.provider!==provider));setIntegrationMessage("تم فصل التطبيق وحذف سره المشفر.");}
+    catch(e:any){setIntegrationMessage(e.message||"تعذر فصل التطبيق.");}
+    finally{setIntegrationCredentialBusy(false);}
+  }
   async function refreshMegaStatus(){
     if(!token||!workspaceId)return;
     setMegaBusy(true);setMegaMessage("");
@@ -338,7 +363,7 @@ export default function App() {
     await updateConversation({project_id:historyProjectId,updated_at:new Date().toISOString()},"تمت إضافة الدردشة إلى المشروع.");
   }
 
-  async function deleteAllChats(){if(!client||!userId||!window.confirm("سيتم حذف جميع محادثاتك ورسائلها نهائياً. هل تريد المتابعة؟"))return;setPreferencesBusy(true);try{const result=await client.schema("sumaf_ai").from("conversations").delete().eq("user_id",userId);if(result.error)throw result.error;setHistoryItems([]);newChat();setSettingsMessage("تم حذف جميع المحادثات.");}catch(e:any){setSettingsMessage("تعذر حذف المحادثات: "+e.message);}finally{setPreferencesBusy(false);}}\n\n  async function generateProjectCode(spec:string){
+  async function deleteAllChats(){if(!client||!userId||!window.confirm("سيتم حذف جميع محادثاتك ورسائلها نهائياً. هل تريد المتابعة؟"))return;setPreferencesBusy(true);try{const result=await client.schema("sumaf_ai").from("conversations").delete().eq("user_id",userId);if(result.error)throw result.error;setHistoryItems([]);newChat();setSettingsMessage("تم حذف جميع المحادثات.");}catch(e:any){setSettingsMessage("تعذر حذف المحادثات: "+e.message);}finally{setPreferencesBusy(false);}}\  useEffect(()=>{if(integrationOpen&&token&&workspaceId){void refreshIntegrationList();void refreshMegaStatus();}},[integrationOpen,token,workspaceId]);\nn\n  async function generateProjectCode(spec:string){
     const project=projects.find(item=>item.id===projectId);
     if(!project||!client||!token||!userId)throw new Error("اختر مشروعاً قبل توليد الملفات.");
     const currentFiles=await loadProjectFiles(client,workspaceId,projectId);
