@@ -238,21 +238,17 @@
 .terminal-input-row input::placeholder{color:#60748f}
 .terminal-input-row button{height:27px;padding:0 11px;border:0;border-radius:5px;background:#294766;color:#e6f0fc;font-size:9px}
 @media(max-width:760px){
-  .ide-shell{width:100%;height:100dvh;min-height:0;max-height:100dvh;overflow:hidden}
-  .ide-topbar{height:52px;min-height:52px;flex:0 0 52px;padding:0 8px;gap:6px}
-  .ide-body{display:grid;grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(0,38fr) 7px minmax(0,62fr);min-height:0;height:calc(100dvh - 52px);overflow:hidden}
-  .chat-pane{min-height:0;height:100%;border-left:0;border-bottom:1px solid #263449;overflow:hidden}
-  .chat-scroll{min-height:0;flex:1;overflow:auto}
-  .chat-composer{flex:0 0 auto;max-height:34%;overflow:auto}
-  .workspace-right{height:100%;min-height:0;grid-template-rows:minmax(0,7fr) 7px minmax(0,3fr);overflow:hidden}
-  .studio-pane,.terminal-pane{min-height:0;height:100%}
-  .studio-content{min-height:0}
+  .ide-shell{height:100dvh;min-height:680px;overflow:hidden}
+  .ide-body{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(250px,.78fr) minmax(390px,1.22fr);min-height:0;overflow:auto}
+  .chat-pane{min-height:250px;border-left:0;border-bottom:1px solid #263449}
+  .workspace-right{min-height:390px;grid-template-rows:minmax(245px,1.3fr) minmax(145px,.7fr);overflow:hidden}
   .studio-toolbar{padding:0 6px;gap:4px}
   .studio-heading{gap:4px}
   .studio-heading select{width:105px;min-width:70px;font-size:9px}
   .studio-actions{gap:3px}
   .studio-tab,.studio-action,.studio-run{height:27px;padding:0 5px;font-size:8px}
   .terminal-runtime-offline{font-size:7px}
+  .chat-scroll{min-height:120px}
   .ide-topbar{padding:0 8px}
 }
 @media(max-width:420px){
@@ -278,78 +274,3 @@
 .studio-create-project-inline{width:100%;max-width:none;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;align-items:center;padding:7px 10px;margin:0;background:#101a29;border-bottom:1px solid #263449}
 .studio-create-project-inline button{grid-column:auto;white-space:nowrap}
 @media(max-width:420px){.studio-create-project-inline{grid-template-columns:1fr 1fr}.studio-create-project-inline button{grid-column:1/-1}}
-
-/* Draggable workspace dividers */
-.splitter{position:relative;z-index:5;display:flex;align-items:center;justify-content:center;touch-action:none;user-select:none;background:#101c2c;outline:none;transition:background .15s;}
-.splitter:hover,.splitter:active{background:#29415d;}
-.splitter-chat{width:7px;cursor:col-resize;border-left:1px solid #263449;border-right:1px solid #263449;}
-.splitter-studio{height:7px;cursor:row-resize;border-top:1px solid #263449;border-bottom:1px solid #263449;}
-.splitter span{display:block;border-radius:5px;background:#7186a2;opacity:.65;}
-.splitter-chat span{width:3px;height:34px;}
-.splitter-studio span{width:42px;height:3px;}
-.splitter:hover span,.splitter:active span{opacity:1;background:#d1b16e;}
-@media(max-width:760px){.ide-body{grid-template-columns:minmax(0,1fr)!important;}.splitter-chat{width:100%;height:7px;cursor:row-resize;border:0;border-top:1px solid #263449;border-bottom:1px solid #263449;}.splitter-chat span{width:42px;height:3px;}.workspace-right{grid-template-rows:minmax(0,7fr) 7px minmax(0,3fr)!important;}}
-
-
-/* Website-first responsive layout: desktop, laptop, tablet and mobile. */
-html,body,#root{width:100%;min-width:320px;min-height:100%;margin:0}
-.ide-shell{width:100%;height:100dvh;min-height:0;max-height:100dvh;overflow:hidden}
-.ide-body{width:100%;flex:1 1 auto;min-width:0;min-height:0;overflow:hidden}
-.chat-pane,.workspace-right,.studio-pane,.terminal-pane{min-width:0;min-height:0}
-.chat-scroll,.studio-content,.terminal-output{min-width:0;min-height:0;overscroll-behavior:contain}
-.studio-pane{overflow:hidden}
-.studio-toolbar,.studio-heading,.studio-actions{min-width:0;max-width:100%}
-.studio-heading select{min-width:0;max-width:min(32vw,260px)}
-@media(min-width:1200px){
-  .ide-topbar{height:62px;flex-basis:62px;padding-inline:22px}
-  .ide-body{grid-template-columns:minmax(300px,27fr) 7px minmax(0,73fr)}
-  .workspace-right{grid-template-rows:minmax(220px,76fr) 7px minmax(150px,24fr)}
-  .chat-pane{font-size:14px}
-  .chat-composer{padding:14px 16px}
-}
-@media(min-width:761px) and (max-width:1199px){
-  .ide-topbar{height:56px;flex-basis:56px;padding-inline:12px}
-  .ide-body{grid-template-columns:minmax(245px,32fr) 7px minmax(0,68fr)}
-  .workspace-right{grid-template-rows:minmax(190px,72fr) 7px minmax(135px,28fr)}
-  .studio-toolbar{gap:6px;padding-inline:8px}
-  .studio-heading select{max-width:170px}
-  .studio-actions{gap:4px}
-}
-@media(max-width:760px){
-  .ide-shell{height:100dvh;min-height:0;max-height:100dvh;overflow:hidden}
-  .ide-body{grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(0,38fr) 7px minmax(0,62fr);height:calc(100dvh - 52px);min-height:0}
-  .chat-pane{min-height:0;height:100%;overflow:hidden}
-  .workspace-right{min-height:0;height:100%;grid-template-rows:minmax(0,7fr) 7px minmax(0,3fr)!important}
-  .studio-heading select{max-width:105px}
-}
-@media(max-width:420px){
-  .ide-topbar{gap:4px}
-  .ide-project{max-width:40vw}
-  .studio-toolbar{overflow-x:auto;scrollbar-width:thin}
-  .studio-actions{flex:0 0 auto}
-}
-
-
-/* Larger, accessible drag handles for resizing the SUMAF workspace. */
-.splitter-chat{width:10px;min-width:10px;}
-.splitter-studio{height:10px;min-height:10px;}
-.splitter:focus-visible{outline:2px solid #d1b16e;outline-offset:-2px;background:#29415d;}
-.splitter-chat span{width:3px;height:42px;}
-.splitter-studio span{width:48px;height:3px;}
-@media(max-width:760px){
-  .ide-body{grid-template-rows:minmax(0,38fr) 10px minmax(0,62fr)!important;}
-  .splitter-chat{width:100%;min-width:0;height:10px;min-height:10px;}
-  .workspace-right{grid-template-rows:minmax(0,7fr) 10px minmax(0,3fr)!important;}
-}
-
-
-/* Keep the terminal visible even in short viewports and narrow layouts. */
-.workspace-right{grid-template-rows:minmax(0,7fr) 10px minmax(0,3fr);}
-.studio-pane,.terminal-pane{min-height:0;height:100%;overflow:hidden;}
-.terminal-pane{display:flex;flex-direction:column;}
-.terminal-toolbar,.terminal-input-row{flex-shrink:0;}
-.terminal-output{flex:1 1 0;min-height:0;overflow-y:auto;}
-@media(max-width:760px){
-  .workspace-right{grid-template-rows:minmax(0,7fr) 10px minmax(110px,3fr)!important;}
-  .terminal-pane{min-height:110px;height:100%;}
-}
