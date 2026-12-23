@@ -350,6 +350,23 @@ Deno.serve(async(req:Request)=>{
  }
 
 
+
+ if(req.method==="GET"&&parent==="mcp"&&route==="servers"){
+  const {data,error}=await admin.schema("sumaf_ai").from("mcp_servers").select("id,provider,endpoint_url,status,created_at").eq("workspace_id",workspace.id).eq("user_id",userData.user.id).order("provider");
+  if(error)return json(500,{ok:false,code:"MCP_SERVER_LIST_FAILED"});return json(200,{ok:true,servers:data??[]});
+ }
+ if(req.method==="GET"&&route==="tools"){
+  const serverId=parent;
+  const {data:server,error:serverError}=await admin.schema("sumaf_ai").from("mcp_servers").select("id,provider,endpoint_url").eq("id",serverId).eq("workspace_id",workspace.id).eq("user_id",userData.user.id).eq("status","active").maybeSingle();
+  if(serverError||!server)return json(404,{ok:false,code:"MCP_SERVER_NOT_FOUND"});
+  const {data:secret}=await admin.schema("sumaf_ai").rpc("read_integration_secret",{p_workspace_id:workspace.id,p_user_id:userData.user.id,p_provider:server.provider});
+  if(typeof secret!=="string"||secret.length<8)return json(409,{ok:false,code:"PROVIDER_CREDENTIAL_UNAVAILABLE"});
+  try{
+   const available=await callMcp(server.endpoint_url,secret,"tools/list",{});
+   const {data:grants}=await admin.schema("sumaf_ai").from("mcp_tool_permissions").select("tool_name,access_mode,enabled").eq("server_id",server.id);
+   return json(200,{ok:true,server:{id:server.id,provider:server.provider},tools:available.tools??[],permissions:grants??[]});
+  }catch(e){return json(502,{ok:false,code:"MCP_DISCOVERY_FAILED",detail:String((e as Error).message??"MCP_ERROR").slice(0,160)});}
+ }
  if(req.method==="POST"&&parent==="mcp"&&route==="servers"){
   let body:Record<string,unknown>;try{body=JSON.parse(await req.text());}catch{return json(400,{ok:false,code:"INVALID_JSON"});}
   const provider=typeof body.provider==="string"?body.provider:"",endpoint=MCP_ENDPOINTS[provider];
