@@ -14,15 +14,33 @@ def log(msg):
     line = datetime.now(timezone.utc).isoformat() + " " + str(msg)[:500]
     with open(LOG_PATH, "a", encoding="utf-8") as f: f.write(line + "\n")
 
+def gateway_headers(worker_token, publishable_key):
+    if not isinstance(worker_token, str) or len(worker_token.strip()) < 64:
+        raise ValueError("WORKER_TOKEN_MISSING")
+    if not isinstance(publishable_key, str) or len(publishable_key.strip()) < 8:
+        raise ValueError("GATEWAY_PUBLISHABLE_KEY_MISSING")
+    return {
+        "Content-Type": "application/json",
+        "apikey": publishable_key.strip(),
+        "x-worker-token": worker_token.strip(),
+    }
+
 def request(path, payload=None):
     data = None if payload is None else json.dumps(payload).encode()
+    with open(TOKEN_PATH, encoding="utf-8") as f:
+        worker_token = f.read().strip()
+    config_path = os.path.join(BASE_DIR, "agent.json")
+    publishable_key = os.environ.get("SUMAF_GATEWAY_API_KEY", "").strip()
+    if not publishable_key and os.path.isfile(config_path):
+        with open(config_path, encoding="utf-8") as f:
+            publishable_key = str(json.load(f).get("publishable_key") or "").strip()
     req = urllib.request.Request(BASE + path, data=data, method="POST",
-        headers={"Content-Type":"application/json","x-worker-token":open(TOKEN_PATH,encoding="utf-8").read().strip()})
+        headers=gateway_headers(worker_token, publishable_key))
     with urllib.request.urlopen(req, timeout=35) as res:
         return json.loads(res.read().decode())
 
 def static_code_review(ctx):
-    code = str(ctx.get("code") or ctx.get("source_code") or "")
+    code = next((ctx.get(key) for key in ("code", "source_code", "new_code", "content", "file_content") if isinstance(ctx.get(key), str) and ctx.get(key).strip()), "")
     lang = str(ctx.get("language") or "text").lower()
     if not code.strip():
         return {"summary":"لا يوجد كود داخل input_context.code لمراجعته.","findings":[],"checks":{"input_present":False}}
@@ -41,7 +59,7 @@ def static_code_review(ctx):
             findings.append({"rule":key,"severity":"high" if key in ("possible-secret","dynamic-eval","python-exec","shell-true") else "medium","line":line,"message":desc})
     lines=code.splitlines()
     return {"summary":f"تم فحص {len(lines)} سطراً من كود {lang} بقواعد ثابتة؛ لم يتم تشغيل الكود.","findings":findings[:100],
-            "checks":{"source_length":len(code),"line_count":len(lines),"static_rules":len(rules),"code_executed":False},
+            "checks":{"input_present":True,"source_length":len(code),"line_count":len(lines),"static_rules":len(rules),"code_executed":False},
             "recommendations":["راجع النتائج قبل اعتماد التغييرات.","شغّل الاختبارات داخل Sandbox مستقل قبل النشر."]}
 
 def static_data_profile(ctx):
@@ -71,7 +89,7 @@ def static_data_profile(ctx):
                       "profiled_at":datetime.now(timezone.utc).isoformat()}}
 
 def static_analysis(ctx):
-    text=str(ctx.get("text") or ctx.get("prompt") or ctx.get("content") or "")
+    text=str(ctx.get("text") or ctx.get("prompt") or ctx.get("request") or ctx.get("content") or "")
     words=re.findall(r"\w+",text,flags=re.UNICODE)
     return {"summary":"تحليل بنيوي أولي للنص المرسل إلى العامل المحلي.",
             "characters":len(text),"words":len(words),"lines":len(text.splitlines()),
@@ -106,6 +124,8 @@ def process_task(claim):
     try:
         if key not in HANDLERS: raise ValueError("EXECUTOR_KEY_NOT_ALLOWED")
         result=HANDLERS[key](task.get("input_context") or {})
+        if key == "static_code_review" and result.get("checks", {}).get("input_present") is False:
+            raise ValueError("STATIC_REVIEW_SOURCE_MISSING")
         stdout=json.dumps(result,ensure_ascii=False)
         request("/worker/complete",{"task_id":task["id"],"lease_token":lease,"status":"completed","exit_code":0,
                 "stdout":stdout,"stderr":"","tests":{"static_checks":"passed","code_executed":False},
