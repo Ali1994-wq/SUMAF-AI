@@ -397,6 +397,14 @@ Deno.serve(async(req:Request)=>{
   if(rateError)return json(503,{ok:false,code:"INFERENCE_RATE_CHECK_FAILED"});
   const limit=Number(policy.rate_limit_per_minute)||30;
   if((count??0)>=limit)return json(429,{ok:false,code:"INFERENCE_RATE_LIMITED",limit_per_minute:limit});
+  const modelMetrics=model.metrics&&typeof model.metrics==="object"&&!Array.isArray(model.metrics)?model.metrics as Record<string,unknown>:{};
+  const fastModel=typeof modelMetrics.fast_model==="string"&&/^[a-z0-9._-]+\/[a-z0-9._:-]+$/i.test(modelMetrics.fast_model)?modelMetrics.fast_model:"openai/gpt-4o-mini";
+  const advancedModel=typeof modelMetrics.upstream_model==="string"&&/^[a-z0-9._-]+\/[a-z0-9._:-]+$/i.test(modelMetrics.upstream_model)?modelMetrics.upstream_model:"openai/gpt-4o-mini";
+  const requestText=messages.filter(m=>m.role==="user").map(m=>typeof m.content==="string"?m.content:"").join("\\n");
+  const complexRequest=/(?:\\b(?:code|coding|debug|refactor|architecture|database|sql|migration|build|deploy|agent|research|analyze|analyse|reason|plan)\\b|كود|برمجة|برمج|مشروع|نظام|قاعدة بيانات|قواعد البيانات|استعلام|ترحيل|هندسة|تصميم|تحليل|بحث|خطة|اختبار|تصحيح|إصلاح|تعديل|بناء|نشر)/i.test(requestText)||requestText.length>1800||messages.some(m=>Array.isArray(m.content)&&m.content.some((part:any)=>part?.type==="image_url"));
+  if(providerName==="openrouter")modelForRequest=complexRequest?advancedModel:fastModel;
+  const configuredEffort=typeof modelMetrics.reasoning_effort==="string"?modelMetrics.reasoning_effort:"high";
+  const reasoningEffort=complexRequest?configuredEffort:"medium";
   const systemPrompt=[
    "You are SUMAF AI Core: classify every natural-language request before responding and route it to the correct capability or specialist. The user must not select a mode or agent.",
    "Classify requests as conversation/research, project or website generation, file/code editing, SQL/schema generation, live database migration, connected-platform operation, deployment, or local-device execution.",
@@ -417,6 +425,7 @@ Deno.serve(async(req:Request)=>{
     method:"POST",signal:AbortSignal.timeout(60000),
     headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json","X-Title":"SUMAF AI"},
     body:JSON.stringify({model:modelForRequest,messages:[{role:"system",content:systemPrompt},...messages],
+     ...(providerName==="openrouter"?{reasoning:{effort:reasoningEffort}}:{}),
      tools:[
       {type:"function",function:{name:"web_search",description:"Search public web pages for current facts.",parameters:{type:"object",properties:{query:{type:"string"}},required:["query"],additionalProperties:false}}},
       {type:"function",function:{name:"map_lookup",description:"Find a location and return coordinates and an OpenStreetMap URL.",parameters:{type:"object",properties:{place:{type:"string"}},required:["place"],additionalProperties:false}}},
@@ -494,7 +503,7 @@ Deno.serve(async(req:Request)=>{
     toolMessages.push({role:"tool",tool_call_id:callId,content:JSON.stringify(result).slice(0,10000)});
    }
    try{
-    const follow=await fetch(apiEndpoint,{method:"POST",signal:AbortSignal.timeout(45000),headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json","X-Title":"SUMAF AI Orchestration"},body:JSON.stringify({model:modelForRequest,messages:[{role:"system",content:systemPrompt},...messages,(payload as any).choices[0].message,...toolMessages],max_tokens:Math.min(4096,Math.max(64,Number(body.max_tokens)||2048)),temperature:0.2})});
+    const follow=await fetch(apiEndpoint,{method:"POST",signal:AbortSignal.timeout(45000),headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json","X-Title":"SUMAF AI Orchestration"},body:JSON.stringify({model:modelForRequest,messages:[{role:"system",content:systemPrompt},...messages,(payload as any).choices[0].message,...toolMessages],...(providerName==="openrouter"?{reasoning:{effort:reasoningEffort}}:{}),max_tokens:Math.min(4096,Math.max(64,Number(body.max_tokens)||2048)),temperature:0.2})});
     const followPayload=await follow.json().catch(()=>({}));
     if(follow.ok&&(followPayload as any)?.choices?.[0]?.message?.content){(payload as any).choices[0]=(followPayload as any).choices[0];(payload as any).usage=(followPayload as any).usage??(payload as any).usage;}
     else (payload as any).choices[0]={message:{content:"استُدعيت الأداة، لكن تعذرت صياغة الرد النهائي. لم يتم افتراض نجاح أي عملية."}};
