@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { classifyRequestIntent } from "../../../packages/agent-core/src/agent-runtime.mjs";
+import { classifyRequestIntent } from "./agent-runtime.mjs";
 
 const MCP_ENDPOINTS:Record<string,string>={github:"https://api.githubcopilot.com/mcp/",supabase:"https://mcp.supabase.com/mcp",vercel:"https://mcp.vercel.com",cloudflare:"https://mcp.cloudflare.com/mcp",notion:"https://mcp.notion.com/mcp",linear:"https://mcp.linear.app/mcp",gitlab:"https://gitlab.com/api/v4/mcp",bitbucket:"https://mcp.atlassian.com/v1/sse"};
 async function mcpResponse(response:Response){
