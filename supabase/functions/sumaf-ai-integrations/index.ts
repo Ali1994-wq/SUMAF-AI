@@ -176,21 +176,11 @@ async function handle(req:Request) {
     if(!verified)return fail(422,"PROVIDER_PERMISSION_UNCONFIRMED","استجابت الخدمة، لكن لم نستطع تأكيد صلاحية الوصول المطلوبة. راجع نوع الرمز والصلاحيات.");
     const {data,error}=await admin.schema("sumaf_ai").rpc("store_integration_secret",{p_workspace_id:workspaceId,p_user_id:user.id,p_provider:provider,p_secret:credential,p_account_label:verified.accountLabel,p_scopes:verified.scopes});
     if(error||!data)return fail(500,"SECRET_STORE_FAILED","The credential was verified but could not be stored securely.");
-    const endpoint=MCP_ENDPOINTS[provider];
-    let agentToolsStatus="not_supported";
-    if(endpoint){
-      const {error:mcpError}=await admin.schema("sumaf_ai").from("mcp_servers").upsert({
-        workspace_id:workspaceId,user_id:user.id,provider,endpoint_url:endpoint,status:"active",updated_at:new Date().toISOString()
-      },{onConflict:"workspace_id,user_id,provider"});
-      agentToolsStatus=mcpError?"registration_failed":"registered";
-    }
     return json({
       ok:true,
       connection:{provider,status:"connected",account_label:verified.accountLabel,scopes:verified.scopes,last_verified_at:new Date().toISOString()},
-      agent_tools:{available:agentToolsStatus==="registered",status:agentToolsStatus},
-      nextStep:agentToolsStatus==="registered"
-        ?"Credential verified and stored. SUMAF AI can now discover this provider's MCP tools; write operations require approval."
-        :"Credential verified and stored. This provider does not yet have a direct MCP tool adapter in SUMAF AI."
+      agent_tools:{available:true,mode:"provider_rest_api"},
+      nextStep:"Credential verified and stored. SUMAF AI can use this provider's API through the connected-app bridge. Read requests execute directly; write requests require administrator approval."
     });
   }
   if(req.method==="DELETE"&&url.pathname.endsWith("/connections")) {
