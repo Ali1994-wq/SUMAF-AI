@@ -246,6 +246,49 @@ export default function App() {
     finally{setBuildBusy(false);}
   }
   function newChat(){setMessages([]);setConversationId(null);setLastInference(null);setPrompt("");setCurrentConversationLocked(false);setHistorySelectedId(null);}
+  async function savePreferences(){
+    if(!client||!userId)return;setPreferencesBusy(true);setSettingsMessage("");
+    try{const result=await client.schema("sumaf_ai").from("user_preferences").upsert({user_id:userId,preferences,updated_at:new Date().toISOString()},{onConflict:"user_id"});if(result.error)throw result.error;setSettingsMessage("تم حفظ الإعدادات.");}
+    catch(e:any){setSettingsMessage("تعذر حفظ الإعدادات: "+e.message);}finally{setPreferencesBusy(false);}
+  }
+  async function changePassword(){
+    if(!client||newPassword.length<8){setSettingsMessage("كلمة المرور يجب ألا تقل عن 8 أحرف.");return;}
+    setPreferencesBusy(true);try{const result=await client.auth.updateUser({password:newPassword});if(result.error)throw result.error;setNewPassword("");setSettingsMessage("تم تحديث كلمة المرور.");}
+    catch(e:any){setSettingsMessage("تعذر تحديث كلمة المرور: "+e.message);}finally{setPreferencesBusy(false);}
+  }
+  async function loadConversation(item:any){
+    if(!client)return;setHistoryActionBusy(true);
+    try{const result=await client.schema("sumaf_ai").from("conversation_messages").select("role,content,usage").eq("conversation_id",item.id).order("created_at",{ascending:true}).limit(100);if(result.error)throw result.error;
+      setConversationId(item.id);setCurrentConversationLocked(Boolean(item.is_locked));
+      setMessages((result.data||[]).filter((m:any)=>m.role==="user"||m.role==="assistant").map((m:any)=>({role:m.role,text:m.usage?.input_mode==="voice"?"[رسالة صوتية]":m.content,contextText:m.content})));
+      setHistorySelectedId(null);setMenuOpen(false);
+    }catch(e:any){setError(e.message);}finally{setHistoryActionBusy(false);}
+  }
+  async function updateConversation(patch:Record<string,unknown>,success:string){
+    if(!client||!userId||!historySelectedId)return;setHistoryActionBusy(true);
+    try{const result=await client.schema("sumaf_ai").from("conversations").update(patch).eq("id",historySelectedId).eq("user_id",userId).select("id,title,updated_at,is_pinned,is_locked,project_id").single();if(result.error)throw result.error;
+      setHistoryItems(v=>v.map(item=>item.id===historySelectedId?result.data:item));
+      if(conversationId===historySelectedId&&"is_locked" in patch)setCurrentConversationLocked(Boolean(patch.is_locked));
+      setSettingsMessage(success);setHistorySelectedId(null);
+    }catch(e:any){setError(e.message);}finally{setHistoryActionBusy(false);}
+  }
+  async function renameConversation(){
+    const item=historyItems.find(x=>x.id===historySelectedId);if(!item)return;
+    const next=window.prompt("اكتب الاسم الجديد للدردشة:",item.title||"");if(next===null)return;
+    if(!next.trim()){setError("اسم الدردشة لا يمكن أن يكون فارغاً.");return;}
+    await updateConversation({title:next.trim().slice(0,120),updated_at:new Date().toISOString()},"تمت إعادة تسمية الدردشة.");
+  }
+  async function deleteConversation(){
+    const item=historyItems.find(x=>x.id===historySelectedId);if(!item||!window.confirm("سيتم حذف الدردشة وجميع رسائلها نهائياً. هل تريد المتابعة؟"))return;
+    setHistoryActionBusy(true);try{const result=await client.schema("sumaf_ai").from("conversations").delete().eq("id",item.id).eq("user_id",userId);if(result.error)throw result.error;
+      setHistoryItems(v=>v.filter(x=>x.id!==item.id));if(conversationId===item.id)newChat();setHistorySelectedId(null);
+    }catch(e:any){setError(e.message);}finally{setHistoryActionBusy(false);}
+  }
+  async function addConversationToProject(){
+    if(!historyProjectId){setError("اختر مشروعاً أولاً.");return;}
+    await updateConversation({project_id:historyProjectId,updated_at:new Date().toISOString()},"تمت إضافة الدردشة إلى المشروع.");
+  }
+
   async function generateProjectCode(spec:string){
     const project=projects.find(item=>item.id===projectId);
     if(!project||!client||!token||!userId)throw new Error("اختر مشروعاً قبل توليد الملفات.");
