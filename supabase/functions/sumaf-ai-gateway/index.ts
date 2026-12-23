@@ -373,7 +373,7 @@ Deno.serve(async(req:Request)=>{
   }
   return json(201,{ok:true,...(data as Record<string,unknown>)});
  }
- // Approval decisions are admin-only and transactional; approval never starts execution.
+ // Admin approval is transactional; approved MCP writes execute once, while local project commands are claimed by the Termux worker.
  if(req.method==="POST"&&parts.at(-3)==="approvals"&&route==="decision"){
   if(!isAdmin)return json(403,{ok:false,code:"ADMIN_APPROVAL_REQUIRED"});
   const approvalId=parts.at(-2)??"";
