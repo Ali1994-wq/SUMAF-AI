@@ -276,3 +276,13 @@ test("chat routes code edits into the studio instead of generating code in chat"
   assert.match(source, /لم يتم التحقق من حفظ الملف بعد إعادة تحميله/);
   assert.match(source, /لم يتم تأكيد حذف الملفات بعد إعادة التحميل/);
 });
+
+
+test("gateway automatically routes complex work to the advanced model with deeper reasoning", () => {
+  const gateway = readFileSync(new URL("../../../supabase/functions/sumaf-ai-gateway/index.ts", import.meta.url), "utf8");
+  assert.match(gateway, /const fastModel=/);
+  assert.match(gateway, /const advancedModel=/);
+  assert.match(gateway, /const complexRequest=/);
+  assert.match(gateway, /modelForRequest=complexRequest\?advancedModel:fastModel/);
+  assert.match(gateway, /reasoning:\{effort:reasoningEffort\}/);
+});
