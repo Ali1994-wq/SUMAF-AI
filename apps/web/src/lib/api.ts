@@ -211,6 +211,13 @@ async function integrationRequest<T>(path:string,token:string,init:RequestInit={
 export async function loadIntegrationConnections(token:string,workspaceId:string){
   return integrationRequest<{connections:IntegrationConnection[]}>("/connections?workspaceId="+encodeURIComponent(workspaceId),token);
 }
+const oauthApiUrl = supabaseUrl ? (supabaseUrl.endsWith("/")?supabaseUrl.slice(0,-1):supabaseUrl)+"/functions/v1/sumaf-ai-oauth" : "";
+export async function startProviderOAuth(token:string,workspaceId:string,provider:string){
+  const response=await fetch(oauthApiUrl+"/start",{method:"POST",headers:{authorization:"Bearer "+token,"content-type":"application/json"},body:JSON.stringify({workspaceId,provider})});
+  const payload=await response.json().catch(()=>({}));
+  if(!response.ok||!payload?.authorizationUrl)throw new Error(payload?.error==="OAUTH_PROVIDER_NOT_CONFIGURED"?"لم يتم إعداد Client ID/Secret لهذا المزود على الخادم.":payload?.error||"تعذر بدء OAuth.");
+  return payload as {ok:boolean;authorizationUrl:string;provider:string};
+}
 export async function connectApiIntegration(token:string,workspaceId:string,provider:string,credential:string){
   return integrationRequest<{ok:boolean;connection:IntegrationConnection}>("/connections",token,{method:"POST",body:JSON.stringify({workspaceId,provider,credential})});
 }
