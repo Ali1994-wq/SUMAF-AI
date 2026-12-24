@@ -12,7 +12,7 @@ const providers = new Set(["google_drive", "onedrive", "slack", "dropbox", "zoom
 const scopes: Record<string, string> = {
   github: "read:user user:email repo",
   google_drive: "openid email profile https://www.googleapis.com/auth/drive.file",
-  onedrive: "openid profile email offline_access https://graph.microsoft.com/Files.ReadWrite.AppFolder",
+  onedrive: "openid profile email offline_access User.Read Files.ReadWrite",
   slack: "channels:read",
   dropbox: "account_info.read files.metadata.read files.content.read",
   zoom: "user:read",
@@ -28,7 +28,7 @@ function config(provider: string): ProviderConfig | null {
   const endpoints: Record<string, Omit<ProviderConfig, "clientId" | "clientSecret" | "publicClient">> = {
     github: { authorize: "https://github.com/login/oauth/authorize", token: "https://github.com/login/oauth/access_token", profile: "https://api.github.com/user" },
     google_drive: { authorize: "https://accounts.google.com/o/oauth2/v2/auth", token: "https://oauth2.googleapis.com/token", profile: "https://www.googleapis.com/drive/v3/about?fields=user" },
-    onedrive: { authorize: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize", token: "https://login.microsoftonline.com/common/oauth2/v2.0/token", profile: "https://graph.microsoft.com/v1.0/me/drive/special/approot" },
+    onedrive: { authorize: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize", token: "https://login.microsoftonline.com/common/oauth2/v2.0/token", profile: "https://graph.microsoft.com/v1.0/me" },
     slack: { authorize: "https://slack.com/oauth/v2/authorize", token: "https://slack.com/api/oauth.v2.access", profile: "https://slack.com/api/auth.test" },
     dropbox: { authorize: "https://www.dropbox.com/oauth2/authorize", token: "https://api.dropboxapi.com/oauth2/token", profile: "https://api.dropboxapi.com/2/users/get_current_account" },
     zoom: { authorize: "https://zoom.us/oauth/authorize", token: "https://zoom.us/oauth/token", profile: "https://api.zoom.us/v2/users/me" },
