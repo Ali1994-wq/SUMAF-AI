@@ -214,7 +214,7 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(source, /PROJECT INSPECTION GUARD/);
   assert.match(source, /expectedSumafRepository/);
   assert.match(source, /selectedProjectMatchesRequest/);
-  assert.match(source, /file\\.project_id===selectedProject!\\.id/);
+  assert.match(source, /file\.project_id===selectedProject!\.id/);
   assert.match(source, /PROJECT INSPECTION CONTEXT/);
   assert.match(source, /Loaded file count/);
   assert.match(source, /bounded loaded-file snapshot/);
