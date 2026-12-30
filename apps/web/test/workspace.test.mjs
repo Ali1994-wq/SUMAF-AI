@@ -21,6 +21,12 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(source, /searchWeb\(activeToken,workspaceId,text,6\)/);
   assert.match(source, /const activeSession=await ensureFreshSession\(\);setSession\(activeSession\);const activeToken=activeSession\.access_token/);
   assert.match(source, /sendLockRef\.current=true/);
+  assert.match(source, /chatProgress,setChatProgress/);
+  assert.match(source, /role="status" aria-live="polite"/);
+  assert.match(source, /جارٍ البحث في الويب وتجميع المصادر/);
+  assert.match(source, /النموذج يعالج الطلب وقد يستدعي أدوات البحث أو التنفيذ/);
+  assert.match(source, /setChatProgress\("")/);
+  assert.match(styles, /\.chat-progress-heading/);
   assert.match(source, /sendLockRef\.current=false;setBusy\(false\)/);
   assert.match(source, /workspacesLoading/);
   assert.match(source, /setTimeout\(\(\)=>reject\(new Error\("انتهت مهلة تحميل مساحة العمل بعد 15 ثانية/);
