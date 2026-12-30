@@ -668,8 +668,21 @@ export default function App() {
       if(sourceBlock){const links=(sourceBlock.match(/\n\d+\. ([^\n]+)\nURL: (https:\/\/[^\n]+)/g)||[]).map(line=>{const m=line.match(/\n\d+\. ([^\n]+)\nURL: (https:\/\/[^\n]+)/);return m?"- ["+m[1]+"]("+m[2]+")":"";}).filter(Boolean);if(links.length)assistantReply+="\n\nالمصادر التي عُثر عليها:\n"+links.join("\n");}
     }
     setLastInference(inference);
-    if(preferences.saveHistory&&currentConversation){const {error:assistantMessageError}=await client.schema("sumaf_ai").from("conversation_messages").insert({conversation_id:currentConversation,workspace_id:workspaceId,user_id:userId,role:"assistant",content:assistantReply,model_name:"sumaf-core",trace_id:inference.trace_id,usage:inference.usage||{}});if(assistantMessageError)throw assistantMessageError;await client.schema("sumaf_ai").from("conversations").update({updated_at:new Date().toISOString()}).eq("id",currentConversation);}
-    setPendingAttachments([]);setMessages(v=>[...v,{role:"assistant",text:assistantReply}]);if(preferences.notifications&&"Notification" in window&&Notification.permission==="granted")new Notification("SUMAF AI",{body:assistantReply.slice(0,160)});
+    // Render a successful model reply immediately. Conversation-history persistence
+    // is secondary and must never hide a reply that the gateway already returned.
+    setPendingAttachments([]);
+    setMessages(v=>[...v,{role:"assistant",text:assistantReply}]);
+    if(preferences.saveHistory&&currentConversation){
+      try{
+        const {error:assistantMessageError}=await client.schema("sumaf_ai").from("conversation_messages").insert({conversation_id:currentConversation,workspace_id:workspaceId,user_id:userId,role:"assistant",content:assistantReply,model_name:"sumaf-core",trace_id:inference.trace_id,usage:inference.usage||{}});
+        if(assistantMessageError)throw assistantMessageError;
+        const {error:conversationUpdateError}=await client.schema("sumaf_ai").from("conversations").update({updated_at:new Date().toISOString()}).eq("id",currentConversation);
+        if(conversationUpdateError)throw conversationUpdateError;
+      }catch(historyError:any){
+        setError("وصل رد SUMAF AI، لكن تعذر حفظه في سجل المحادثة: "+(historyError?.message||"خطأ غير معروف")+". الرد ظاهر ويمكنك متابعة المحادثة.");
+      }
+    }
+    if(preferences.notifications&&"Notification" in window&&Notification.permission==="granted")new Notification("SUMAF AI",{body:assistantReply.slice(0,160)});
   }catch(e:any){const message=e?.message||"حدث خطأ غير متوقع أثناء إرسال الرسالة.";setError(message);setPrompt(current=>current||rawText);setMessages(v=>[...v,{role:"assistant",text:"تعذر إكمال الطلب: "+message}]);}finally{sendLockRef.current=false;setBusy(false);}}
 
   if(!configurationReady||!client)return <main className="setup"><div className="setup-card"><div className="brand-mark">S</div><h1>SUMAF AI</h1><p>يلزم إعداد اتصال Supabase وGateway.</p><code>.env.example</code></div></main>;

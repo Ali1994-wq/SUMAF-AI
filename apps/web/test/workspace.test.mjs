@@ -34,6 +34,12 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(api, /error\?\.name === "AbortError"/);
   assert.match(api, /احتُفظ بنص رسالتك ويمكنك إعادة المحاولة/);
   assert.match(source, /conversation_messages/);
+  const sendStart = source.indexOf("async function send(e?");
+  const sendEnd = source.indexOf("\n\n  if(!configurationReady", sendStart);
+  const sendFlow = source.slice(sendStart, sendEnd);
+  assert.match(sendFlow, /setMessages\(v=>\[\.\.\.v,\{role:"assistant",text:assistantReply\}\]\)/);
+  assert.match(sendFlow, /وصل رد SUMAF AI، لكن تعذر حفظه في سجل المحادثة/);
+  assert.ok(sendFlow.indexOf('setMessages(v=>[...v,{role:"assistant",text:assistantReply}])') < sendFlow.indexOf('.from("conversation_messages").insert({conversation_id:currentConversation,workspace_id:workspaceId,user_id:userId,role:"assistant"'));
   assert.match(source, /MediaRecorder/);
   assert.match(source, /getUserMedia/);
   assert.match(source, /\[رسالة صوتية\]/);
