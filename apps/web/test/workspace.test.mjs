@@ -29,6 +29,10 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(source, /المصادر التي عُثر عليها/);
   assert.match(api, /\/api\/v1\/search/);
   assert.match(api, /export async function searchWeb/);
+  assert.match(api, /new AbortController\(\)/);
+  assert.match(api, /setTimeout\(\(\) => controller\.abort\(\), 120000\)/);
+  assert.match(api, /error\?\.name === "AbortError"/);
+  assert.match(api, /احتُفظ بنص رسالتك ويمكنك إعادة المحاولة/);
   assert.match(source, /conversation_messages/);
   assert.match(source, /MediaRecorder/);
   assert.match(source, /getUserMedia/);
