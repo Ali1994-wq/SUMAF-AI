@@ -18,7 +18,12 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(source, /المحادثة/);
   assert.match(source, /\/inference/);
   assert.match(source, /searchIntent/);
-  assert.match(source, /searchWeb\(token,workspaceId,text,6\)/);
+  assert.match(source, /searchWeb\(activeToken,workspaceId,text,6\)/);
+  assert.match(source, /const activeSession=await ensureFreshSession\(\);setSession\(activeSession\);const activeToken=activeSession\.access_token/);
+  assert.match(source, /sendLockRef\.current=true/);
+  assert.match(source, /sendLockRef\.current=false;setBusy\(false\)/);
+  assert.match(source, /workspacesLoading/);
+  assert.match(source, /setPrompt\(current=>current\|\|rawText\)/);
   assert.match(source, /المصادر التي عُثر عليها/);
   assert.match(api, /\/api\/v1\/search/);
   assert.match(api, /export async function searchWeb/);
