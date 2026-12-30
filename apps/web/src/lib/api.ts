@@ -19,21 +19,30 @@ export async function requestLocalDeviceTask(token:string,command:LocalDeviceCom
 
 export async function gateway<T>(path: string, token: string, init: RequestInit = {}): Promise<T> {
   if (!gatewayUrl) throw new Error("VITE_GATEWAY_URL is not configured");
-  const response = await fetch(gatewayUrl + path, { ...init, headers: { authorization: "Bearer " + token, "content-type": "application/json", ...(init.headers || {}) } });
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const code = String(payload?.code || payload?.error?.code || "");
-    const messages: Record<string,string> = {
-      LLM_EMPTY_RESPONSE: "لم يُنتج مزوّد الذكاء الاصطناعي إجابة نصية. أعد المحاولة؛ لم يتم تنفيذ أي إجراء إضافي.",
-      LLM_INVALID_RESPONSE: "وصل رد من مزوّد الذكاء الاصطناعي بصيغة غير متوقعة. تمت معالجة الخطأ دون عرض تفاصيل تقنية داخل المحادثة.",
-      LLM_PROVIDER_REQUEST_FAILED: "تعذر على SUMAF AI الحصول على رد من مزوّد النموذج. تحقق من حالة الاتصال أو أعد المحاولة.",
-      AGENT_FOLLOWUP_FAILED: "تعذر استكمال الرد بعد استخدام إحدى الأدوات. راجع الاتصال ثم أعد المحاولة.",
-      AGENT_FINALIZATION_FAILED: "تعذر إنشاء الملخص النهائي بعد تنفيذ الأدوات. لم يتم تأكيد اكتمال الطلب.",
-      INFERENCE_RATE_LIMITED: "تم بلوغ حد الطلبات المؤقت. انتظر قليلاً ثم أعد المحاولة."
-    };
-    throw new Error(messages[code] || payload?.message || payload?.error?.message || code || "Gateway request failed (" + response.status + ")");
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 120000);
+  try {
+    const response = await fetch(gatewayUrl + path, { ...init, signal: controller.signal, headers: { authorization: "Bearer " + token, "content-type": "application/json", ...(init.headers || {}) } });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const code = String(payload?.code || payload?.error?.code || "");
+      const messages: Record<string,string> = {
+        LLM_EMPTY_RESPONSE: "لم يُنتج مزوّد الذكاء الاصطناعي إجابة نصية. أعد المحاولة؛ لم يتم تنفيذ أي إجراء إضافي.",
+        LLM_INVALID_RESPONSE: "وصل رد من مزوّد الذكاء الاصطناعي بصيغة غير متوقعة. تمت معالجة الخطأ دون عرض تفاصيل تقنية داخل المحادثة.",
+        LLM_PROVIDER_REQUEST_FAILED: "تعذر على SUMAF AI الحصول على رد من مزوّد النموذج. تحقق من حالة الاتصال أو أعد المحاولة.",
+        AGENT_FOLLOWUP_FAILED: "تعذر استكمال الرد بعد استخدام إحدى الأدوات. راجع الاتصال ثم أعد المحاولة.",
+        AGENT_FINALIZATION_FAILED: "تعذر إنشاء الملخص النهائي بعد تنفيذ الأدوات. لم يتم تأكيد اكتمال الطلب.",
+        INFERENCE_RATE_LIMITED: "تم بلوغ حد الطلبات المؤقت. انتظر قليلاً ثم أعد المحاولة."
+      };
+      throw new Error(messages[code] || payload?.message || payload?.error?.message || code || "Gateway request failed (" + response.status + ")");
+    }
+    return payload as T;
+  } catch (error:any) {
+    if (error?.name === "AbortError") throw new Error("انتهت مهلة الاتصال بخدمة SUMAF AI بعد 120 ثانية. احتُفظ بنص رسالتك ويمكنك إعادة المحاولة.");
+    throw error;
+  } finally {
+    clearTimeout(timeoutId);
   }
-  return payload as T;
 }
 
 export async function loadWorkspaces(client: any) {
