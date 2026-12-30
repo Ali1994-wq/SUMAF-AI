@@ -630,24 +630,37 @@ export default function App() {
       assistantReply=found.results.length?"نتائج الصور التي عُثر عليها:\n"+found.results.slice(0,8).map(item=>item.title+" — "+item.pageUrl).join("\n"):"لم أعثر على صور مطابقة.";
       inference={reply:assistantReply} as InferenceResponse;
     }else if(implementationIntent){
-      let targetProjectId=projectId;
-      let targetProject=projects.find(item=>item.id===targetProjectId);
-      let projectSpec=text;
-      if(!targetProject){
-        const htmlAttachment=pendingAttachments.find(file=>/\.html?$/i.test(file.name)||/text\/html/i.test(file.type));
-        const inferredName=htmlAttachment?htmlAttachment.name.replace(/\.[^.]+$/,"").replace(/[\/\\:*?"<>|]/g," ").trim().slice(0,70):(fileIntent?"مشروع الملفات":text.replace(/\.[^.]+$/,"").replace(/[\/\\:*?"<>|]/g," ").trim().slice(0,70))||"مشروع جديد";
-        const created=await withFreshAuth(()=>client.schema("sumaf_ai").from("projects").insert({workspace_id:workspaceId,name:inferredName,project_type:"web_app",created_by:userId}).select("id,workspace_id,name,project_type,repository_url,default_branch").single());
-        targetProject=created.data as Project;targetProjectId=targetProject.id;
-        const template=getProjectTemplate("web_app");
-        const seeded=await withFreshAuth(()=>client.schema("sumaf_ai").from("project_files").insert(template.map(file=>({workspace_id:workspaceId,project_id:targetProjectId,path:file.path,content:file.content,language:file.language,created_by:userId,updated_by:userId}))));
-        if(seeded.error)throw seeded.error;
-        setProjects(current=>[...current,targetProject!]);setProjectId(targetProjectId);
-        const seededFiles=await loadProjectFiles(client,workspaceId,targetProjectId);setFiles(seededFiles);setSelectedPath(seededFiles[0]?.path||"");setStudioView("editor");
+      const targetProject=projects.find(item=>item.id===projectId);
+      const htmlAttachment=pendingAttachments.find(file=>/\\.html?$/i.test(file.name)||/text\\/html/i.test(file.type));
+      let implementationRequest=text;
+      if(htmlAttachment){
+        const html=await htmlAttachment.text();
+        if(html.length>20000)throw new Error("HTML_ATTACHMENT_TOO_LARGE");
+        implementationRequest+="\\n\\nSOURCE HTML FILE ("+htmlAttachment.name+") — inspect this source and migrate its actual structure and behavior into the requested implementation:\\n"+html;
       }
-      const htmlAttachment=pendingAttachments.find(file=>/\.html?$/i.test(file.name)||/text\/html/i.test(file.type));
-      if(htmlAttachment){const html=await htmlAttachment.text();if(html.length>20000)throw new Error("HTML_ATTACHMENT_TOO_LARGE");projectSpec+="\n\nSOURCE HTML FILE ("+htmlAttachment.name+") — use this as the source design and migrate its content into the project implementation:\n"+html;}
-      const generated=await generateProjectCode(projectSpec,targetProjectId,targetProject);inference=generated.result;
-      assistantReply=databaseIntent&&!liveDatabaseIntent?"تم تحليل طلب قاعدة البيانات وإنشاء "+generated.count+" ملف SQL/مخطط وحفظها في المشروع «"+targetProject.name+"». هذه ملفات ترحيل مقترحة ولم تُطبّق على قاعدة بيانات حية. راجعها في الاستديو قبل تطبيقها.":fileIntent&&!buildIntent?"تم تحليل طلب الملفات وإنشاء/تحديث "+generated.count+" ملفاً في المشروع «"+targetProject.name+"». راجعها في الاستديو. لم يتم تشغيل الكود أو اختباره فعلياً.":"تم تحليل الطلب وإنشاء/استخدام المشروع «"+targetProject.name+"» وتوليد وحفظ "+generated.count+" ملفاً. راجع الملفات في الاستديو. لم يتم تشغيل الكود أو إجراء build فعلي؛ يلزم توصيل Linux Sandbox آمن.";
+      const executionContract=[
+        "You are SUMAF AI's professional software engineering agent. Execute the user's request using the available tools; do not replace implementation with generic advice, invented project status, or a loading-style narrative.",
+        targetProject?"The user selected an existing project. First call search_project_context with this exact project_id and a focused query. Inspect the returned paths and code before deciding changes. Preserve unrelated files.":"No project is selected. Create a new project with create_project, then use the returned project ID with write_project_files. Do not create a placeholder project or claim files exist before the tool confirms them.",
+        "For a new software product, state reasonable assumptions, create a coherent first implementation slice, and write actual source files. Ask one focused clarification only if a required decision blocks safe progress.",
+        "For research or external repositories, use web_search or connected GitHub/MCP/API read tools when available. Inspect source links and code before making claims. If no compatible connection or tool exists, say so and do not pretend to have inspected it.",
+        "After tools return, summarize actual tool results, changed file paths, and what remains untested. Never claim a build, tests, deployment, database migration, or external write succeeded unless its tool result confirms it. Destructive or production actions require approval."
+      ].join("\\n\\n");
+      inference=await gateway<InferenceResponse>("/inference",activeToken,{method:"POST",body:JSON.stringify({...(targetProject?{project_id:targetProject.id}:{}),messages:[{role:"user",content:executionContract+"\\n\\nUSER REQUEST:\\n"+implementationRequest}],max_tokens:4096,temperature:0.1})});
+      if(!inference.reply)throw new Error("EMPTY_MODEL_REPLY");
+      assistantReply=inference.reply;
+      const actions=inference.tool_invocations||[];
+      assistantReply+="\\n\\n**سجل التنفيذ الفعلي**\\n"+(actions.length
+        ?actions.map((action,index)=>"- "+(index+1)+". "+action.tool_name+" — "+(action.status==="succeeded"?"نجح":action.status==="blocked"?"مقيّد/بانتظار الموافقة":"تعذّر")+(Number.isFinite(action.latency_ms)?" ("+action.latency_ms+" ms)":"")).join("\\n")
+        :"لم يستدعِ الوكيل أي أداة تنفيذ. لم يتم تأكيد إنشاء ملفات أو تعديل مشروع في هذه المحاولة.");
+      if(targetProject){
+        const refreshed=await loadProjectFiles(client,workspaceId,targetProject.id);
+        setFiles(refreshed);
+        setSelectedPath(current=>refreshed.some(file=>file.path===current)?current:(refreshed[0]?.path||""));
+        setStudioView("editor");
+      }else{
+        const refreshedProjects=await loadProjects(client,workspaceId);
+        setProjects(refreshedProjects);
+      }
     }else{
       const history:Array<{role:string;content:any}>=[...messages.slice(-18).map(m=>({role:m.role,content:(m as any).contextText||m.text})),{role:"user",content:text}];
       const latestMessage=history.at(-1);if(selectedFile&&latestMessage){latestMessage.content+="\n\nSelected project file: "+selectedFile.path+"\n"+selectedFile.content.slice(0,5000);}
@@ -693,7 +706,7 @@ export default function App() {
     <div className="ide-body">
       <section className="chat-pane"><div className="pane-title chat-title"><span>الذكاء الاصطناعي</span><span className="chat-model"><Sparkles size={13}/> SUMAF Agent</span></div>
         <div className="chat-scroll" onClick={e=>{if(!(e.target as HTMLElement).closest(".message-actions"))setActiveMessageActions(null);}}>{messages.length===0?<div className="chat-welcome"><div className="welcome-orb"><Bot size={32}/></div><h1>ماذا تريد أن نبني اليوم؟</h1><p>اكتب وصف التطبيق، وسأجهز الملفات والكود داخل الاستديو.</p></div>:messages.map((m,i)=><div className={"chat-message "+m.role+(activeMessageActions===i?" message-selected":"")} key={i} onClick={()=>setActiveMessageActions(activeMessageActions===i?null:i)}><div className="message-avatar">{m.role==="assistant"?<Sparkles size={15}/>:"أنت"}</div><div className="message-content"><div className="message-actions" onClick={e=>e.stopPropagation()}>{m.role==="user"&&<button type="button" title="تعديل الطلب" aria-label="تعديل الطلب" onClick={()=>{setPrompt(m.text);setActiveMessageActions(null);}}><Pencil size={14}/><span>تعديل</span></button>}<button type="button" title="نسخ الرسالة" aria-label="نسخ الرسالة" onClick={async()=>{try{await navigator.clipboard.writeText(m.text||"");setActiveMessageActions(null);}catch{setError("تعذر نسخ الرسالة. تحقق من صلاحية الحافظة في المتصفح.");}}}><Copy size={14}/><span>نسخ</span></button></div>{m.text&&<div className="message-text">{displayMessageText(m.text)}</div>}{m.attachments&&m.attachments.length>0&&<div className="message-attachments">{m.attachments.map((attachment,j)=><div className="message-attachment" key={attachment.name+":"+j}>{attachment.preview_url?<img src={attachment.preview_url} alt={attachment.name}/>:<FileText size={16}/>}<span className="message-attachment-name" title={attachment.name}>{attachment.name}</span></div>)}</div>}</div></div>)}
-          {busy&&<div className="chat-message assistant"><div className="message-avatar"><Bot size={15}/></div><div className="message-content"><Loader2 className="spin" size={16}/> جارٍ تحليل الطلب والعمل على المشروع…</div></div>}</div>
+          {busy&&<div className="chat-message assistant"><div className="message-avatar"><Bot size={15}/></div><div className="message-content"><Loader2 className="spin" size={16}/> جارٍ تنفيذ الطلب عبر الوكيل وفحص نتائج الأدوات…</div></div>}</div>
         {error&&<div className="notice error">{error}</div>}{attachmentNotice&&<div className="notice info" role="status">{attachmentNotice}</div>}
         {currentConversationLocked&&<div className="locked-chat-banner"><Lock size={14}/> هذه الدردشة مقفلة. افتح سجل الدردشات وألغِ القفل للمتابعة.</div>}{voiceModelStatus&&<div className="voice-model-status">{voiceModelStatus}</div>}{ocrStatus&&<div className="voice-model-status" role="status" aria-live="polite">{ocrStatus}</div>}<form className="chat-composer" onSubmit={send}>{pendingAttachments.length>0&&<div className="pending-attachments">{pendingAttachments.map((file,index)=><div className="attachment-preview" key={attachmentKey(file)}>{attachmentPreviews[attachmentKey(file)]?<img src={attachmentPreviews[attachmentKey(file)]} alt={file.name}/>:<FileText size={18}/>}<button type="button" onClick={()=>{const url=attachmentPreviews[attachmentKey(file)];if(url){URL.revokeObjectURL(url);attachmentPreviewUrlsRef.current.delete(url);setAttachmentPreviews(current=>{const next={...current};delete next[attachmentKey(file)];return next;});}setPendingAttachments(items=>items.filter((_,i)=>i!==index));}} aria-label="إزالة المرفق"><X size={13}/></button></div>)}</div>}<textarea value={prompt} onChange={e=>setPrompt(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&preferences.enterToSend){e.preventDefault();void send();}}} placeholder={workspacesLoading?"جارٍ تحميل مساحة العمل…":"اكتب ما تريد بناءه أو تعديله…"} rows={2} disabled={workspacesLoading||voiceRecording||voiceProcessing||currentConversationLocked}/><div className="composer-actions"><button type="button" className="voice-button media-button" onClick={()=>fileInputRef.current?.click()} disabled={busy||voiceRecording||voiceProcessing||currentConversationLocked||!projectId} aria-label="إرفاق وسائط وملفات للمشروع" title="إرفاق وسائط وملفات للمشروع"><Paperclip size={18}/><span>الوسائط</span></button><button type="button" className={voiceRecording?"voice-button recording":"voice-button"} onClick={voiceRecording?stopVoiceRecording:startVoiceRecording} disabled={busy||voiceProcessing||currentConversationLocked} aria-label={voiceRecording?"إيقاف التسجيل":"إرسال أمر صوتي"} title={voiceRecording?"إيقاف التسجيل":"إرسال أمر صوتي"}>{voiceRecording?<Square size={17}/>:<Mic size={18}/>}<span>{voiceRecording?"إيقاف وإرسال":voiceProcessing?"جارٍ إرسال الصوت…":"رسالة صوتية"}</span></button><button type="button" className="text-send-button" onClick={()=>{void send();}} disabled={busy||workspacesLoading||voiceRecording||voiceProcessing||currentConversationLocked||(!prompt.trim()&&pendingAttachments.length===0)} aria-label="إرسال الرسالة" title={busy?"جارٍ إرسال الرسالة":"إرسال الرسالة"}>إرسال</button></div><input ref={fileInputRef} type="file" multiple hidden accept=".ts,.tsx,.js,.jsx,.json,.py,.md,.css,.html,.sql,.yml,.yaml,.sh,.rs,.go,.toml,.txt,.xml,.svg,.pdf,.jpg,.jpeg,.png,.webp,.gif,.avif" onChange={importProjectFiles}/></form>
       </section>
