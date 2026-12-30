@@ -41,6 +41,10 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   const sendFlow = source.slice(sendStart, sendEnd);
   assert.match(sendFlow, /setMessages\(v=>\[\.\.\.v,\{role:"assistant",text:assistantReply\}\]\)/);
   assert.match(sendFlow, /وصل رد SUMAF AI، لكن تعذر حفظه في سجل المحادثة/);
+  assert.match(sendFlow, /catch\(historyError:any\)\{currentConversation=null;setError\("تعذر إنشاء سجل المحادثة/);
+  assert.match(sendFlow, /if\(userMessageError\)\{setError\("تعذر حفظ رسالة المستخدم في سجل المحادثة[\s\S]*?currentConversation=null;\}/);
+  assert.ok(sendFlow.indexOf("if(userMessageError){") < sendFlow.indexOf('gateway<InferenceResponse>("/inference"'), "chat inference must remain reachable after a history-write failure");
+  assert.match(sendFlow, /if\(preferences\.saveHistory&&currentConversation\)\{try\{const \{error:assistantMessageError\}/);
   assert.ok(sendFlow.indexOf('setMessages(v=>[...v,{role:"assistant",text:assistantReply}])') < sendFlow.indexOf('.from("conversation_messages").insert({conversation_id:currentConversation,workspace_id:workspaceId,user_id:userId,role:"assistant"'));
   assert.match(source, /MediaRecorder/);
   assert.match(source, /getUserMedia/);
