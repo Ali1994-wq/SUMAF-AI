@@ -81,7 +81,7 @@ function validateIntegrationApiInput(input:Record<string,unknown>){
  if(method==="GET"&&body!==undefined)throw new Error("GET_BODY_NOT_ALLOWED");
  return {provider,method,path,query:query as Record<string,unknown>,body};
 }
-async function performIntegrationApiRequest(workspaceId:string,userId:string,input:Record<string,unknown>){
+async function performIntegrationApiRequest(admin:any,workspaceId:string,userId:string,input:Record<string,unknown>){
  const request=validateIntegrationApiInput(input);
  const {data:connection,error:connectionError}=await admin.schema("sumaf_ai").from("integration_connections")
   .select("status").eq("workspace_id",workspaceId).eq("user_id",userId).eq("provider",request.provider).maybeSingle();
@@ -526,7 +526,7 @@ async function handleGatewayRequest(req:Request,emit?:((event:Record<string,unkn
     if(approvedTask?.task_type==="command"&&context.integration_api_request&&typeof context.integration_api_request==="object"){
      const requestInput=context.integration_api_request as Record<string,unknown>;
      try{
-      const apiResult=await performIntegrationApiRequest(workspace.id,userData.user.id,requestInput);
+      const apiResult=await performIntegrationApiRequest(admin,workspace.id,userData.user.id,requestInput);
       const status=apiResult.ok?"completed":"failed";
       const provider=String(requestInput.provider||""),method=String(requestInput.method||""),path=String(requestInput.path||"");
       const {error:updateError}=await admin.schema("sumaf_ai").from("tasks").update({
@@ -904,7 +904,7 @@ async function handleGatewayRequest(req:Request,emit?:((event:Record<string,unkn
      }else if(fn==="integration_api_request"){
       const requestInput=validateIntegrationApiInput(args as Record<string,unknown>);
       if(requestInput.method==="GET"){
-       const response=await performIntegrationApiRequest(workspace.id,userData.user.id,requestInput as unknown as Record<string,unknown>);
+       const response=await performIntegrationApiRequest(admin,workspace.id,userData.user.id,requestInput as unknown as Record<string,unknown>);
        result={...response,provider:requestInput.provider,method:requestInput.method,path:requestInput.path};
        status=response.ok?"succeeded":"failed";
       }else{
