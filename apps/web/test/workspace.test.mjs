@@ -171,8 +171,8 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(source, /imageIntent/);
   assert.match(source, /videoIntent/);
   assert.match(source, /imageSearchIntent/);
-  assert.match(source, /generateImage\(token,workspaceId,projectId,text,true\)/);
-  assert.match(source, /createVideoGeneration\(token,workspaceId,projectId,text,duration/);
+  assert.match(source, /generateImage\(activeToken,workspaceId,projectId,text,true\)/);
+  assert.match(source, /createVideoGeneration\(activeToken,workspaceId,projectId,text,duration/);
   assert.doesNotMatch(source, /title="البحث عن الصور وتوليدها"/);
   assert.doesNotMatch(source, /title="توليد فيديو بالوصف"/);
   assert.doesNotMatch(source, /className="composer-tools"/);
