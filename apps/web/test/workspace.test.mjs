@@ -30,6 +30,14 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.ok(source.includes("streamingReply"));
   assert.ok(api.includes("export async function streamInference"));
   assert.ok(api.includes("/inference?stream=1"));
+  const clientStream = readFileSync(new URL("../src/lib/inference-stream.mjs", import.meta.url), "utf8");
+  const providerStream = readFileSync(new URL("../../../supabase/functions/sumaf-ai-gateway/provider-stream.mjs", import.meta.url), "utf8");
+  assert.match(api, /readInferenceStream<InferenceResponse>\(response, onEvent, resolveStreamError\)/);
+  assert.match(clientStream, /dataLines\.join\("\\n"\)/);
+  assert.match(providerStream, /type: "token"/);
+  assert.match(providerStream, /tool_calls/);
+  assert.match(gateway, /collectProviderStream\(upstream,emit\)/);
+
   assert.ok(api.includes('type: "token"'));
   assert.ok(gateway.includes("fetchModelCompletion"));
   assert.ok(gateway.includes("stream:true"));
