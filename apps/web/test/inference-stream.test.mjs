@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { collectProviderStream } from "../../supabase/functions/sumaf-ai-gateway/provider-stream.mjs";
+import { collectProviderStream } from "../../../supabase/functions/sumaf-ai-gateway/provider-stream.mjs";
 import { readInferenceStream } from "../src/lib/inference-stream.mjs";
 
 function chunkedResponse(chunks, contentType = "text/event-stream") {
