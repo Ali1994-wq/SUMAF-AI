@@ -31,7 +31,7 @@ jobs:
         with:
           deno-version: v2.x
       - name: Typecheck SUMAF inference Edge Function
-        run: deno check --no-lock supabase/functions/sumaf-ai-gateway/index.ts
+        run: deno check --no-lock --node-modules-dir=auto supabase/functions/sumaf-ai-gateway/index.ts
       - name: Test Termux runtime executor
         run: python -m unittest discover -s services/runtime-agent -p 'test*.py' -v
       - name: Typecheck protocol
