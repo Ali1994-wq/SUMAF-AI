@@ -211,6 +211,9 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(source, /const databaseIntent=/);
   assert.match(source, /const liveDatabaseIntent=/);
   assert.match(source, /const projectAnalysisIntent=/);
+  assert.match(source, /projectAnalysisIntent\?\[\{role:"user",content:text\}\]/);
+  assert.match(source, /selectedRepository\?selectedRepository===expectedSumafRepository/);
+  assert.match(source, /Do not inspect, describe, or infer from another project or workspace/);
   assert.match(source, /PROJECT INSPECTION GUARD/);
   assert.match(source, /expectedSumafRepository/);
   assert.match(source, /selectedProjectMatchesRequest/);
