@@ -45,6 +45,101 @@ export async function gateway<T>(path: string, token: string, init: RequestInit 
   }
 }
 
+
+export type InferenceStreamEvent =
+  | { type: "status"; stage: string; phase?: string; message?: string }
+  | { type: "token"; text: string }
+  | { type: "tool_start"; tool_name: string; round: number }
+  | { type: "tool_result"; tool_name: string; status: string; latency_ms: number; round: number }
+  | { type: "done"; data: Partial<InferenceResponse>; reply: string }
+  | { type: "error"; status?: number; error: any };
+
+export async function streamInference(
+  token: string,
+  body: Record<string, unknown>,
+  onEvent: (event: InferenceStreamEvent) => void,
+  signal?: AbortSignal
+): Promise<InferenceResponse> {
+  if (!gatewayUrl) throw new Error("VITE_GATEWAY_URL is not configured");
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 120000);
+  const requestSignal = signal ? AbortSignal.any([controller.signal, signal]) : controller.signal;
+  const messages: Record<string,string> = {
+    LLM_EMPTY_RESPONSE: "لم يُنتج مزوّد الذكاء الاصطناعي إجابة نصية. أعد المحاولة؛ لم يتم تنفيذ أي إجراء إضافي.",
+    LLM_INVALID_RESPONSE: "وصل رد من مزوّد الذكاء الاصطناعي بصيغة غير متوقعة.",
+    LLM_PROVIDER_REQUEST_FAILED: "تعذر الحصول على رد من مزوّد النموذج. تحقق من الاتصال أو أعد المحاولة.",
+    AGENT_FOLLOWUP_FAILED: "تعذر استكمال الرد بعد استخدام إحدى الأدوات.",
+    AGENT_FINALIZATION_FAILED: "تعذر إنشاء الملخص النهائي بعد تنفيذ الأدوات.",
+    INFERENCE_RATE_LIMITED: "تم بلوغ حد الطلبات المؤقت. انتظر قليلاً ثم أعد المحاولة."
+  };
+  try {
+    const response = await fetch(gatewayUrl + "/inference?stream=1", {
+      method: "POST",
+      signal: requestSignal,
+      headers: {
+        authorization: "Bearer " + token,
+        apikey: supabaseAnonKey!,
+        "x-client-info": "SUMAF-AI-Web/1.0.0",
+        "content-type": "application/json",
+        accept: "text/event-stream, application/json"
+      },
+      body: JSON.stringify(body)
+    });
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({}));
+      const code = String(payload?.code || payload?.error?.code || "");
+      throw new Error(messages[code] || payload?.message || code || "Gateway request failed (" + response.status + ")");
+    }
+    const contentType = response.headers.get("content-type") || "";
+    if (!contentType.includes("text/event-stream")) {
+      const payload = await response.json() as InferenceResponse;
+      onEvent({ type: "done", data: payload, reply: payload.reply || "" });
+      return payload;
+    }
+    if (!response.body) throw new Error("خدمة البث لم تُرجع محتوى قابلاً للقراءة.");
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let completed: InferenceResponse | null = null;
+    const consume = (line: string) => {
+      if (!line.startsWith("data:")) return;
+      const raw = line.slice(5).trim();
+      if (!raw) return;
+      let event: InferenceStreamEvent;
+      try { event = JSON.parse(raw) as InferenceStreamEvent; } catch { return; }
+      onEvent(event);
+      if (event.type === "done") completed = { ...(event.data as InferenceResponse), reply: event.reply };
+      if (event.type === "error") {
+        const payload = event.error || {};
+        const code = String(payload.code || payload.error?.code || "");
+        throw new Error(messages[code] || payload.message || code || "تعذر إكمال بث الاستدلال.");
+      }
+    };
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split(/\\r?\\n/);
+        buffer = lines.pop() || "";
+        for (const line of lines) consume(line);
+      }
+      buffer += decoder.decode();
+      if (buffer.trim()) consume(buffer.trim());
+    } catch (error) {
+      await reader.cancel().catch(() => {});
+      throw error;
+    }
+    if (!completed) throw new Error("انتهى اتصال البث دون حدث اكتمال صالح.");
+    return completed;
+  } catch (error: any) {
+    if (error?.name === "AbortError") throw new Error("انتهت مهلة الاتصال بخدمة SUMAF AI بعد 120 ثانية.");
+    throw error;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
 export async function loadWorkspaces(client: any) {
   const { data, error } = await client.schema("sumaf_ai").from("workspaces").select("id,name,slug").order("created_at", { ascending: true });
   if (error) throw error;
