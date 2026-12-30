@@ -25,7 +25,7 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(source, /role="status" aria-live="polite"/);
   assert.match(source, /جارٍ البحث في الويب وتجميع المصادر/);
   assert.match(source, /النموذج يعالج الطلب وقد يستدعي أدوات البحث أو التنفيذ/);
-  assert.match(source, /setChatProgress\("")/);
+  assert.ok(source.includes('setChatProgress("")'));
   assert.match(styles, /\.chat-progress-heading/);
   assert.match(source, /sendLockRef\.current=false;setBusy\(false\)/);
   assert.match(source, /workspacesLoading/);
