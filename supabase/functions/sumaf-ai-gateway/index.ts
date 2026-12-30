@@ -118,7 +118,7 @@ function randomToken(){const b=crypto.getRandomValues(new Uint8Array(32));return
 async function fetchModelCompletion(endpoint:string,apiKey:string,requestBody:Record<string,unknown>,phase:string,emit?:((event:Record<string,unknown>)=>void),streamAbort?:AbortSignal,timeoutMs=60000):Promise<Response>{
  const signal=streamAbort?AbortSignal.any([AbortSignal.timeout(timeoutMs),streamAbort]):AbortSignal.timeout(timeoutMs);
  emit?.({type:"status",stage:"model_request",phase});
- const upstream=await fetch(endpoint,{method:"POST",signal,headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json","X-Title":"SUMAF AI"},body:JSON.stringify(emit?{...requestBody,stream:true,stream_options:{include_usage:true}}:requestBody)});
+ const upstream=await fetch(endpoint,{method:"POST",signal,headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json","X-Title":phase==="response_recovery"?"SUMAF AI Response Recovery":phase==="tool_followup"?"SUMAF AI Orchestration":phase==="finalization"?"SUMAF AI Finalization":"SUMAF AI"},body:JSON.stringify(emit?{...requestBody,stream:true,stream_options:{include_usage:true}}:requestBody)});
  if(!emit||!upstream.ok||!upstream.headers.get("content-type")?.includes("text/event-stream"))return upstream;
  const reader=upstream.body?.getReader();if(!reader)return new Response(JSON.stringify({choices:[]}),{status:502,headers:{"Content-Type":"application/json"}});
  const decoder=new TextDecoder();let buffer="",streamed=false;
