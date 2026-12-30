@@ -132,3 +132,69 @@ Add offline evaluations, regression datasets, quality metrics, failure clusterin
 - Enabling unrestricted terminal or network execution.
 - Changing the current model provider or production secrets.
 - Merging to `main` without review and explicit approval.
+
+
+## 9. Concrete request-path findings (source inspection)
+
+The following findings come from reading the current frontend, Edge Function, and standalone Gateway source on this development branch. They are source-level findings, not a live authenticated production trace.
+
+### 9.1 Current chat send sequence
+
+The web chat handler in `apps/web/src/App.tsx` currently performs these operations:
+
+1. Adds the user message to local React state and sets the busy state.
+2. Refreshes the Supabase session.
+3. Creates a conversation row if history is enabled and no conversation is active.
+4. Inserts the user message into `sumaf_ai.conversation_messages`.
+5. Only after the user-message insert succeeds, routes the request to a specialized path or calls `/inference`.
+6. After a successful inference result, immediately appends the assistant reply to local state.
+7. Then attempts to persist the assistant reply; persistence errors are shown without removing the visible reply.
+
+**Reliability defect:** step 4 is a hard gate. A failed user-message insert throws before the inference HTTP request is made. This means a database/history write failure can prevent the model request entirely. The assistant-reply persistence is already secondary, but user-message persistence is not. Gate 0 must make the request lifecycle resilient to this distinction while preserving idempotency and avoiding duplicate user messages.
+
+### 9.2 Frontend routing and gateway boundary
+
+The frontend API helper in `apps/web/src/lib/api.ts` uses one `VITE_GATEWAY_URL` base for both:
+- `POST /inference` for chat and project-generation requests;
+- `POST /api/v1/search` for web search.
+
+The current Supabase Edge Function `sumaf-ai-gateway` parses the final URL path segment and implements `POST /inference`. The standalone Node/Hono service in `services/gateway/src/app.mjs` implements `POST /api/v1/search` and task/approval/planning routes, but its inspected route table does not implement `/inference`.
+
+**Integration risk:** these two services expose different route sets. A single base URL cannot directly satisfy both calls unless an external reverse proxy explicitly routes the paths to the correct backends. No such proxy/rewrite configuration was established from the inspected repository files. Before changing code, verify the configured non-secret URL topology and choose an explicit routing contract. Do not read or expose secret values.
+
+### 9.3 Multiple orchestration implementations
+
+There are at least three distinct orchestration-related implementations:
+- `supabase/functions/sumaf-ai-gateway/index.ts`: production-facing inference endpoint, specialist routing, provider calls, tool execution loop, tool audit writes, and final response.
+- `supabase/functions/sumaf-ai-gateway/agent-runtime.mjs`: intent classification, assistant text extraction, permission helper, and an exported generic agent loop. The Edge Function imports classification/extraction helpers; its main handler contains its own tool loop rather than importing the generic loop.
+- `services/gateway/src/agent-orchestrator.mjs` plus `services/gateway/src/app.mjs`: separate approval-gated planner and task/control-plane APIs. The standalone Gateway is not the current chat inference endpoint.
+
+**Architecture decision:** do not merge or replace these implementations blindly. First define the canonical orchestration contract and move callers incrementally behind an adapter. The existing production chat path remains authoritative until parity tests pass.
+
+### 9.4 Research path limitation
+
+The web search adapter is documented as returning bounded search results (title, HTTPS URL, excerpt) and explicitly does not fetch arbitrary user-supplied URLs or treat snippets as verified facts. The documentation also says the search endpoint is only a repository capability until Gateway deployment and chat-client connectivity are established.
+
+Therefore, current search results should be presented as leads, not proof that full pages were opened and analyzed. A proper Research Engine still needs a safe URL retrieval/reader stage, document extraction, provenance, and citation validation.
+
+### 9.5 Execution path limitation
+
+The task-creation tool explicitly reports that a task record is created but that worker execution is not confirmed. The README and E2B design state that no live sandbox host/dispatcher is active and terminal execution is disabled. The paired Termux/device heartbeat is not equivalent to a secure sandbox and must not be used to run untrusted code.
+
+### 9.6 Required immediate engineering changes (development branch only)
+
+1. Decouple chat inference from optional conversation-history persistence: preserve a local/request id, attempt durable message writes with retry/outbox semantics, and ensure a recoverable user message is not silently dropped. Define idempotency before retrying.
+2. Define separate explicit environment configuration for the Supabase inference function and standalone control-plane Gateway, or implement a reviewed reverse-proxy route map. Do not overload one ambiguous `VITE_GATEWAY_URL`.
+3. Add contract tests proving every frontend endpoint maps to a real backend route, including CORS preflight and authenticated POST.
+4. Make the production Edge Function's tool loop emit consistent structured events and final results; avoid a second active orchestrator until the canonical contract is chosen.
+5. Upgrade research from snippets-only to search → fetch URL → parse → cite, with SSRF controls and source provenance.
+6. Keep build/terminal execution disabled until a real isolated host, dispatcher, one-time lease store, attestation verification, and adversarial isolation tests are deployed.
+
+### 9.7 Acceptance tests added to the plan
+
+- Simulate a failed `conversation_messages` insert and prove the request still reaches inference exactly once.
+- Simulate inference success followed by assistant-history insert failure and prove the reply remains visible and recoverable.
+- Verify the actual configured inference and search base URLs without printing credentials.
+- Exercise `OPTIONS` followed by authenticated `POST` against each endpoint and verify the expected route handler is reached.
+- Verify duplicate submit/retry uses an idempotency key and does not create duplicate tool side effects.
+- Verify a queued task is never described as executed until a worker claims it and returns a validated completion event.
