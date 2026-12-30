@@ -18,7 +18,14 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(source, /المحادثة/);
   assert.match(source, /\/inference/);
   assert.match(source, /searchIntent/);
-  assert.match(source, /searchWeb\(token,workspaceId,text,6\)/);
+  assert.match(source, /searchWeb\(activeToken,workspaceId,text,6\)/);
+  assert.match(source, /const activeSession=await ensureFreshSession\(\);setSession\(activeSession\);const activeToken=activeSession\.access_token/);
+  assert.match(source, /sendLockRef\.current=true/);
+  assert.match(source, /sendLockRef\.current=false;setBusy\(false\)/);
+  assert.match(source, /workspacesLoading/);
+  assert.match(source, /setTimeout\(\(\)=>reject\(new Error\("انتهت مهلة تحميل مساحة العمل بعد 15 ثانية/);
+  assert.match(source, /clearTimeout\(timeoutId\)/);
+  assert.match(source, /setPrompt\(current=>current\|\|rawText\)/);
   assert.match(source, /المصادر التي عُثر عليها/);
   assert.match(api, /\/api\/v1\/search/);
   assert.match(api, /export async function searchWeb/);
@@ -166,8 +173,8 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(source, /imageIntent/);
   assert.match(source, /videoIntent/);
   assert.match(source, /imageSearchIntent/);
-  assert.match(source, /generateImage\(token,workspaceId,projectId,text,true\)/);
-  assert.match(source, /createVideoGeneration\(token,workspaceId,projectId,text,duration/);
+  assert.match(source, /generateImage\(activeToken,workspaceId,projectId,text,true\)/);
+  assert.match(source, /createVideoGeneration\(activeToken,workspaceId,projectId,text,duration/);
   assert.doesNotMatch(source, /title="البحث عن الصور وتوليدها"/);
   assert.doesNotMatch(source, /title="توليد فيديو بالوصف"/);
   assert.doesNotMatch(source, /className="composer-tools"/);
