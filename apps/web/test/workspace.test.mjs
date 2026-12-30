@@ -30,7 +30,7 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.ok(source.includes("streamingReply"));
   assert.ok(api.includes("export async function streamInference"));
   assert.ok(api.includes("/inference?stream=1"));
-  assert.ok(api.includes('event.type === "token"'));
+  assert.ok(api.includes('type: "token"'));
   assert.ok(gateway.includes("fetchModelCompletion"));
   assert.ok(gateway.includes("stream:true"));
   assert.ok(gateway.includes('type:"tool_start"'));
