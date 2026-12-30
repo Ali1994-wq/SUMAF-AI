@@ -26,6 +26,16 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(source, /جارٍ البحث في الويب وتجميع المصادر/);
   assert.match(source, /النموذج يعالج الطلب وقد يستدعي أدوات البحث أو التنفيذ/);
   assert.ok(source.includes('setChatProgress("")'));
+  assert.match(source, /streamInference\\(activeToken/);
+  assert.match(source, /streamingReply/);
+  assert.match(api, /export async function streamInference/);
+  assert.match(api, /\\/inference\\?stream=1/);
+  assert.match(api, /event\\.type === "token"/);
+  assert.match(gateway, /fetchModelCompletion/);
+  assert.match(gateway, /stream:true/);
+  assert.match(gateway, /type:"tool_start"/);
+  assert.match(gateway, /type:"tool_result"/);
+  assert.match(gateway, /text\\/event-stream/);
   assert.match(styles, /\.chat-progress-heading/);
   assert.match(source, /sendLockRef\.current=false;setBusy\(false\)/);
   assert.match(source, /workspacesLoading/);
