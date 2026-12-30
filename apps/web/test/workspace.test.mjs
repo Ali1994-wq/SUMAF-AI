@@ -211,7 +211,7 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(source, /search_project_context/);
   assert.match(source, /write_project_files/);
   assert.match(source, /سجل التنفيذ الفعلي/);
-  assert.match(source, /createdProjectId=actions\.find/);
+  assert.match(source, /verifiedProjectId=actions\.find/);
   assert.match(gateway, /reasoning:\{effort:"low"\}/);
   assert.match(gateway, /empty_text_after_recovery/);
   assert.match(gateway, /file_paths:/);
