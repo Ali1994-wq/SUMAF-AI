@@ -676,9 +676,8 @@ export default function App() {
         const expectedSumafRepository="https://github.com/Ali1994-wq/SUMAF-AI";
         const selectedRepository=String(selectedProject?.repository_url||"").replace(/\/+$/,"").toLowerCase();
         const selectedProjectMatchesRequest=Boolean(selectedProject)&&(!mentionsSumafProduct||
-          (selectedRepository
-            ?selectedRepository===expectedSumafRepository.toLowerCase()||selectedRepository===expectedSumafRepository.toLowerCase()+".git"
-            :/sumaf[\s-]*ai/i.test(selectedProject?.name||"")));
+          selectedRepository===expectedSumafRepository.toLowerCase()||
+          selectedRepository===expectedSumafRepository.toLowerCase()+".git");
         if(!selectedProjectMatchesRequest){
           latestMessage.content+="\\n\\nPROJECT INSPECTION GUARD: The requested project is not verified in the current workspace. Do not inspect, describe, or infer from another project or workspace. Do not mention unrelated project names. State that no matching project is selected/connected and that no source files were supplied, so make no claims about its code."+
             (mentionsSumafProduct?" Connect the exact SUMAF AI repository "+expectedSumafRepository+".":" Ask the user to select or connect the intended project.");
