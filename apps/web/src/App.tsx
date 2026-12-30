@@ -666,7 +666,7 @@ export default function App() {
         const latestProjects=await loadProjects(client,workspaceId);
         setProjects(latestProjects);
       }    }else{
-      const projectAnalysisIntent=/(?:حلل|تحليل|افحص|فحص|راجع|مراجعة|استعرض|بنية|هيكل).{0,70}(?:مشروع|المشروع|المستودع|الكود|الملفات)|(?:مشروع|المشروع|المستودع).{0,70}(?:حلل|تحليل|افحص|فحص|راجع|مراجعة|بنية|هيكل)|\\b(?:analy[sz]e|inspect|review|audit|explain).{0,70}\\b(?:project|repository|repo|codebase|source)\\b/i.test(text);
+      const projectAnalysisIntent=/(?:حلل|تحليل|افحص|فحص|راجع|مراجعة|استعرض|بنية|هيكل).{0,70}(?:مشروع|المشروع|المستودع|الكود|الملفات)|(?:مشروع|المشروع|المستودع).{0,70}(?:حلل|تحليل|افحص|فحص|راجع|مراجعة|بنية|هيكل)|\b(?:analy[sz]e|inspect|review|audit|explain).{0,70}\b(?:project|repository|repo|codebase|source)\b/i.test(text);
       // Start repository inspections with a clean turn so unrelated earlier chat cannot contaminate project identity.
       const history:Array<{role:string;content:any}>=projectAnalysisIntent?[{role:"user",content:text}]:[...messages.slice(-18).map(m=>({role:m.role,content:(m as any).contextText||m.text})),{role:"user",content:text}];
       const latestMessage=history.at(-1);
@@ -678,7 +678,7 @@ export default function App() {
         const selectedProjectMatchesRequest=Boolean(selectedProject)&&(!mentionsSumafProduct||
           (selectedRepository
             ?selectedRepository===expectedSumafRepository.toLowerCase()||selectedRepository===expectedSumafRepository.toLowerCase()+".git"
-            :/sumaf[\\s-]*ai/i.test(selectedProject?.name||"")));
+            :/sumaf[\s-]*ai/i.test(selectedProject?.name||"")));
         if(!selectedProjectMatchesRequest){
           latestMessage.content+="\\n\\nPROJECT INSPECTION GUARD: The requested project is not verified in the current workspace. Do not inspect, describe, or infer from another project or workspace. Do not mention unrelated project names. State that no matching project is selected/connected and that no source files were supplied, so make no claims about its code."+
             (mentionsSumafProduct?" Connect the exact SUMAF AI repository "+expectedSumafRepository+".":" Ask the user to select or connect the intended project.");
