@@ -207,6 +207,17 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(source, /const databaseIntent=/);
   assert.match(source, /const liveDatabaseIntent=/);
   assert.match(source, /const implementationIntent=/);
+  assert.match(source, /professional software engineering agent/);
+  assert.match(source, /search_project_context/);
+  assert.match(source, /write_project_files/);
+  assert.match(source, /سجل التنفيذ الفعلي/);
+  assert.match(source, /createdProjectId=actions\\.find/);
+  assert.match(gateway, /reasoning:\\{effort:"low"\\}/);
+  assert.match(gateway, /empty_text_after_recovery/);
+  assert.match(gateway, /file_paths:/);
+  assert.match(gateway, /tool_call_count:toolCallCount/);
+  const agentRuntime = readFileSync(new URL("../../../supabase/functions/sumaf-ai-gateway/agent-runtime.mjs", import.meta.url), "utf8");
+  assert.match(agentRuntime, /ابني\\|ابنِ\\|برمج/);
   assert.match(source, /supabase\/migrations/);
   assert.doesNotMatch(source, /newProjectFormOpen/);
   assert.match(source, /توليد فيديو بالوصف/);
