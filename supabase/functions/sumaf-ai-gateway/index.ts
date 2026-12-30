@@ -114,7 +114,44 @@ function scrub(v:unknown,d=0):unknown{if(d>5)return "[depth-limited]";if(typeof 
 const hex=(bytes:Uint8Array)=>Array.from(bytes).map(b=>b.toString(16).padStart(2,"0")).join("");
 async function sha256(value:string){return hex(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value))));}
 function randomToken(){const b=crypto.getRandomValues(new Uint8Array(32));return btoa(String.fromCharCode(...b)).replaceAll("+","-").replaceAll("/","_").replaceAll("=","");}
-Deno.serve(async(req:Request)=>{
+
+async function fetchModelCompletion(endpoint:string,apiKey:string,requestBody:Record<string,unknown>,phase:string,emit?:((event:Record<string,unknown>)=>void),streamAbort?:AbortSignal,timeoutMs=60000):Promise<Response>{
+ const signal=streamAbort?AbortSignal.any([AbortSignal.timeout(timeoutMs),streamAbort]):AbortSignal.timeout(timeoutMs);
+ emit?.({type:"status",stage:"model_request",phase});
+ const upstream=await fetch(endpoint,{method:"POST",signal,headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json","X-Title":"SUMAF AI"},body:JSON.stringify(emit?{...requestBody,stream:true,stream_options:{include_usage:true}}:requestBody)});
+ if(!emit||!upstream.ok||!upstream.headers.get("content-type")?.includes("text/event-stream"))return upstream;
+ const reader=upstream.body?.getReader();if(!reader)return new Response(JSON.stringify({choices:[]}),{status:502,headers:{"Content-Type":"application/json"}});
+ const decoder=new TextDecoder();let buffer="",streamed=false;
+ const completion:any={id:"",object:"chat.completion",created:Math.floor(Date.now()/1000),model:"",choices:[{index:0,message:{role:"assistant",content:"",tool_calls:[]},finish_reason:null}],usage:{}};
+ const consume=(line:string)=>{
+  if(!line.startsWith("data:"))return;
+  const raw=line.slice(5).trim();if(!raw||raw==="[DONE]")return;
+  let chunk:any;try{chunk=JSON.parse(raw);}catch{return;}
+  streamed=true;if(chunk.id)completion.id=chunk.id;if(chunk.model)completion.model=chunk.model;if(chunk.usage)completion.usage=chunk.usage;
+  for(const choice of chunk.choices??[]){
+   const delta=choice.delta??{},message=completion.choices[0].message;
+   if(typeof delta.content==="string"&&delta.content){message.content+=delta.content;emit({type:"token",text:delta.content});}
+   if(Array.isArray(delta.tool_calls))for(const part of delta.tool_calls){
+    const index=Number(part.index)||0;
+    while(message.tool_calls.length<=index)message.tool_calls.push({id:"",type:"function",function:{name:"",arguments:""}});
+    const target=message.tool_calls[index];
+    if(part.id)target.id=part.id;if(part.type)target.type=part.type;
+    if(part.function?.name)target.function.name+=part.function.name;
+    if(part.function?.arguments)target.function.arguments+=part.function.arguments;
+   }
+   if(choice.finish_reason)completion.choices[0].finish_reason=choice.finish_reason;
+  }
+ };
+ try{
+  while(true){const {value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});const lines=buffer.split(/\r?\n/);buffer=lines.pop()??"";for(const line of lines)consume(line);}
+  buffer+=decoder.decode();if(buffer.trim())consume(buffer.trim());
+ }catch(error){try{await reader.cancel();}catch{};throw error;}
+ if(!streamed)return new Response(JSON.stringify({choices:[]}),{status:502,headers:{"Content-Type":"application/json"}});
+ emit({type:"status",stage:"model_response_received",phase});
+ return new Response(JSON.stringify(completion),{status:200,headers:{"Content-Type":"application/json"}});
+}
+
+async function handleGatewayRequest(req:Request,emit?:((event:Record<string,unknown>)=>void),streamAbort?:AbortSignal){
  if(req.method==="OPTIONS")return new Response("ok",{headers:cors});
  const parts=new URL(req.url).pathname.split("/").filter(Boolean);
  const route=parts.at(-1)??"health",parent=parts.at(-2)??"";
@@ -731,7 +768,7 @@ Deno.serve(async(req:Request)=>{
    {type:"function",function:{name:"integration_api_request",description:"Use an API credential already connected in SUMAF's authentication page. The provider base URL and authorization header are selected server-side; provide only a relative API path. GET requests execute as reads. POST, PUT, PATCH and DELETE create an approval task and execute only after approval. Never include a host, token, password or secret in the request.",parameters:{type:"object",properties:{provider:{type:"string",enum:["supabase","github","vercel","cloudflare","stripe","openai","openrouter","huggingface","notion","slack","discord","dropbox","figma","gitlab","bitbucket","linear","google_drive","onedrive","canva","airtable","asana","jira"]},method:{type:"string",enum:["GET","POST","PUT","PATCH","DELETE"]},path:{type:"string"},query:{type:"object"},body:{type:"object"}},required:["provider","method","path"],additionalProperties:false}}}
   ];
   const initialConversation:Array<Record<string,unknown>>=[{role:"system",content:systemPrompt},...messages];
-  const initialResponse=await fetch(apiEndpoint,{method:"POST",signal:AbortSignal.timeout(60000),headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json","X-Title":"SUMAF AI"},body:JSON.stringify({model:modelForRequest,messages:initialConversation,...(providerName==="openrouter"?{reasoning:{effort:reasoningEffort}}:{}),tools:availableTools,tool_choice:"auto",max_tokens:Math.min(4096,Math.max(64,Number(body.max_tokens)||2048)),temperature:Math.min(1.5,Math.max(0,Number(body.temperature??0.2)))})});
+  const initialResponse=await fetchModelCompletion(apiEndpoint,apiKey,{model:modelForRequest,messages:initialConversation,...(providerName==="openrouter"?{reasoning:{effort:reasoningEffort}}:{}),tools:availableTools,tool_choice:"auto",max_tokens:Math.min(4096,Math.max(64,Number(body.max_tokens)||2048)),temperature:Math.min(1.5,Math.max(0,Number(body.temperature??0.2)))},"initial",emit,streamAbort,60000);
   let payload:any=await initialResponse.json().catch(()=>({}));
   if(!initialResponse.ok){await admin.schema("sumaf_ai").from("telemetry_events").insert({workspace_id:workspace.id,model_name:"sumaf-core",model_version:"2026-12-22",feature_schema_version:"chat-v1",event_type:"error",trace_id:traceId,metrics:{latency_ms:Date.now()-started,http_status:initialResponse.status},dimensions:{provider:providerName,error:"provider_request_failed"}});return json(initialResponse.status===429?429:502,{ok:false,code:"LLM_PROVIDER_REQUEST_FAILED",provider_status:initialResponse.status,trace_id:traceId});}
   let conversation=[...initialConversation],toolAudit:Array<Record<string,unknown>>=[],toolCallCount=0,round=0,limitReached=false;
@@ -746,6 +783,7 @@ Deno.serve(async(req:Request)=>{
     const fn=call?.function?.name,callId=String(call?.id??"");
     let args:Record<string,unknown>={};try{args=JSON.parse(String(call?.function?.arguments??"{}"));}catch{}
     const t0=Date.now();let result:Record<string,unknown>={ok:false,code:"TOOL_NOT_ALLOWED"},status="blocked";
+    emit?.({type:"tool_start",tool_name:String(fn??"unknown"),round});
     const retryableReadOnly=new Set(["web_search","map_lookup","list_projects","runtime_status","list_integrations","search_project_context","mcp_list_tools"]);
     let attempts=0;
     do{attempts++;
@@ -919,6 +957,7 @@ Deno.serve(async(req:Request)=>{
     }while(status==="failed"&&attempts<2&&retryableReadOnly.has(String(fn))&&/(?:FETCH|NETWORK|TIMEOUT|HTTP_5\d\d|HTTP_429|CONNECTION|FAILED_5\d\d)/i.test(String(result.code??"")));
     const auditEntry={tool_name:fn??"unknown",status,latency_ms:Date.now()-t0,round,attempt:attempts,...(typeof result.project_id==="string"?{project_id:result.project_id}:typeof (result.project as any)?.id==="string"?{project_id:(result.project as any).id}:{}),...(typeof result.project_name==="string"?{project_name:result.project_name}:typeof (result.project as any)?.name==="string"?{project_name:(result.project as any).name}:{}),...(Array.isArray(result.files)?{file_paths:(result.files as any[]).map(file=>String(file.path??"")).filter(Boolean).slice(0,30)}:{})};
     toolAudit.push(auditEntry);
+    emit?.({type:"tool_result",tool_name:String(fn??"unknown"),status,latency_ms:auditEntry.latency_ms,round});
     if(["web_search","map_lookup","create_project","write_project_files","queue_task","list_projects","runtime_status","list_integrations","search_project_context","mcp_list_tools","mcp_call_tool"].includes(String(fn))){
      const {error:auditError}=await admin.schema("sumaf_ai").from("tool_invocations").insert({workspace_id:workspace.id,user_id:userData.user.id,trace_id:traceId,tool_name:fn,status,input:scrub(args),result:scrub(result),latency_ms:Date.now()-t0});
      if(auditError)console.error("TOOL_AUDIT_WRITE_FAILED",String(fn),auditError.code);
@@ -926,7 +965,7 @@ Deno.serve(async(req:Request)=>{
     conversation.push({role:"tool",tool_call_id:callId,content:JSON.stringify(result).slice(0,12000)});
    }
    if(toolCallCount>=16)limitReached=true;
-   const follow=await fetch(apiEndpoint,{method:"POST",signal:AbortSignal.timeout(60000),headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json","X-Title":"SUMAF AI Orchestration"},body:JSON.stringify({model:modelForRequest,messages:conversation,...(providerName==="openrouter"?{reasoning:{effort:reasoningEffort}}:{}),tools:availableTools,tool_choice:"auto",max_tokens:Math.min(4096,Math.max(64,Number(body.max_tokens)||2048)),temperature:0.2})});
+   const follow=await fetchModelCompletion(apiEndpoint,apiKey,{model:modelForRequest,messages:conversation,...(providerName==="openrouter"?{reasoning:{effort:reasoningEffort}}:{}),tools:availableTools,tool_choice:"auto",max_tokens:Math.min(4096,Math.max(64,Number(body.max_tokens)||2048)),temperature:0.2},"tool_followup",emit,streamAbort,60000);
    const followPayload=await follow.json().catch(()=>({}));
    if(!follow.ok){await admin.schema("sumaf_ai").from("telemetry_events").insert({workspace_id:workspace.id,model_name:"sumaf-core",model_version:"2026-12-22",feature_schema_version:"chat-v1",event_type:"error",trace_id:traceId,metrics:{latency_ms:Date.now()-started,http_status:follow.status},dimensions:{provider:providerName,error:"agent_followup_failed",round}});return json(follow.status===429?429:502,{ok:false,code:"AGENT_FOLLOWUP_FAILED",trace_id:traceId,round});}
    payload=followPayload;toolCalls=(payload as any)?.choices?.[0]?.message?.tool_calls;
@@ -935,12 +974,12 @@ Deno.serve(async(req:Request)=>{
    limitReached=true;
    conversation.push((payload as any).choices[0].message);
    for(const pendingCall of toolCalls)conversation.push({role:"tool",tool_call_id:String(pendingCall?.id??""),content:JSON.stringify({ok:false,code:"AGENT_TOOL_BUDGET_REACHED",max_tool_calls:16})});
-   const final=await fetch(apiEndpoint,{method:"POST",signal:AbortSignal.timeout(45000),headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json","X-Title":"SUMAF AI Finalization"},body:JSON.stringify({model:modelForRequest,messages:[...conversation,{role:"system",content:"بلغ الوكيل الحد الآمن لخطوات الأدوات. قدم ملخصاً دقيقاً لما اكتمل وما لم يكتمل، ولا تدّعِ تنفيذ الأدوات التي لم تُستدعَ."}],...(providerName==="openrouter"?{reasoning:{effort:reasoningEffort}}:{}),tool_choice:"none",max_tokens:Math.min(4096,Math.max(64,Number(body.max_tokens)||2048)),temperature:0.2})});
+   const final=await fetchModelCompletion(apiEndpoint,apiKey,{model:modelForRequest,messages:[...conversation,{role:"system",content:"بلغ الوكيل الحد الآمن لخطوات الأدوات. قدم ملخصاً دقيقاً لما اكتمل وما لم يكتمل، ولا تدّعِ تنفيذ الأدوات التي لم تُستدعَ."}],...(providerName==="openrouter"?{reasoning:{effort:reasoningEffort}}:{}),tool_choice:"none",max_tokens:Math.min(4096,Math.max(64,Number(body.max_tokens)||2048)),temperature:0.2},"finalization",emit,streamAbort,45000);
    const finalPayload=await final.json().catch(()=>({}));if(final.ok)payload=finalPayload;else return json(502,{ok:false,code:"AGENT_FINALIZATION_FAILED",trace_id:traceId});
   }
   let choice=(payload as any)?.choices?.[0],reply=extractAssistantText(choice?.message);
   if(!reply){
-   const repair=await fetch(apiEndpoint,{method:"POST",signal:AbortSignal.timeout(45000),headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json","X-Title":"SUMAF AI Response Recovery"},body:JSON.stringify({model:modelForRequest,messages:[...conversation,{role:"system",content:"Return a complete user-facing text answer now. Do not call tools. Do not reveal hidden reasoning. If the task needs tools that were not executed, state that clearly."}],...(providerName==="openrouter"?{reasoning:{effort:"low"}}:{}),tool_choice:"none",max_tokens:4096,temperature:0.1})});
+   const repair=await fetchModelCompletion(apiEndpoint,apiKey,{model:modelForRequest,messages:[...conversation,{role:"system",content:"Return a complete user-facing text answer now. Do not call tools. Do not reveal hidden reasoning. If the task needs tools that were not executed, state that clearly."}],...(providerName==="openrouter"?{reasoning:{effort:"low"}}:{}),tool_choice:"none",max_tokens:4096,temperature:0.1},"response_recovery",emit,streamAbort,45000);
    const recovered=await repair.json().catch(()=>({}));
    if(repair.ok){payload=recovered;choice=(payload as any)?.choices?.[0];reply=extractAssistantText(choice?.message);}
   }
@@ -958,4 +997,28 @@ Deno.serve(async(req:Request)=>{
  }
  if(req.method==="POST")return json(403,{ok:false,code:"READ_ONLY_MODE",message:"This gateway does not execute writes, commands, training or deployments."});
  return json(404,{ok:false,code:"NOT_FOUND"});
+}
+Deno.serve((req:Request)=>{
+ const url=new URL(req.url);
+ if(req.method!=="POST"||url.pathname.split("/").filter(Boolean).at(-1)!=="inference"||url.searchParams.get("stream")!=="1")return handleGatewayRequest(req);
+ const aborter=new AbortController();
+ const encoder=new TextEncoder();
+ let closed=false;
+ const stream=new ReadableStream<Uint8Array>({
+  start(controller){
+   const send=(event:Record<string,unknown>)=>{if(closed)return;try{controller.enqueue(encoder.encode("data: "+JSON.stringify(event)+"\\n\\n"));}catch{closed=true;}};
+   send({type:"status",stage:"request_received",message:"تم استلام الطلب وبدء المعالجة"});
+   void handleGatewayRequest(req,send,aborter.signal).then(async response=>{
+    let payload:any={};try{payload=await response.json();}catch{}
+    if(response.ok){const data={...payload};delete data.reply;send({type:"done",data,reply:typeof payload.reply==="string"?payload.reply:""});}
+    else send({type:"error",status:response.status,error:payload});
+    if(!closed){closed=true;controller.close();}
+   }).catch(error=>{
+    send({type:"error",error:{code:"STREAM_PROCESSING_FAILED",message:String((error as Error)?.message??"Inference failed").slice(0,240)}});
+    if(!closed){closed=true;controller.close();}
+   });
+  },
+  cancel(){closed=true;aborter.abort();}
+ });
+ return new Response(stream,{status:200,headers:{...cors,"Content-Type":"text/event-stream; charset=utf-8","Cache-Control":"no-cache, no-transform","Connection":"keep-alive","X-Accel-Buffering":"no"}});
 });
