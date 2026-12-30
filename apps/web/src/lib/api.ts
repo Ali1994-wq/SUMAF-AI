@@ -100,7 +100,7 @@ export async function streamInference(
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
-    let completed: InferenceResponse | null = null;
+    const completed: { value: InferenceResponse | null } = { value: null };
     const consume = (line: string) => {
       if (!line.startsWith("data:")) return;
       const raw = line.slice(5).trim();
@@ -108,7 +108,7 @@ export async function streamInference(
       let event: InferenceStreamEvent;
       try { event = JSON.parse(raw) as InferenceStreamEvent; } catch { return; }
       onEvent(event);
-      if (event.type === "done") completed = { ...(event.data as InferenceResponse), reply: event.reply };
+      if (event.type === "done") completed.value = { ...(event.data as InferenceResponse), reply: event.reply };
       if (event.type === "error") {
         const payload = event.error || {};
         const code = String(payload.code || payload.error?.code || "");
@@ -120,7 +120,7 @@ export async function streamInference(
         const { value, done } = await reader.read();
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split(/\\r?\\n/);
+        const lines = buffer.split(/\r?\n/);
         buffer = lines.pop() || "";
         for (const line of lines) consume(line);
       }
@@ -130,8 +130,8 @@ export async function streamInference(
       await reader.cancel().catch(() => {});
       throw error;
     }
-    if (!completed) throw new Error("انتهى اتصال البث دون حدث اكتمال صالح.");
-    return completed;
+    if (!completed.value) throw new Error("انتهى اتصال البث دون حدث اكتمال صالح.");
+    return completed.value;
   } catch (error: any) {
     if (error?.name === "AbortError") throw new Error("انتهت مهلة الاتصال بخدمة SUMAF AI بعد 120 ثانية.");
     throw error;
