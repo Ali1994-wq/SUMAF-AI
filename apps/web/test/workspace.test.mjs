@@ -23,6 +23,8 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(source, /sendLockRef\.current=true/);
   assert.match(source, /sendLockRef\.current=false;setBusy\(false\)/);
   assert.match(source, /workspacesLoading/);
+  assert.match(source, /setTimeout\(\(\)=>reject\(new Error\("انتهت مهلة تحميل مساحة العمل بعد 15 ثانية/);
+  assert.match(source, /clearTimeout\(timeoutId\)/);
   assert.match(source, /setPrompt\(current=>current\|\|rawText\)/);
   assert.match(source, /المصادر التي عُثر عليها/);
   assert.match(api, /\/api\/v1\/search/);
