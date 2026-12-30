@@ -210,6 +210,15 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(source, /never return minified or arbitrarily compressed source code/);
   assert.match(source, /const databaseIntent=/);
   assert.match(source, /const liveDatabaseIntent=/);
+  assert.match(source, /const projectAnalysisIntent=/);
+  assert.match(source, /PROJECT INSPECTION GUARD/);
+  assert.match(source, /expectedSumafRepository/);
+  assert.match(source, /selectedProjectMatchesRequest/);
+  assert.match(source, /file\\.project_id===selectedProject!\\.id/);
+  assert.match(source, /PROJECT INSPECTION CONTEXT/);
+  assert.match(source, /Loaded file count/);
+  assert.match(source, /bounded loaded-file snapshot/);
+  assert.match(source, /Do not claim to have inspected code/);
   assert.match(source, /const implementationIntent=/);
   assert.match(source, /professional software engineering agent/);
   assert.match(source, /search_project_context/);
