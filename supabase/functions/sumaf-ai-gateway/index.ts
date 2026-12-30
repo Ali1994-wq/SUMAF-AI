@@ -3,6 +3,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders as supabaseCorsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { classifyRequestIntent, agentTypeForIntent, extractAssistantText } from "./agent-runtime.mjs";
 import { validateProjectFileBatch, validateProjectName, isProjectType } from "./project-files.mjs";
+import { collectProviderStream } from "./provider-stream.mjs";
 
 const MCP_ENDPOINTS:Record<string,string>={github:"https://api.githubcopilot.com/mcp/",supabase:"https://mcp.supabase.com/mcp",vercel:"https://mcp.vercel.com",cloudflare:"https://mcp.cloudflare.com/mcp",notion:"https://mcp.notion.com/mcp",linear:"https://mcp.linear.app/mcp",gitlab:"https://gitlab.com/api/v4/mcp",bitbucket:"https://mcp.atlassian.com/v1/sse"};
 async function mcpResponse(response:Response){
@@ -119,36 +120,7 @@ async function fetchModelCompletion(endpoint:string,apiKey:string,requestBody:Re
  const signal=streamAbort?AbortSignal.any([AbortSignal.timeout(timeoutMs),streamAbort]):AbortSignal.timeout(timeoutMs);
  emit?.({type:"status",stage:"model_request",phase});
  const upstream=await fetch(endpoint,{method:"POST",signal,headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json","X-Title":phase==="response_recovery"?"SUMAF AI Response Recovery":phase==="tool_followup"?"SUMAF AI Orchestration":phase==="finalization"?"SUMAF AI Finalization":"SUMAF AI"},body:JSON.stringify(emit?{...requestBody,stream:true,stream_options:{include_usage:true}}:requestBody)});
- if(!emit||!upstream.ok||!upstream.headers.get("content-type")?.includes("text/event-stream"))return upstream;
- const reader=upstream.body?.getReader();if(!reader)return new Response(JSON.stringify({choices:[]}),{status:502,headers:{"Content-Type":"application/json"}});
- const decoder=new TextDecoder();let buffer="",streamed=false;
- const completion:any={id:"",object:"chat.completion",created:Math.floor(Date.now()/1000),model:"",choices:[{index:0,message:{role:"assistant",content:"",tool_calls:[]},finish_reason:null}],usage:{}};
- const consume=(line:string)=>{
-  if(!line.startsWith("data:"))return;
-  const raw=line.slice(5).trim();if(!raw||raw==="[DONE]")return;
-  let chunk:any;try{chunk=JSON.parse(raw);}catch{return;}
-  streamed=true;if(chunk.id)completion.id=chunk.id;if(chunk.model)completion.model=chunk.model;if(chunk.usage)completion.usage=chunk.usage;
-  for(const choice of chunk.choices??[]){
-   const delta=choice.delta??{},message=completion.choices[0].message;
-   if(typeof delta.content==="string"&&delta.content){message.content+=delta.content;emit({type:"token",text:delta.content});}
-   if(Array.isArray(delta.tool_calls))for(const part of delta.tool_calls){
-    const index=Number(part.index)||0;
-    while(message.tool_calls.length<=index)message.tool_calls.push({id:"",type:"function",function:{name:"",arguments:""}});
-    const target=message.tool_calls[index];
-    if(part.id)target.id=part.id;if(part.type)target.type=part.type;
-    if(part.function?.name)target.function.name+=part.function.name;
-    if(part.function?.arguments)target.function.arguments+=part.function.arguments;
-   }
-   if(choice.finish_reason)completion.choices[0].finish_reason=choice.finish_reason;
-  }
- };
- try{
-  while(true){const {value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});const lines=buffer.split(/\r?\n/);buffer=lines.pop()??"";for(const line of lines)consume(line);}
-  buffer+=decoder.decode();if(buffer.trim())consume(buffer.trim());
- }catch(error){try{await reader.cancel();}catch{};throw error;}
- if(!streamed)return new Response(JSON.stringify({choices:[]}),{status:502,headers:{"Content-Type":"application/json"}});
- emit({type:"status",stage:"model_response_received",phase});
- return new Response(JSON.stringify(completion),{status:200,headers:{"Content-Type":"application/json"}});
+ return emit ? await collectProviderStream(upstream,emit) : upstream;
 }
 
 async function handleGatewayRequest(req:Request,emit?:((event:Record<string,unknown>)=>void),streamAbort?:AbortSignal){
