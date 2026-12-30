@@ -631,12 +631,12 @@ export default function App() {
       inference={reply:assistantReply} as InferenceResponse;
     }else if(implementationIntent){
       const targetProject=projects.find(item=>item.id===projectId);
-      const htmlAttachment=pendingAttachments.find(file=>/\\.html?$/i.test(file.name)||/text\\/html/i.test(file.type));
+      const htmlAttachment=pendingAttachments.find(file=>/\.html?$/i.test(file.name)||/text\/html/i.test(file.type));
       let implementationRequest=text;
       if(htmlAttachment){
         const html=await htmlAttachment.text();
         if(html.length>20000)throw new Error("HTML_ATTACHMENT_TOO_LARGE");
-        implementationRequest+="\\n\\nSOURCE HTML FILE ("+htmlAttachment.name+") — inspect this source and migrate its actual structure and behavior into the requested implementation:\\n"+html;
+        implementationRequest+="\n\nSOURCE HTML FILE ("+htmlAttachment.name+") — inspect this source and migrate its actual structure and behavior into the requested implementation:\n"+html;
       }
       const executionContract=[
         "You are SUMAF AI's professional software engineering agent. Execute the user's request using the available tools; do not replace implementation with generic advice, invented project status, or a loading-style narrative.",
@@ -644,24 +644,26 @@ export default function App() {
         "For a new software product, state reasonable assumptions, create a coherent first implementation slice, and write actual source files. Ask one focused clarification only if a required decision blocks safe progress.",
         "For research or external repositories, use web_search or connected GitHub/MCP/API read tools when available. Inspect source links and code before making claims. If no compatible connection or tool exists, say so and do not pretend to have inspected it.",
         "After tools return, summarize actual tool results, changed file paths, and what remains untested. Never claim a build, tests, deployment, database migration, or external write succeeded unless its tool result confirms it. Destructive or production actions require approval."
-      ].join("\\n\\n");
-      inference=await gateway<InferenceResponse>("/inference",activeToken,{method:"POST",body:JSON.stringify({...(targetProject?{project_id:targetProject.id}:{}),messages:[{role:"user",content:executionContract+"\\n\\nUSER REQUEST:\\n"+implementationRequest}],max_tokens:4096,temperature:0.1})});
+      ].join("\n\n");
+      inference=await gateway<InferenceResponse>("/inference",activeToken,{method:"POST",body:JSON.stringify({...(targetProject?{project_id:targetProject.id}:{}),messages:[{role:"user",content:executionContract+"\n\nUSER REQUEST:\n"+implementationRequest}],max_tokens:4096,temperature:0.1})});
       if(!inference.reply)throw new Error("EMPTY_MODEL_REPLY");
       assistantReply=inference.reply;
       const actions=inference.tool_invocations||[];
-      assistantReply+="\\n\\n**سجل التنفيذ الفعلي**\\n"+(actions.length
-        ?actions.map((action,index)=>"- "+(index+1)+". "+action.tool_name+" — "+(action.status==="succeeded"?"نجح":action.status==="blocked"?"مقيّد/بانتظار الموافقة":"تعذّر")+(Number.isFinite(action.latency_ms)?" ("+action.latency_ms+" ms)":"")).join("\\n")
+      assistantReply+="\n\n**سجل التنفيذ الفعلي**\n"+(actions.length
+        ?actions.map((action,index)=>"- "+(index+1)+". "+action.tool_name+" — "+(action.status==="succeeded"?"نجح":action.status==="blocked"?"مقيّد/بانتظار الموافقة":"تعذّر")+(Number.isFinite(action.latency_ms)?" ("+action.latency_ms+" ms)":"")+(action.file_paths?.length?" — "+action.file_paths.join(", "):"")).join("\n")
         :"لم يستدعِ الوكيل أي أداة تنفيذ. لم يتم تأكيد إنشاء ملفات أو تعديل مشروع في هذه المحاولة.");
-      if(targetProject){
-        const refreshed=await loadProjectFiles(client,workspaceId,targetProject.id);
+      const verifiedProjectId=actions.find(action=>action.project_id)?.project_id;
+      const projectToOpen=targetProject|| (verifiedProjectId?projects.find(item=>item.id===verifiedProjectId):undefined);
+      if(projectToOpen){
+        const refreshed=await loadProjectFiles(client,workspaceId,projectToOpen.id);
+        setProjectId(projectToOpen.id);setProjects(current=>current.some(item=>item.id===projectToOpen.id)?current:[...current,projectToOpen]);
         setFiles(refreshed);
         setSelectedPath(current=>refreshed.some(file=>file.path===current)?current:(refreshed[0]?.path||""));
         setStudioView("editor");
-      }else{
+      }else if(!targetProject){
         const refreshedProjects=await loadProjects(client,workspaceId);
         setProjects(refreshedProjects);
-      }
-    }else{
+      }    }else{
       const history:Array<{role:string;content:any}>=[...messages.slice(-18).map(m=>({role:m.role,content:(m as any).contextText||m.text})),{role:"user",content:text}];
       const latestMessage=history.at(-1);if(selectedFile&&latestMessage){latestMessage.content+="\n\nSelected project file: "+selectedFile.path+"\n"+selectedFile.content.slice(0,5000);}
       if(pendingAttachments.length&&latestMessage){const imageParts:any[]=[{type:"text",text}];for(const file of pendingAttachments){if(file.size>5*1024*1024)throw new Error("ATTACHMENT_TOO_LARGE");if(/\.pdf$/i.test(file.name)){const pdfText=await extractPdfText(file,(progress:OcrProgress)=>setOcrStatus((progress.stage==="loading"?"تحميل محرك OCR": "OCR للـ PDF")+" — "+Math.round(progress.progress*100)+"%"+(progress.page?" — صفحة "+progress.page+"/"+(progress.totalPages||"?"):"")));imageParts[0].text+="\n\n[Attached PDF: "+file.name+"]\n"+pdfText;}else if((file.type||"").startsWith("image/")||/\.(jpe?g|png|webp|gif|avif)$/i.test(file.name)){const baseUrl=String(import.meta.env.VITE_SUPABASE_URL||"").replace(/\/$/,"");if(!baseUrl)throw new Error("SUPABASE_URL_NOT_CONFIGURED");const form=new FormData();form.append("workspaceId",workspaceId);form.append("projectId",projectId);form.append("file",file,file.name);const uploaded=await fetch(baseUrl+"/functions/v1/sumaf-ai-media/attachments",{method:"POST",headers:{authorization:"Bearer "+activeToken},body:form});const result=await uploaded.json().catch(()=>({}));if(!uploaded.ok||!result?.attachment?.signedUrl)throw new Error(result?.error?.code||"ATTACHMENT_UPLOAD_FAILED");imageParts.push({type:"image_url",image_url:{url:result.attachment.signedUrl}});let imageText="";try{imageText=await extractImageText(file,(progress:OcrProgress)=>setOcrStatus((progress.stage==="loading"?"تحميل محرك OCR":"استخراج النص من الصورة")+" — "+Math.round(progress.progress*100)+"%"));}catch(ocrError){setOcrStatus("تعذر استخراج النص من الصورة؛ سيستمر التحليل البصري.");}if(imageText)imageParts[0].text+="\n\n[OCR text from image: "+file.name+"]\n"+imageText;}else{if(file.size>200*1024)throw new Error("DOCUMENT_TOO_LARGE");const documentText=await file.text();if(documentText.includes("\u0000"))throw new Error("DOCUMENT_IS_NOT_TEXT");imageParts[0].text+="\n\n[Attached text file: "+file.name+"]\n"+documentText;}}latestMessage.content=imageParts;}
