@@ -653,16 +653,18 @@ export default function App() {
         ?actions.map((action,index)=>"- "+(index+1)+". "+action.tool_name+" — "+(action.status==="succeeded"?"نجح":action.status==="blocked"?"مقيّد/بانتظار الموافقة":"تعذّر")+(Number.isFinite(action.latency_ms)?" ("+action.latency_ms+" ms)":"")+(action.file_paths?.length?" — "+action.file_paths.join(", "):"")).join("\n")
         :"لم يستدعِ الوكيل أي أداة تنفيذ. لم يتم تأكيد إنشاء ملفات أو تعديل مشروع في هذه المحاولة.");
       const verifiedProjectId=actions.find(action=>action.project_id)?.project_id;
-      const projectToOpen=targetProject|| (verifiedProjectId?projects.find(item=>item.id===verifiedProjectId):undefined);
+      const refreshedProjects=!targetProject&&verifiedProjectId?await loadProjects(client,workspaceId):projects;
+      if(!targetProject&&verifiedProjectId)setProjects(refreshedProjects);
+      const projectToOpen=targetProject||(verifiedProjectId?refreshedProjects.find(item=>item.id===verifiedProjectId):undefined);
       if(projectToOpen){
         const refreshed=await loadProjectFiles(client,workspaceId,projectToOpen.id);
         setProjectId(projectToOpen.id);setProjects(current=>current.some(item=>item.id===projectToOpen.id)?current:[...current,projectToOpen]);
         setFiles(refreshed);
         setSelectedPath(current=>refreshed.some(file=>file.path===current)?current:(refreshed[0]?.path||""));
         setStudioView("editor");
-      }else if(!targetProject){
-        const refreshedProjects=await loadProjects(client,workspaceId);
-        setProjects(refreshedProjects);
+      }else if(!targetProject&&!verifiedProjectId){
+        const latestProjects=await loadProjects(client,workspaceId);
+        setProjects(latestProjects);
       }    }else{
       const history:Array<{role:string;content:any}>=[...messages.slice(-18).map(m=>({role:m.role,content:(m as any).contextText||m.text})),{role:"user",content:text}];
       const latestMessage=history.at(-1);if(selectedFile&&latestMessage){latestMessage.content+="\n\nSelected project file: "+selectedFile.path+"\n"+selectedFile.content.slice(0,5000);}
