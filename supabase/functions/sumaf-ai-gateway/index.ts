@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { corsHeaders as supabaseCorsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { classifyRequestIntent, agentTypeForIntent, extractAssistantText } from "./agent-runtime.mjs";
 import { validateProjectFileBatch, validateProjectName, isProjectType } from "./project-files.mjs";
 
@@ -107,7 +108,7 @@ async function performIntegrationApiRequest(workspaceId:string,userId:string,inp
  return {ok:response.ok,status:response.status,data,body_truncated:raw.length>120000};
 }
 
-const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info, x-device-token","Access-Control-Allow-Methods":"GET, POST, OPTIONS","Content-Type":"application/json","Cache-Control":"no-store"};
+const cors={...supabaseCorsHeaders,"Access-Control-Allow-Methods":"GET, POST, OPTIONS","Access-Control-Expose-Headers":"sb-error-code, x-supabase-server-error","Content-Type":"application/json","Cache-Control":"no-store"};
 const json=(status:number,body:Record<string,unknown>)=>new Response(JSON.stringify(body),{status,headers:cors});
 function scrub(v:unknown,d=0):unknown{if(d>5)return "[depth-limited]";if(typeof v==="string")return v.slice(0,2000);if(Array.isArray(v))return v.slice(0,30).map(x=>scrub(x,d+1));if(v&&typeof v==="object"){const o:Record<string,unknown>={};for(const[k,x]of Object.entries(v as Record<string,unknown>).slice(0,40))o[k]=/token|password|secret|api.?key|authorization|cookie|credential|email/i.test(k)?"[REDACTED]":scrub(x,d+1);return o;}if(typeof v==="number"||typeof v==="boolean"||v===null)return v;return String(v).slice(0,500);}
 const hex=(bytes:Uint8Array)=>Array.from(bytes).map(b=>b.toString(16).padStart(2,"0")).join("");

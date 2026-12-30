@@ -22,7 +22,7 @@ export async function gateway<T>(path: string, token: string, init: RequestInit 
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 120000);
   try {
-    const response = await fetch(gatewayUrl + path, { ...init, signal: controller.signal, headers: { authorization: "Bearer " + token, "content-type": "application/json", ...(init.headers || {}) } });
+    const response = await fetch(gatewayUrl + path, { ...init, signal: controller.signal, headers: { authorization: "Bearer " + token, apikey: supabaseAnonKey!, "x-client-info": "SUMAF-AI-Web/1.0.0", "content-type": "application/json", ...(init.headers || {}) } });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) {
       const code = String(payload?.code || payload?.error?.code || "");
