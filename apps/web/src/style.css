@@ -284,3 +284,6 @@
 .integration-mcp-tool{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;align-items:center;padding:8px 0;border-top:1px solid var(--border-color,#334155)}
 .integration-mcp-tool small{grid-column:1/-1}
 .integration-mcp-tool button,.integration-mcp-tool .integration-state{grid-column:2;grid-row:1}
+
+
+.chat-progress .message-content{min-width:min(290px,88%);border:1px solid #344a65;background:linear-gradient(135deg,#172a42,#122136)}.chat-progress-heading{display:flex;align-items:center;gap:8px;color:#e4c47f}.chat-progress-heading strong{font-size:11px;font-weight:650}.chat-progress-note{margin-top:6px;color:#91a4bd;font-size:9px;line-height:1.6}
