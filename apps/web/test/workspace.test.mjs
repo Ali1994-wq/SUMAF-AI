@@ -28,6 +28,8 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(source, /setPrompt\(current=>current\|\|rawText\)/);
   assert.match(source, /المصادر التي عُثر عليها/);
   assert.match(api, /\/api\/v1\/search/);
+  assert.match(api, /apikey: supabaseAnonKey!/);
+  assert.match(api, /x-client-info: "SUMAF-AI-Web\/1\.0\.0"/);
   assert.match(api, /export async function searchWeb/);
   assert.match(api, /new AbortController\(\)/);
   assert.match(api, /setTimeout\(\(\) => controller\.abort\(\), 120000\)/);
