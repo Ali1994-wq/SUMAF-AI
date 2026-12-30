@@ -1006,7 +1006,7 @@ Deno.serve((req:Request)=>{
  let closed=false;
  const stream=new ReadableStream<Uint8Array>({
   start(controller){
-   const send=(event:Record<string,unknown>)=>{if(closed)return;try{controller.enqueue(encoder.encode("data: "+JSON.stringify(event)+"\\n\\n"));}catch{closed=true;}};
+   const send=(event:Record<string,unknown>)=>{if(closed)return;try{controller.enqueue(encoder.encode("data: "+JSON.stringify(event)+"\n\n"));}catch{closed=true;}};
    send({type:"status",stage:"request_received",message:"تم استلام الطلب وبدء المعالجة"});
    void handleGatewayRequest(req,send,aborter.signal).then(async response=>{
     let payload:any={};try{payload=await response.json();}catch{}
