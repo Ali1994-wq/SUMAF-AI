@@ -27,6 +27,11 @@ jobs:
           python-version: "3.12"
       - name: Install dependencies
         run: pnpm install --no-frozen-lockfile
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Typecheck SUMAF inference Edge Function
+        run: deno check --no-lock supabase/functions/sumaf-ai-gateway/index.ts
       - name: Test Termux runtime executor
         run: python -m unittest discover -s services/runtime-agent -p 'test*.py' -v
       - name: Typecheck protocol
