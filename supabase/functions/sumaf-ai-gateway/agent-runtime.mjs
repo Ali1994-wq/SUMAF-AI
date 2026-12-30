@@ -5,7 +5,7 @@ export function classifyRequestIntent(input) {
   if (/(?:\b(?:sql|database|postgres|postgresql|schema|migration|query|table|rls)\b|قاعدة بيانات|قواعد البيانات|استعلام|ترحيل|مخطط قاعدة|جدول|سياسة rls)/i.test(text)) return "database";
   if (/(?:\b(?:debug|fix|refactor|edit|modify|insert|remove|delete|code|coding|test|tests|testing|patch)\b|إصلاح|تصحيح|تعديل|أضف|اضف|احذف|حذف|إدراج|أدرج|كود|اختبار|عدّل|عدل)/i.test(text)) return "code";
   if (/(?:\b(?:research|search|investigate|compare|latest|current|sources)\b|بحث|ابحث|تحقق|قارن|مصادر|آخر تحديث|أحدث)/i.test(text)) return "research";
-  if (/(?:\b(?:project|website|application|app|create|generate|build)\b|مشروع|موقع|تطبيق|أنشئ|انشئ|إنشاء|اصنع)/i.test(text)) return "project";
+  if (/(?:\b(?:project|website|application|app|create|generate|build)\b|مشروع|موقع|تطبيق|أنشئ|انشئ|إنشاء|اصنع|بناء|ابني|ابنِ|برمج|طوّر|طور)/i.test(text)) return "project";
   return "conversation";
 }
 
@@ -27,12 +27,14 @@ export function extractAssistantText(message) {
   if (Array.isArray(content)) {
     const parts = content.map(part => {
       if (typeof part === "string") return part;
-      if (part && typeof part === "object" && typeof part.text === "string") return part.text;
+      if (part && typeof part === "object" && typeof part.text === "string" &&
+          (part.type === "text" || part.type === "output_text" || typeof part.text === "string")) return part.text;
       return "";
-    }).filter(Boolean);
+    }).filter(part => typeof part === "string" && part.trim());
     const combined = parts.join("\n").trim();
     if (combined) return combined;
   }
+  if (typeof message.output_text === "string" && message.output_text.trim()) return message.output_text.trim();
   if (typeof message.refusal === "string" && message.refusal.trim()) return message.refusal.trim();
   return null;
 }
