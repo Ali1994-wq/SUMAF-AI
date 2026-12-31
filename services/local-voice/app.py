@@ -93,7 +93,7 @@ async def enroll(name:str=Form(...),speaker_type:str=Form(...),consent:bool=Form
     if not consent: raise HTTPException(400,"Explicit speaker consent is required")
     if speaker_type not in ("owner","person"): raise HTTPException(400,"speaker_type must be owner or person")
     if not name.strip() or len(name)>80: raise HTTPException(400,"Invalid speaker name")
-    if not 2<=len(samples)<=8: raise HTTPException(400,"Provide 2 to 8 separate voice samples")
+    if not 1<=len(samples)<=8: raise HTTPException(400,"Provide 1 to 8 separate voice samples")
     vectors=[]
     for sample in samples: vectors.append(embedding(await read_audio(sample)))
     vector=np.mean(vectors,axis=0); vector=vector/(np.linalg.norm(vector)+1e-12)
