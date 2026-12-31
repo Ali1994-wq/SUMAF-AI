@@ -38,7 +38,7 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(providerStream, /type: "token"/);
   assert.match(providerStream, /tool_calls/);
   assert.match(gateway, /collectProviderStream\(upstream,emit\)/);
-  assert.match(gateway, /\.\.\.\(hasImageInput\?\{\}:\{tools:availableTools\}\)/);
+  assert.match(gateway, /\.\.\.\(hasImageInput\?\{\}:\{tools:requestTools\}\)/);
   assert.match(gateway, /tool_choice:hasImageInput\?"none":requestIntent==="research"\?\{type:"function",function:\{name:"web_search"\}\}:"auto"/);
   assert.match(gateway, /modality:hasImageInput\?"image":"text"/);
   assert.match(source, /IMAGE ANALYSIS PRIORITY/);
@@ -239,8 +239,8 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(source, /never return minified or arbitrarily compressed source code/);
   assert.match(source, /const databaseIntent=/);
   assert.match(source, /const liveDatabaseIntent=/);
-  assert.match(source, /const projectAnalysisIntent=/);
-  assert.match(source, /projectAnalysisIntent\?\[\{role:"user",content:text\}\]/);
+  assert.match(source, /let projectAnalysisIntent=/);
+    assert.match(source, /projectAnalysisIntent\|\|conversationScopeChanged\?\[\{role:"user",content:text\}\]/);
   assert.match(source, /selectedRepository/);
   assert.match(source, /Do not inspect, describe, or infer from another project or workspace/);
   assert.match(source, /PROJECT INSPECTION GUARD/);
@@ -257,6 +257,16 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(source, /write_project_files/);
   assert.match(source, /سجل التنفيذ الفعلي/);
   assert.match(source, /verifiedProjectId=actions\.find/);
+  assert.match(source, /conversationScopeChanged/);
+  assert.match(source, /projectActionFollowup/);
+  assert.match(source, /requestedProjectScope=projectAnalysisIntent\?projectId\|\|null:null/);
+  assert.match(source, /projectAnalysisIntent&&selectedFile&&latestMessage&&selectedFile\.project_id===projectId/);
+  assert.match(source, /projectAnalysisIntent&&projectId\?\{project_id:projectId\}:\{\}/);
+  assert.match(gateway, /STRICT PROJECT MEMORY ISOLATION/);
+  assert.match(gateway, /const requestTools=availableTools\.filter/);
+  assert.match(gateway, /explicitProjectListRequest/);
+    assert.match(gateway, /deepAnswerIntent\?"high"/);
+  assert.match(gateway, /results\.slice\(0,8\)/);
   assert.match(gateway, /reasoning:\{effort:"low"\}/);
   assert.match(gateway, /empty_text_after_recovery/);
   assert.match(gateway, /file_paths:/);
