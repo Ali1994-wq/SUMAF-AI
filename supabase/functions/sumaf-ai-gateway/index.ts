@@ -762,12 +762,24 @@ async function handleGatewayRequest(req:Request,emit?:((event:Record<string,unkn
     try{
      if(fn==="web_search"){
       const query=typeof args.query==="string"?args.query.trim().slice(0,240):"";if(!query)throw new Error("SEARCH_QUERY_REQUIRED");
-      const res=await fetch("https://html.duckduckgo.com/html/?q="+encodeURIComponent(query),{headers:{"User-Agent":"Mozilla/5.0 (compatible; SUMAF-AI/1.0)","Accept":"text/html"},signal:AbortSignal.timeout(12000)});
-      if(!res.ok)throw new Error("SEARCH_HTTP_"+res.status);
-      const html=await res.text(),strip=(s:string)=>s.replace(/<[^>]*>/g," ").replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&#x27;|&#39;/g,"'").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/\s+/g," ").trim();
-      const results:Array<Record<string,string>>=[],re=/<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)<\/a>/g;
-      for(const m of html.matchAll(re)){const url=m[1].replace(/&amp;/g,"&"),title=strip(m[2]);if(url.startsWith("http")&&title)results.push({title,url});if(results.length>=5)break;}
-      result={ok:true,query,results,result_count:results.length,provider:"DuckDuckGo"};status="succeeded";
+      const decode=(s:string)=>s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g,"$1").replace(/<[^>]*>/g," ").replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&#x27;|&#39;/g,"'").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&nbsp;/g," ").replace(/\s+/g," ").trim();
+      const results:Array<Record<string,string>>=[];
+      let provider="DuckDuckGo",primaryError="";
+      try{
+       const res=await fetch("https://html.duckduckgo.com/html/?q="+encodeURIComponent(query),{headers:{"User-Agent":"Mozilla/5.0 (compatible; SUMAF-AI/1.0)","Accept":"text/html"},signal:AbortSignal.timeout(12000)});
+       if(!res.ok)throw new Error("HTTP_"+res.status);
+       const html=await res.text(),re=/<a\b[^>]*class=["'][^"']*result__a[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+       for(const m of html.matchAll(re)){const url=decode(m[1]),title=decode(m[2]);if(/^https?:\/\//i.test(url)&&title)results.push({title,url});if(results.length>=5)break;}
+      }catch(error){primaryError=error instanceof Error?error.message:"DUCKDUCKGO_FAILED";}
+      if(results.length===0){
+       provider="Bing RSS";
+       const res=await fetch("https://www.bing.com/search?format=rss&q="+encodeURIComponent(query),{headers:{"User-Agent":"Mozilla/5.0 (compatible; SUMAF-AI/1.0)","Accept":"application/rss+xml, application/xml, text/xml"},signal:AbortSignal.timeout(12000)});
+       if(!res.ok)throw new Error("SEARCH_PROVIDERS_FAILED: DuckDuckGo="+(primaryError||"ZERO_RESULTS")+", BingRSS=HTTP_"+res.status);
+       const xml=await res.text(),items=xml.match(/<item\b[\s\S]*?<\/item>/gi)||[];
+       for(const item of items){const titleMatch=item.match(/<title>([\s\S]*?)<\/title>/i),linkMatch=item.match(/<link>([\s\S]*?)<\/link>/i),dateMatch=item.match(/<pubDate>([\s\S]*?)<\/pubDate>/i),descMatch=item.match(/<description>([\s\S]*?)<\/description>/i);const title=titleMatch?decode(titleMatch[1]):"",url=linkMatch?decode(linkMatch[1]):"";if(/^https?:\/\//i.test(url)&&title)results.push({title,url,...(dateMatch?{published_at:decode(dateMatch[1])}:{}),...(descMatch?{snippet:decode(descMatch[1])}:{})});if(results.length>=5)break;}
+      }
+      if(results.length===0)throw new Error("SEARCH_NO_RESULTS: DuckDuckGo="+(primaryError||"ZERO_RESULTS")+", BingRSS=ZERO_RESULTS");
+      result={ok:true,query,results:results.slice(0,5),result_count:Math.min(results.length,5),provider};status="succeeded";
      }else if(fn==="map_lookup"){
       const place=typeof args.place==="string"?args.place.trim().slice(0,180):"";if(!place)throw new Error("PLACE_REQUIRED");
       const res=await fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q="+encodeURIComponent(place),{headers:{"User-Agent":"SUMAF-AI/1.0 map lookup","Accept":"application/json"},signal:AbortSignal.timeout(12000)});
