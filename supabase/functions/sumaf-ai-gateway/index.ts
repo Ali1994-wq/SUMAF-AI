@@ -4,6 +4,7 @@ import { corsHeaders as supabaseCorsHeaders } from "npm:@supabase/supabase-js@2/
 import { classifyRequestIntent, agentTypeForIntent, extractAssistantText, isInferenceRoutePath } from "./agent-runtime.mjs";
 import { validateProjectFileBatch, validateProjectName, isProjectType } from "./project-files.mjs";
 import { collectProviderStream } from "./provider-stream.mjs";
+import { resolveMcpToolPermission } from "./mcp-permissions.ts";
 
 const MCP_ENDPOINTS:Record<string,string>={github:"https://api.githubcopilot.com/mcp/",supabase:"https://mcp.supabase.com/mcp",vercel:"https://mcp.vercel.com",cloudflare:"https://mcp.cloudflare.com/mcp",notion:"https://mcp.notion.com/mcp",linear:"https://mcp.linear.app/mcp",gitlab:"https://gitlab.com/api/v4/mcp",bitbucket:"https://mcp.atlassian.com/v1/sse"};
 async function mcpResponse(response:Response){
@@ -889,14 +890,8 @@ async function handleGatewayRequest(req:Request,emit?:((event:Record<string,unkn
        const grantsByName=new Map((grants??[]).map((grant:any)=>[grant.tool_name,grant]));
        discovered.push({server_id:server.id,provider:server.provider,tools:advertised.map((tool:any)=>{
         const grant=grantsByName.get(tool.name);
-        const explicitlyGranted=grant?.enabled===true&&(
-         grant.access_mode==="write"||(
-          grant.access_mode==="read"&&tool.annotations?.readOnlyHint===true
-         )
-        );
-        return {name:tool.name,description:tool.description,inputSchema:tool.inputSchema,annotations:tool.annotations,
-         granted:Boolean(explicitlyGranted),access_mode:explicitlyGranted?grant.access_mode:null,
-         requires_approval:explicitlyGranted&&grant.access_mode==="write"};
+        const permission=resolveMcpToolPermission(tool,grant);
+        return {name:tool.name,description:tool.description,inputSchema:tool.inputSchema,annotations:tool.annotations,...permission};
        })});
       }
       result={ok:true,servers:discovered,write_tools_require_approval:true};status="succeeded";
