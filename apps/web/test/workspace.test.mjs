@@ -60,6 +60,7 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(api, /apikey: supabaseAnonKey!/);
   assert.match(api, /"x-client-info": "SUMAF-AI-Web\/1\.0\.0"/);
   assert.match(api, /export async function searchWeb/);
+  assert.ok(api.includes('"/api/v1/search"'));
   assert.match(api, /new AbortController\(\)/);
   assert.match(api, /setTimeout\(\(\) => controller\.abort\(\), 120000\)/);
   assert.match(api, /error\?\.name === "AbortError"/);
@@ -221,6 +222,16 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(source, /LocalVideoStudio/);
   assert.ok(source.includes('token={session?.access_token||""}'));
   assert.ok(localVideoStudio.includes("searchWeb(token,workspaceId"));
+  assert.ok(localVideoStudio.includes("official AI video generation API pricing"));
+  assert.ok(localVideoStudio.includes("official open source local video generation models"));
+  assert.ok(localVideoStudio.includes("https://dev.runwayml.com/pricing"));
+  assert.ok(localVideoStudio.includes("https://fal.ai/pricing"));
+  assert.ok(localVideoStudio.includes("https://replicate.com/wan-video/wan-2.7-t2v"));
+  assert.ok(localVideoStudio.includes("LTX-2.x Community License"));
+  assert.ok(gateway.includes('parent==="v1"&&route==="search"'));
+  assert.ok(gateway.includes("searchPublicWeb(query,limit)"));
+  assert.ok(gateway.includes("result__snippet"));
+  assert.ok(gateway.includes('tool_name:"web_search"'));
   assert.match(localVideoStudio, /Runway Dev/);
   assert.match(localVideoStudio, /fal.ai/);
   assert.match(localVideoStudio, /Replicate/);
