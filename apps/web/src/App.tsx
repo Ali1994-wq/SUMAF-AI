@@ -738,17 +738,8 @@ export default function App() {
       assistantReply="اكتمل توليد الصورة وحُفظت في مساحة الوسائط الخاصة بالمشروع.\n"+generated.imageUrl;
       inference={reply:assistantReply} as InferenceResponse;
     }else if(videoIntent){
-      setChatProgress("جارٍ تجهيز طلب توليد الفيديو");
-      if(!projectId)throw new Error("اختر مشروعاً أولاً لحفظ الفيديو الناتج.");
-      const durationMatch=text.match(/(?:^|\\D)(5|10|15|20)\\s*(?:ثانية|ثوان|seconds?|s)/i);
-      const duration=durationMatch?Number(durationMatch[1]):5;const cost=duration*0.094;
-      if(!window.confirm("سيتم توليد فيديو مدته "+duration+" ثوانٍ بتكلفة تقديرية "+cost.toFixed(2)+" دولار عبر Runway. هل توافق على الخصم؟"))throw new Error("تم إلغاء توليد الفيديو لعدم تأكيد التكلفة.");
-      const created=await createVideoGeneration(activeToken,workspaceId,projectId,text,duration,"1280:720",true);
-      let current=created.job;let videoUrl:string|null=null;
-      for(let attempt=0;attempt<60;attempt++){await new Promise(resolve=>window.setTimeout(resolve,5000));const status=await getVideoGeneration(activeToken,created.job.id);current=status.job;videoUrl=status.downloadUrl;if(current.status==="succeeded"||current.status==="failed"||current.status==="cancelled")break;}
-      if(current.status!=="succeeded"||!videoUrl)throw new Error(current.diagnostics||"لم يكتمل توليد الفيديو.");
-      assistantReply="اكتمل توليد الفيديو. رابط المشاهدة والتنزيل:\n"+videoUrl;
-      inference={reply:assistantReply} as InferenceResponse;
+       assistantReply="تم إيقاف مسار الفيديو السحابي. افتح استوديو الفيديو المحلي من أدوات SUMAF AI، ثم تأكد من اتصال محركك المحلي قبل بدء التوليد.";
+       inference={reply:assistantReply} as InferenceResponse;
     }else if(imageSearchIntent){
       setChatProgress("جارٍ البحث عن الصور وجمع النتائج");
       const found=await searchImages(activeToken,workspaceId,text);
