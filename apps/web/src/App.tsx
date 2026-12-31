@@ -4,7 +4,7 @@ import { restoreAuthSession } from "./lib/auth-session.mjs";
 import { Bot, Mic, Square, Paperclip, Camera, Image, Volume2, Copy, ChevronDown, CloudUpload, Code2, Download, Eye, FileCode2, Github, Folder, FolderOpen, GitBranch, Link2, Loader2, LogOut, Menu, MessageSquarePlus, PanelLeftClose, PanelRightClose, Plus, RefreshCw, Save, Settings, Sparkles, TerminalSquare, UserCircle, X, Database, Chrome, HardDrive, MessageCircle, FileText, CreditCard, Figma, Slack, Shield, Mail, CalendarDays, Brain, Layers, Server, Workflow, ExternalLink, Pin, Pencil, FolderPlus, Lock, Trash2, Cloud } from "lucide-react";
 import { extractImageText, extractPdfText, type OcrProgress } from "./lib/pdf-text";
 import { extractOfficeDocumentText } from "./lib/document-text";
-import { configurationReady, fetchPublicRepoSnapshot, gateway, streamInference, loadProjectFiles, loadProjects, loadWorkspaces, supabase, type ChatMessage, type InferenceResponse, type Project, type ProjectFile, type Workspace, type AndroidBuildJob, createAndroidBuild, getAndroidBuild, loadLatestAndroidBuild, type VideoGenerationJob, type MegaConnection, createVideoGeneration, getVideoGeneration, prepareMegaConnection, getMegaConnection, loadLatestVideoGeneration, searchWeb, searchImages, generateImage, type ImageSearchResult, loadIntegrationConnections, loadProviderWallet, connectApiIntegration, startGitHubOAuth, disconnectApiIntegration, registerMcpServer, loadMcpServers, loadMcpTools, grantMcpTool, loadRemoteDevices, requestLocalDeviceTask, type LocalDeviceCommand, type RemoteDevice, type RemoteWorker, type IntegrationConnection } from "./lib/api";
+import { configurationReady, fetchPublicRepoSnapshot, gateway, streamInference, loadProjectFiles, loadProjects, loadWorkspaces, supabase, type ChatMessage, type InferenceResponse, type Project, type ProjectFile, type Workspace, type AndroidBuildJob, createAndroidBuild, getAndroidBuild, loadLatestAndroidBuild, type MegaConnection, prepareMegaConnection, getMegaConnection, searchWeb, searchImages, generateImage, type ImageSearchResult, loadIntegrationConnections, loadProviderWallet, connectApiIntegration, startGitHubOAuth, disconnectApiIntegration, registerMcpServer, loadMcpServers, loadMcpTools, grantMcpTool, loadRemoteDevices, requestLocalDeviceTask, type LocalDeviceCommand, type RemoteDevice, type RemoteWorker, type IntegrationConnection } from "./lib/api";
 
 import { parseGeneratedProjectFiles, parseGeneratedProjectChanges } from "./lib/project-generator";
 import { getProjectTemplate } from "./lib/project-templates";
@@ -164,14 +164,6 @@ export default function App() {
   const [buildBusy,setBuildBusy] = useState(false);
   const [apkDownloadUrl,setApkDownloadUrl] = useState<string|null>(null);
   const [videoOpen,setVideoOpen] = useState(false);
-  const [videoPrompt,setVideoPrompt] = useState("");
-  const [videoDuration,setVideoDuration] = useState(5);
-  const [videoRatio,setVideoRatio] = useState("1280:720");
-  const [videoCostConfirmed,setVideoCostConfirmed] = useState(false);
-  const [videoBusy,setVideoBusy] = useState(false);
-  const [videoJob,setVideoJob] = useState<VideoGenerationJob|null>(null);
-  const [videoDownloadUrl,setVideoDownloadUrl] = useState<string|null>(null);
-  const [videoError,setVideoError] = useState("");
   const [imageOpen,setImageOpen] = useState(false);
   const [imageMode,setImageMode] = useState<"generate"|"search">("generate");
   const [imagePrompt,setImagePrompt] = useState("");
@@ -215,7 +207,6 @@ export default function App() {
   }).catch(e=>setError(e.message)); },[client,workspaceId,projectId,projects]);
 
   useEffect(()=>{if(!client||!workspaceId||!projectId||!token)return;loadLatestAndroidBuild(client,workspaceId,projectId).then(async job=>{setBuildStatus(job);setApkDownloadUrl(null);if(job?.status==="succeeded"){const current=await getAndroidBuild(token,job.id);setApkDownloadUrl(current.downloadUrl);}}).catch(e=>setError(e.message));},[client,workspaceId,projectId,token]);
-  useEffect(()=>{if(!client||!workspaceId||!projectId||!token)return;loadLatestVideoGeneration(client,workspaceId,projectId).then(async job=>{setVideoJob(job);setVideoDownloadUrl(null);if(job&&["submitted","running"].includes(job.status)){const current=await getVideoGeneration(token,job.id);setVideoJob(current.job);setVideoDownloadUrl(current.downloadUrl);}else if(job?.status==="succeeded"){const current=await getVideoGeneration(token,job.id);setVideoDownloadUrl(current.downloadUrl);}}).catch(e=>setVideoError(e.message));},[client,workspaceId,projectId,token]);
   useEffect(()=>()=>{for(const url of attachmentPreviewUrlsRef.current)URL.revokeObjectURL(url);attachmentPreviewUrlsRef.current.clear();},[]);
   useEffect(()=>{if(!client||!workspaceId||!userId||!preferences.saveHistory||freshConversationRef.current||conversationRestoreStartedRef.current)return;conversationRestoreStartedRef.current=true;client.schema("sumaf_ai").from("conversations").select("id,is_locked,project_id").eq("workspace_id",workspaceId).eq("user_id",userId).order("updated_at",{ascending:false}).limit(1).maybeSingle().then(async(result:any)=>{const data=result.data;if(result.error||!data||freshConversationRef.current)return;const messageResult=await client.schema("sumaf_ai").from("conversation_messages").select("role,content,usage").eq("conversation_id",data.id).order("created_at",{ascending:true}).limit(40);const rows=(messageResult.data||[]) as Array<{role:string;content:string}>;if(freshConversationRef.current)return;setConversationId(data.id);if(data.project_id)setProjectId(data.project_id);setCurrentConversationLocked(Boolean(data.is_locked));setMessages(rows.filter((m:any)=>m.role==="user"||m.role==="assistant").map((m:any)=>({role:m.role as "user"|"assistant",text:m.usage?.input_mode==="voice"?"[رسالة صوتية]":m.content,contextText:m.content,attachments:Array.isArray(m.usage?.attachments)?m.usage.attachments.filter((item:any)=>item&&typeof item.name==="string").map((item:any)=>({name:item.name,mime_type:typeof item.mime_type==="string"?item.mime_type:"application/octet-stream"})):[]})));});},[client,workspaceId,userId,preferences.saveHistory]);
 
@@ -319,34 +310,6 @@ export default function App() {
       
     }catch(error:any){setError(error.message||"تعذر استيراد الملفات.");}
     finally{setBusy(false);}
-  }
-  async function downloadVideo(url:string){
-    const response=await fetch(url);if(!response.ok)throw new Error("تعذر تنزيل الفيديو.");
-    const blob=await response.blob();const objectUrl=URL.createObjectURL(blob);
-    const anchor=document.createElement("a");anchor.href=objectUrl;anchor.download="sumaf-generated-video.mp4";document.body.appendChild(anchor);anchor.click();anchor.remove();
-    window.setTimeout(()=>URL.revokeObjectURL(objectUrl),30000);
-  }
-  async function refreshVideoStatus(){
-    if(!token||!videoJob)return;
-    try{const current=await getVideoGeneration(token,videoJob.id);setVideoJob(current.job);setVideoDownloadUrl(current.downloadUrl);}
-    catch(e:any){setVideoError(e.message||"تعذر تحديث حالة الفيديو.");}
-  }
-  async function generateVideo(){
-    if(!token||!workspaceId||!projectId){setVideoError("اختر مساحة العمل والمشروع أولاً.");return;}
-    if(!videoCostConfirmed){setVideoError("يجب تأكيد التكلفة التقديرية قبل إرسال الطلب.");return;}
-    setVideoBusy(true);setVideoError("");setVideoJob(null);setVideoDownloadUrl(null);
-    try{
-      const created=await createVideoGeneration(token,workspaceId,projectId,videoPrompt,videoDuration,videoRatio,true);
-      setVideoJob(created.job);
-      for(let attempt=0;attempt<60;attempt++){
-        await new Promise(resolve=>window.setTimeout(resolve,5000));
-        const current=await getVideoGeneration(token,created.job.id);
-        setVideoJob(current.job);setVideoDownloadUrl(current.downloadUrl);
-        if(current.job.status==="succeeded"){if(current.downloadUrl)await downloadVideo(current.downloadUrl);break;}
-        if(current.job.status==="failed"||current.job.status==="cancelled")break;
-      }
-    }catch(e:any){setVideoError(e.message||"تعذر توليد الفيديو.");}
-    finally{setVideoBusy(false);}
   }
   async function runImageSearch(){
     if(!token||!workspaceId||!imagePrompt.trim())return;
