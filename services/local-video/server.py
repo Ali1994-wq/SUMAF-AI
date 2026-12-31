@@ -37,7 +37,7 @@ def call_json(url, payload=None, timeout=180):
 
 def ollama_scenario(prompt, settings):
     schema={"type":"object","properties":{"title":{"type":"string"},"characters":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"visual_identity":{"type":"string"},"voice":{"type":"string"}},"required":["name","visual_identity"]}},"scenes":{"type":"array","minItems":1,"items":{"type":"object","properties":{"title":{"type":"string"},"duration":{"type":"number"},"visual_prompt":{"type":"string"},"dialogue":{"type":"string"},"sound_design":{"type":"string"},"music_mood":{"type":"string"}},"required":["title","duration","visual_prompt","dialogue","sound_design"]}}},"required":["title","characters","scenes"]}
-    system=("حوّل الوصف إلى سيناريو فيديو متصل ومشاهد مستقلة. أخرج JSON فقط. حافظ حرفياً على هوية الشخصيات البصرية في كل مشهد، "
+    system=("حوّل الوصف إلى سيناريو فيديو متصل ومشاهد مستقلة. أنشئ عدداً كافياً من المشاهد لتغطية المدة المطلوبة، بمدة 2 إلى 20 ثانية لكل مشهد. أخرج JSON فقط. حافظ حرفياً على هوية الشخصيات البصرية في كل مشهد، "
             "واجعل المشاهد متتابعة زمنياً. وزع المدة الإجمالية بالتساوي تقريباً. لا تضع تعليمات غير مسموحة.")
     result=call_json(OLLAMA+"/api/chat",{"model":OLLAMA_MODEL,"stream":False,"format":schema,"messages":[{"role":"system","content":system},{"role":"user","content":json.dumps({"description":prompt,"settings":settings},ensure_ascii=False)}]},timeout=300)
     content=result.get("message",{}).get("content","")
