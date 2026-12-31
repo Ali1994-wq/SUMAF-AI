@@ -114,7 +114,12 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(pdfHelper, /MAX_OCR_PAGES = 5/);
   assert.match(pdfHelper, /extractImageText/);
   assert.match(source, /extractImageText\(file/);
-  assert.match(source, /function displayMessageText/);
+  assert.match(source, /function renderMessageText/);
+  assert.match(source, /function speechText/);
+  assert.match(source, /const spoken=speechText\(value\)/);
+  assert.match(source, /className="md-table-wrap"/);
+  assert.match(source, /البند رقم \$1/);
+  assert.doesNotMatch(source, /displayMessageText\(m\.text\)/);
   assert.match(source, /replace\(\/\\\\n\/g/);
   assert.match(source, /message-attachments/);
   assert.match(source, /attachment-preview/);

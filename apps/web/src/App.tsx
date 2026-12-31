@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { createElement, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import Editor from "@monaco-editor/react";
 import { restoreAuthSession } from "./lib/auth-session.mjs";
 import { Bot, Mic, Square, Paperclip, Camera, Image, Volume2, Copy, ChevronDown, CloudUpload, Code2, Download, Eye, FileCode2, Github, Folder, FolderOpen, GitBranch, Link2, Loader2, LogOut, Menu, MessageSquarePlus, PanelLeftClose, PanelRightClose, Plus, RefreshCw, Save, Settings, Sparkles, TerminalSquare, UserCircle, X, Database, Chrome, HardDrive, MessageCircle, FileText, CreditCard, Figma, Slack, Shield, Mail, CalendarDays, Brain, Layers, Server, Workflow, ExternalLink, Pin, Pencil, FolderPlus, Lock, Trash2, Cloud } from "lucide-react";
@@ -10,7 +10,76 @@ import { parseGeneratedProjectFiles, parseGeneratedProjectChanges } from "./lib/
 import { getProjectTemplate } from "./lib/project-templates";
 
 function attachmentKey(file:File){return file.name+":"+file.size+":"+file.lastModified;}
-function displayMessageText(value:string){return value.split(/(\`\`\`[\s\S]*?\`\`\`)/g).map((part,index)=>{if(index%2!==0)return part;return part.replace(/\\r\\n/g,"\n").replace(/\\n/g,"\n").replace(/\\t/g,"\t").replace(/(^|\s)\/n(?=\s|$)/g,"\n").replace(/(?:\/n)+$/g,"");}).join("");}
+function normalizeMessageText(value:string){return value.replace(/\r\n/g,"\n").replace(/\\n/g,"\n").replace(/\\t/g,"\t").replace(/(^|\s)\/n(?=\s|$)/g,"\n").replace(/(?:\/n)+$/g,"");}
+function renderInlineMarkdown(value:string):ReactNode[]{
+  const pattern=/(\*\*[^*]+\*\*|__[^_]+__|~~[^~]+~~|\*[^*\n]+\*|_[^_\n]+_|\x60[^\x60\n]+\x60|\[[^\]]+\]\(https?:\/\/[^)\s]+\))/g;
+  return value.split(pattern).filter(Boolean).map((part,index)=>{
+    const key="in-"+index;
+    if(/^\*\*[\s\S]+\*\*$/.test(part)||/^__[\s\S]+__$/.test(part))return <strong key={key}>{part.slice(2,-2)}</strong>;
+    if(/^~~[\s\S]+~~$/.test(part))return <del key={key}>{part.slice(2,-2)}</del>;
+    if((part.startsWith("*")&&part.endsWith("*"))||(part.startsWith("_")&&part.endsWith("_")))return <em key={key}>{part.slice(1,-1)}</em>;
+    if(part.charCodeAt(0)===96&&part.charCodeAt(part.length-1)===96)return <code key={key}>{part.slice(1,-1)}</code>;
+    const link=part.match(/^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/);
+    if(link)return <a key={key} href={link[2]} target="_blank" rel="noopener noreferrer">{link[1]}</a>;
+    return part;
+  });
+}
+function renderMessageText(value:string):ReactNode{
+  const lines=normalizeMessageText(value).split("\n"), at=(index:number)=>lines[index]??"", blocks:ReactNode[]=[];
+  let i=0, key=0;
+  while(i<lines.length){
+    const line=at(i), id="block-"+key++;
+    if(!line.trim()){i++;continue;}
+    if(/^\x60{3}/.test(line)){
+      const language=line.slice(3).trim();i++;const code:string[]=[];
+      while(i<lines.length&&!/^\x60{3}/.test(at(i)))code.push(at(i++));
+      if(i<lines.length)i++;
+      blocks.push(<pre className="md-code" key={id}><code data-language={language}>{code.join("\n")}</code></pre>);continue;
+    }
+    if(/^\s*([-*_]\s*){3,}$/.test(line)){blocks.push(<hr key={id}/>);i++;continue;}
+    const heading=line.match(/^(#{1,6})\s+(.+)$/);
+    if(heading){const level=Math.min(6,(heading[1]??"#").length);blocks.push(createElement("h"+level,{key:id,className:"md-heading"},renderInlineMarkdown(heading[2]??"")));i++;continue;}
+    if(/^\s*\|/.test(line)&&i+1<lines.length&&/^\s*\|?[\s:|-]+\|?\s*$/.test(at(i+1))){
+      const cells=(row:string)=>row.trim().replace(/^\||\|$/g,"").split("|").map(cell=>cell.trim());
+      const headers=cells(line);i+=2;const rows:string[][]=[];
+      while(i<lines.length&&/^\s*\|/.test(at(i)))rows.push(cells(at(i++)));
+      blocks.push(<div className="md-table-wrap" key={id}><table className="md-table"><thead><tr>{headers.map((cell,j)=><th key={j}>{renderInlineMarkdown(cell)}</th>)}</tr></thead><tbody>{rows.map((row,j)=><tr key={j}>{headers.map((_,k)=><td key={k}>{renderInlineMarkdown(row[k]||"")}</td>)}</tr>)}</tbody></table></div>);continue;
+    }
+    if(/^\s*[-*+]\s+/.test(line)){
+      const items:ReactNode[]=[];while(i<lines.length&&/^\s*[-*+]\s+/.test(at(i)))items.push(<li key={items.length}>{renderInlineMarkdown(at(i++).replace(/^\s*[-*+]\s+/,""))}</li>);
+      blocks.push(<ul key={id}>{items}</ul>);continue;
+    }
+    if(/^\s*\d+[.)]\s+/.test(line)){
+      const items:ReactNode[]=[];while(i<lines.length&&/^\s*\d+[.)]\s+/.test(at(i)))items.push(<li key={items.length}>{renderInlineMarkdown(at(i++).replace(/^\s*\d+[.)]\s+/,""))}</li>);
+      blocks.push(<ol key={id}>{items}</ol>);continue;
+    }
+    const paragraph=[line];i++;
+    while(i<lines.length&&at(i).trim()&&!/^(#{1,6}\s|\x60{3}|\s*[-*+]\s+|\s*\d+[.)]\s+|\s*\|)/.test(at(i))&&!/^\s*([-*_]\s*){3,}$/.test(at(i)))paragraph.push(at(i++));
+    blocks.push(<p key={id}>{paragraph.map((part,j)=><span key={j}>{j>0&&<br/>}{renderInlineMarkdown(part)}</span>)}</p>);
+  }
+  return <div className="message-markdown">{blocks}</div>;
+}
+function speechText(value:string){
+  return normalizeMessageText(value)
+    .replace(/\x60{3}[\s\S]*?\x60{3}/g,". مقطع برمجي. ")
+    .replace(/!\[([^\]]*)\]\([^)]+\)/g,"$1")
+    .replace(/\[([^\]]+)\]\(https?:\/\/[^)\s]+\)/g,"$1")
+    .replace(/^\s*\|?[\s:|-]+\|?\s*$/gm,"")
+    .replace(/^\s*\|/gm,"").replace(/\|\s*$/gm,"")
+    .replace(/\s*\|\s*/g,"، ")
+    .replace(/^\s{0,3}#{1,6}\s*/gm,"")
+    .replace(/^\s*[-*+]\s+/gm,"نقطة: ")
+    .replace(/^\s*(\d+)[.)]\s+/gm,"البند رقم $1: ")
+    .replace(/^\s*>\s?/gm,"")
+    .replace(/\*\*([^*]+)\*\*|__([^_]+)__/g,"$1$2")
+    .replace(/\*([^*]+)\*|_([^_]+)_/g,"$1$2")
+    .replace(/~~([^~]+)~~/g,"$1")
+    .replace(/\x60([^\x60]+)\x60/g,"$1")
+    .replace(/<[^>]*>/g,"")
+    .replace(/&nbsp;/g," ").replace(/&amp;/g,"و").replace(/&lt;/g,"أقل من").replace(/&gt;/g,"أكبر من")
+    .replace(/[*#_~|]+/g," ")
+    .replace(/[ \t]+/g," ").replace(/\n{3,}/g,"\n\n").trim();
+}
 
 const INTEGRATION_CATALOG = [
   {id:"supabase",name:"Supabase",group:"البنية الخلفية",kind:"api",description:"ربط مشروع وقاعدة بيانات Supabase باستخدام Personal Access Token."},
@@ -623,7 +692,7 @@ export default function App() {
     if(voiceSilenceTimerRef.current!==null){window.clearTimeout(voiceSilenceTimerRef.current);voiceSilenceTimerRef.current=null;}
     try{voiceRecognitionRef.current?.stop();}catch{setVoiceRecording(false);}
   }
-  function speakAssistantReply(value:string){if(!("speechSynthesis" in window)||!value.trim())return;window.speechSynthesis.cancel();const utterance=new SpeechSynthesisUtterance(value.replace(/```[\s\S]*?```/g,"مقطع برمجي").replace(/[*#`_]/g,""));utterance.lang=/[\u0600-\u06FF]/.test(value)?"ar":"en-US";utterance.rate=1;window.speechSynthesis.speak(utterance);}
+  function speakAssistantReply(value:string){const spoken=speechText(value);if(!("speechSynthesis" in window)||!spoken)return;window.speechSynthesis.cancel();const utterance=new SpeechSynthesisUtterance(spoken);utterance.lang=/[\u0600-\u06FF]/.test(spoken)?"ar":"en-US";utterance.rate=1;window.speechSynthesis.speak(utterance);}
   async function send(e?:FormEvent,forcedText?:string,isVoice=false){e?.preventDefault();const rawText=(forcedText??prompt).trim();if(!rawText&&!pendingAttachments.length)return;if(sendLockRef.current||busy)return;if(currentConversationLocked){setError("هذه الدردشة مقفلة. افتحها من سجل الدردشات ثم ألغِ القفل للمتابعة.");return;}if(!client){setError("اتصال قاعدة البيانات غير جاهز. أعد تحميل الصفحة ثم سجّل الدخول مجدداً.");return;}if(!token){setError("انتهت جلسة تسجيل الدخول. سجّل الدخول مجدداً قبل إرسال الرسالة.");return;}if(workspacesLoading){setError("جارٍ تحميل مساحة العمل. انتظر اكتمال التحميل ثم أرسل الرسالة.");return;}if(!workspaceId){setError(workspaces.length?"تعذر تحديد مساحة العمل الحالية. اختر مساحة عمل صالحة ثم أعد المحاولة.":"لا توجد مساحة عمل متاحة لهذا الحساب. تحقق من إعداد مساحة العمل وصلاحيات الحساب.");return;}sendLockRef.current=true;const text=rawText||"حلّل المرفقات المرفقة واستخرج محتواها.";const messageAttachments=pendingAttachments.map(file=>({name:file.name,mime_type:file.type||"application/octet-stream",...(attachmentPreviews[attachmentKey(file)]?{preview_url:attachmentPreviews[attachmentKey(file)]}:{})}));setPrompt("");setAttachmentNotice("");setMessages(v=>[...v,{role:"user",text:isVoice?"[رسالة صوتية]":rawText||"يرجى تحليل المرفقات المرفقة.",...(isVoice?{contextText:text}:{}),attachments:messageAttachments}]);setStreamingReply("");setBusy(true);setChatProgress("جارٍ التحقق من الجلسة وتجهيز الطلب");setError("");try{
     const activeSession=await ensureFreshSession();setSession(activeSession);const activeToken=activeSession.access_token;if(!userId)throw new Error("تعذر تحديد حساب المستخدم الحالي. سجّل الخروج ثم الدخول مجدداً.");
     let projectAnalysisIntent=/(?:حلل|تحليل|افحص|فحص|راجع|مراجعة|استعرض|دقق|تدقيق).{0,90}(?:مشروع|المشروع|المشروعات|المشاريع|المستودع|الكود|الملفات)|(?:ملفات المشروع|كود المشروع|المستودع|repository|repo|codebase|source code|project files).{0,100}(?:حلل|تحليل|افحص|فحص|راجع|مراجعة|استعرض|inspect|review|audit|analy[sz]e|fix|debug|edit|modify)|\b(?:analy[sz]e|inspect|review|audit|debug|fix|edit|modify).{0,90}\b(?:project|repository|repo|codebase|source|file)\b|(?:حلل|افحص|راجع|inspect|review|audit|analy[sz]e|debug|fix).{0,80}SUMAF\s*AI/i.test(text);
@@ -798,8 +867,8 @@ export default function App() {
     <header className="ide-topbar"><button className="menu-trigger" aria-label="فتح القائمة الرئيسية" title="القائمة الرئيسية" onClick={()=>{setMenuOpen(true);setMenuSection("main");}}><Menu size={21}/></button><div className="ide-brand"><div className="brand-mark small">S</div><div><b>SUMAF AI</b><span>AI DEVELOPMENT WORKSPACE</span></div></div><div className="ide-project"><Folder size={14}/><select aria-label="المشروع الحالي" value={projectId} onChange={e=>setProjectId(e.target.value)}><option value="">اختر المشروع</option>{projects.map(project=><option key={project.id} value={project.id}>{project.name}</option>)}</select></div><div className="ide-actions"><span className="online-dot"/> مساحة عمل موحدة</div></header>
     <div className="ide-body">
       <section className="chat-pane"><div className="pane-title chat-title"><span>الذكاء الاصطناعي</span><span className="chat-model"><Sparkles size={13}/> SUMAF Agent</span><button type="button" className="secondary" onClick={()=>void createNewChat()} disabled={busy||voiceRecording||voiceProcessing||historyActionBusy} title="بدء محادثة مستقلة بلا سياق سابق"><Plus size={14}/> دردشة جديدة</button></div>
-        <div className="chat-scroll" onClick={e=>{if(!(e.target as HTMLElement).closest(".message-actions"))setActiveMessageActions(null);}}>{messages.length===0?<div className="chat-welcome"><div className="welcome-orb"><Bot size={32}/></div><h1>ماذا تريد أن نبني اليوم؟</h1><p>اكتب وصف التطبيق، وسأجهز الملفات والكود داخل الاستديو.</p></div>:messages.map((m,i)=><div className={"chat-message "+m.role+(activeMessageActions===i?" message-selected":"")} key={i} onClick={()=>setActiveMessageActions(activeMessageActions===i?null:i)}><div className="message-avatar">{m.role==="assistant"?<Sparkles size={15}/>:"أنت"}</div><div className="message-content"><div className="message-actions" onClick={e=>e.stopPropagation()}>{m.role==="user"&&<button type="button" title="تعديل الطلب" aria-label="تعديل الطلب" onClick={()=>{setPrompt(m.text);setActiveMessageActions(null);}}><Pencil size={14}/><span>تعديل</span></button>}<button type="button" title="نسخ الرسالة" aria-label="نسخ الرسالة" onClick={async()=>{try{await navigator.clipboard.writeText(m.text||"");setActiveMessageActions(null);}catch{setError("تعذر نسخ الرسالة. تحقق من صلاحية الحافظة في المتصفح.");}}}><Copy size={14}/><span>نسخ</span></button>{m.role==="assistant"&&<button type="button" title="قراءة الرد صوتياً" aria-label="قراءة الرد صوتياً" onClick={()=>speakAssistantReply(m.text||"")}><Volume2 size={14}/><span>استمع</span></button>}</div>{m.text&&<div className="message-text">{displayMessageText(m.text)}</div>}{m.attachments&&m.attachments.length>0&&<div className="message-attachments">{m.attachments.map((attachment,j)=><div className="message-attachment" key={attachment.name+":"+j}>{attachment.preview_url?<img src={attachment.preview_url} alt={attachment.name}/>:<FileText size={16}/>}<span className="message-attachment-name" title={attachment.name}>{attachment.name}</span></div>)}</div>}</div></div>)}
-          {streamingReply&&<div className="chat-message assistant chat-streaming" role="status" aria-live="polite"><div className="message-avatar"><Sparkles size={15}/></div><div className="message-content"><div className="message-text streaming-text">{displayMessageText(streamingReply)}</div></div></div>}
+        <div className="chat-scroll" onClick={e=>{if(!(e.target as HTMLElement).closest(".message-actions"))setActiveMessageActions(null);}}>{messages.length===0?<div className="chat-welcome"><div className="welcome-orb"><Bot size={32}/></div><h1>ماذا تريد أن نبني اليوم؟</h1><p>اكتب وصف التطبيق، وسأجهز الملفات والكود داخل الاستديو.</p></div>:messages.map((m,i)=><div className={"chat-message "+m.role+(activeMessageActions===i?" message-selected":"")} key={i} onClick={()=>setActiveMessageActions(activeMessageActions===i?null:i)}><div className="message-avatar">{m.role==="assistant"?<Sparkles size={15}/>:"أنت"}</div><div className="message-content"><div className="message-actions" onClick={e=>e.stopPropagation()}>{m.role==="user"&&<button type="button" title="تعديل الطلب" aria-label="تعديل الطلب" onClick={()=>{setPrompt(m.text);setActiveMessageActions(null);}}><Pencil size={14}/><span>تعديل</span></button>}<button type="button" title="نسخ الرسالة" aria-label="نسخ الرسالة" onClick={async()=>{try{await navigator.clipboard.writeText(m.text||"");setActiveMessageActions(null);}catch{setError("تعذر نسخ الرسالة. تحقق من صلاحية الحافظة في المتصفح.");}}}><Copy size={14}/><span>نسخ</span></button>{m.role==="assistant"&&<button type="button" title="قراءة الرد صوتياً" aria-label="قراءة الرد صوتياً" onClick={()=>speakAssistantReply(m.text||"")}><Volume2 size={14}/><span>استمع</span></button>}</div>{m.text&&<div className="message-text">{renderMessageText(m.text)}</div>}{m.attachments&&m.attachments.length>0&&<div className="message-attachments">{m.attachments.map((attachment,j)=><div className="message-attachment" key={attachment.name+":"+j}>{attachment.preview_url?<img src={attachment.preview_url} alt={attachment.name}/>:<FileText size={16}/>}<span className="message-attachment-name" title={attachment.name}>{attachment.name}</span></div>)}</div>}</div></div>)}
+          {streamingReply&&<div className="chat-message assistant chat-streaming" role="status" aria-live="polite"><div className="message-avatar"><Sparkles size={15}/></div><div className="message-content"><div className="message-text streaming-text">{renderMessageText(streamingReply)}</div></div></div>}
           {busy&&<div className="chat-message assistant chat-progress" role="status" aria-live="polite"><div className="message-avatar"><Bot size={15}/></div><div className="message-content"><div className="chat-progress-heading"><Loader2 className="spin" size={15}/><strong>{chatProgress||"جارٍ بدء المعالجة"}</strong></div><div className="chat-progress-note">يتم تحديث الحالة عند انتقال الطلب إلى مرحلة جديدة. لا تُعرض هنا أفكار النموذج الداخلية.</div></div></div>}</div>
         {error&&<div className="notice error">{error}</div>}{attachmentNotice&&<div className="notice info" role="status">{attachmentNotice}</div>}
         {currentConversationLocked&&<div className="locked-chat-banner"><Lock size={14}/> هذه الدردشة مقفلة. افتح سجل الدردشات وألغِ القفل للمتابعة.</div>}{ocrStatus&&<div className="voice-model-status" role="status" aria-live="polite">{ocrStatus}</div>}<form className="chat-composer" onSubmit={send}>{(voiceRecording||voiceProcessing)&&<div className={"voice-live-bar "+(voiceRecording?"is-recording":"")} role="status" aria-live="polite"><div className="voice-live-wave" aria-hidden="true">{Array.from({length:14},(_,index)=><i key={index}/>)}</div><div className="voice-live-copy"><b>{voiceRecording?"جارٍ الاستماع إلى تعليماتك":voiceProcessing?"جارٍ إرسال الرسالة الصوتية":"جارٍ بدء التعرف الصوتي المباشر"}</b><span>{(voiceRecording?"تحدث الآن. سيتم إرسال كلامك تلقائياً بعد التوقف عن الحديث أو الضغط على إيقاف.":"جارٍ إرسال الرسالة الصوتية واستقبال الرد.")}</span></div>{voiceRecording&&<button type="button" onClick={stopVoiceRecording}><Square size={13}/> إنهاء</button>}</div>}{pendingAttachments.length>0&&<div className="pending-attachments">{pendingAttachments.map((file,index)=><div className="attachment-preview" key={attachmentKey(file)}>{attachmentPreviews[attachmentKey(file)]?<img src={attachmentPreviews[attachmentKey(file)]} alt={file.name}/>:<FileText size={18}/>}<button type="button" onClick={()=>{const url=attachmentPreviews[attachmentKey(file)];if(url){URL.revokeObjectURL(url);attachmentPreviewUrlsRef.current.delete(url);setAttachmentPreviews(current=>{const next={...current};delete next[attachmentKey(file)];return next;});}setPendingAttachments(items=>items.filter((_,i)=>i!==index));}} aria-label="إزالة المرفق"><X size={13}/></button></div>)}</div>}<textarea value={prompt} onChange={e=>setPrompt(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&preferences.enterToSend){e.preventDefault();void send();}}} placeholder={workspacesLoading?"جارٍ تحميل مساحة العمل…":"اكتب ما تريد بناءه أو تعديله…"} rows={2} disabled={workspacesLoading||voiceRecording||voiceProcessing||currentConversationLocked}/><div className="composer-actions"><div className="composer-media-actions"><button type="button" className="voice-button media-button" onClick={()=>setMediaPickerOpen(true)} disabled={busy||voiceRecording||voiceProcessing||currentConversationLocked} aria-label="فتح قائمة الوسائط" title="الصور والكاميرا والملفات"><Paperclip size={18}/><span>الوسائط</span></button></div><button type="button" className={voiceRecording?"voice-button recording":"voice-button"} onClick={voiceRecording?stopVoiceRecording:startVoiceRecording} disabled={busy||voiceProcessing||currentConversationLocked} aria-label={voiceRecording?"إيقاف التسجيل":"إرسال أمر صوتي"} title={voiceRecording?"إيقاف التسجيل":"إرسال أمر صوتي"}>{voiceRecording?<Square size={17}/>:<Mic size={18}/>}<span>{voiceRecording?"إيقاف وإرسال":voiceProcessing?"جارٍ إرسال الصوت…":"رسالة صوتية"}</span></button><button type="button" className="text-send-button" onClick={()=>{void send();}} disabled={busy||workspacesLoading||voiceRecording||voiceProcessing||currentConversationLocked||(!prompt.trim()&&pendingAttachments.length===0)} aria-label="إرسال الرسالة" title={busy?"جارٍ إرسال الرسالة":"إرسال الرسالة"}>إرسال</button></div><input ref={imageInputRef} type="file" multiple hidden accept="image/jpeg,image/png,image/webp,image/gif,image/avif" onChange={selectChatAttachments}/><input ref={cameraInputRef} type="file" hidden accept="image/*" capture="environment" onChange={selectChatAttachments}/><input ref={fileInputRef} type="file" multiple hidden accept="image/*,application/pdf,.docx,.xlsx,.xls,.pptx,.ts,.tsx,.js,.jsx,.json,.py,.md,.css,.html,.sql,.yml,.yaml,.sh,.rs,.go,.toml,.txt,.xml,.svg" onChange={selectChatAttachments}/>{mediaPickerOpen&&<div className="media-picker-backdrop" role="presentation" onClick={()=>setMediaPickerOpen(false)}><section className="media-picker-panel" role="dialog" aria-modal="true" aria-label="اختيار الوسائط" onClick={e=>e.stopPropagation()}><div className="media-picker-heading"><b>إضافة وسائط</b><button type="button" className="media-picker-close" onClick={()=>setMediaPickerOpen(false)} aria-label="إغلاق"><X size={17}/></button></div><div className="media-picker-options"><button type="button" className="media-picker-tile" onClick={()=>imageInputRef.current?.click()}><Image size={25}/><b>الصور</b><small>اختيار صور من الجهاز</small></button><button type="button" className="media-picker-tile" onClick={()=>cameraInputRef.current?.click()}><Camera size={25}/><b>الكاميرا</b><small>التقاط صورة الآن</small></button></div><button type="button" className="media-picker-files" onClick={()=>fileInputRef.current?.click()}><FolderOpen size={18}/> اختيار الملفات</button></section></div>}</form>
