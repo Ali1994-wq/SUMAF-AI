@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Local-only SUMAF video orchestrator. No hosted video provider or API billing."""
 from __future__ import annotations
-import json, os, re, sqlite3, subprocess, threading, time, uuid, urllib.request, urllib.error, shutil
+import json, os, re, sqlite3, subprocess, threading, time, uuid, urllib.request, urllib.error, shutil, shlex
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
@@ -17,6 +17,7 @@ WORKFLOW=Path(os.environ.get("COMFYUI_WORKFLOW",str(ROOT/"workflow.template.json
 FFMPEG=os.environ.get("FFMPEG_PATH","ffmpeg")
 PIPER=os.environ.get("PIPER_PATH","piper")
 PIPER_MODEL=os.environ.get("PIPER_MODEL","")
+MUSICGEN_COMMAND=os.environ.get("MUSICGEN_COMMAND","")
 API_KEY=os.environ.get("SUMAF_LOCAL_VIDEO_KEY","")
 HOST=os.environ.get("SUMAF_VIDEO_HOST","127.0.0.1")
 PORT=int(os.environ.get("SUMAF_VIDEO_PORT","8789"))
@@ -89,6 +90,12 @@ def comfy_generate(scene, settings, idx, reference):
             return str(dest)
     raise RuntimeError("COMFY_GENERATION_TIMEOUT")
 
+def generate_music(prompt, duration, target):
+    if not MUSICGEN_COMMAND: return None
+    command=shlex.split(MUSICGEN_COMMAND)+['--prompt',prompt,'--duration',str(int(duration)),'--output',str(target)]
+    subprocess.run(command,check=True,capture_output=True,timeout=1800)
+    if not Path(target).is_file(): raise RuntimeError('LOCAL_MUSIC_OUTPUT_MISSING')
+    return str(target)
 def extract_reference(video, target):
     subprocess.run([FFMPEG,"-y","-sseof","-0.2","-i",video,"-frames:v","1",str(target)],check=True,capture_output=True,timeout=120)
     return str(target)
@@ -128,12 +135,20 @@ def render_job(job_id):
         for idx,scene in enumerate(scenes):
             audio=synthesize_dialogue(scene.get("dialogue",""),DATA/job_id/f"voice_{idx+1}.wav")
             if audio: audios.append(audio)
+        voice=None
         if audios:
-            # Mix sequential dialogue clips; optional user-provided local music bed.
-            audio_list=DATA/job_id/"audio.txt"; audio_list.write_text("\n".join("file '"+p.replace("'","'\\''")+"'" for p in audios))
-            voice=DATA/job_id/"voice.wav"
-            subprocess.run([FFMPEG,"-y","-f","concat","-safe","0","-i",str(audio_list),"-c","copy",str(voice)],check=True,capture_output=True,timeout=600)
-            subprocess.run([FFMPEG,"-y","-i",str(silent),"-i",str(voice),"-map","0:v:0","-map","1:a:0","-c:v","copy","-shortest",str(final)],check=True,capture_output=True,timeout=1200)
+            audio_list=DATA/job_id/'audio.txt'; audio_list.write_text('\n'.join("file '"+p.replace("'","'\\''")+"'" for p in audios))
+            voice=DATA/job_id/'voice.wav'
+            subprocess.run([FFMPEG,'-y','-f','concat','-safe','0','-i',str(audio_list),'-c','copy',str(voice)],check=True,capture_output=True,timeout=600)
+        music_prompt='; '.join(str(x.get('music_mood','')) for x in scenes if x.get('music_mood')) or 'cinematic instrumental soundtrack'
+        music=generate_music(music_prompt,sum(float(x.get('duration',8)) for x in scenes),DATA/job_id/'music.wav')
+        tracks=[x for x in (voice,music) if x]
+        if tracks:
+            args=[FFMPEG,'-y','-i',str(silent)]
+            for track in tracks: args += ['-i',str(track)]
+            labels=''.join(f'[{i}:a]' for i in range(1,len(tracks)+1))
+            filt=labels+f'amix=inputs={len(tracks)}:duration=first:dropout_transition=2[aout]'
+            subprocess.run(args+['-filter_complex',filt,'-map','0:v:0','-map','[aout]','-c:v','copy','-shortest',str(final)],check=True,capture_output=True,timeout=1200)
         else: shutil.copy2(silent,final)
         c.execute("UPDATE jobs SET status='succeeded',updated=?,error=NULL WHERE id=?",(time.time(),job_id));c.commit()
     except Exception as e:
