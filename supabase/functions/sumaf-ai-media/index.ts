@@ -180,19 +180,21 @@ async function createAttachment(req: Request) {
   const workspaceId = String(form.get("workspaceId") || "");
   const projectId = String(form.get("projectId") || "");
   const file = form.get("file");
-  if (!validUuid(workspaceId) || !validUuid(projectId) || !(file instanceof File))
-    return error(400, "INVALID_ATTACHMENT_REQUEST", "Workspace, project and file are required.");
+  if (!validUuid(workspaceId) || (projectId && !validUuid(projectId)) || !(file instanceof File))
+    return error(400, "INVALID_ATTACHMENT_REQUEST", "A valid workspace and image file are required; projectId is optional.");
   const membership = await member(user.id, workspaceId);
   if (!membership) return error(403, "WORKSPACE_FORBIDDEN", "Active workspace membership is required.");
-  const { data: project } = await admin.schema("sumaf_ai").from("projects").select("id")
-    .eq("id", projectId).eq("workspace_id", workspaceId).maybeSingle();
-  if (!project) return error(404, "PROJECT_NOT_FOUND", "Project was not found in this workspace.");
+  if (projectId) {
+    const { data: project } = await admin.schema("sumaf_ai").from("projects").select("id")
+      .eq("id", projectId).eq("workspace_id", workspaceId).maybeSingle();
+    if (!project) return error(404, "PROJECT_NOT_FOUND", "Project was not found in this workspace.");
+  }
   const allowed = new Set(["image/jpeg","image/png","image/webp","image/gif","image/avif"]);
   if (!allowed.has(file.type) || file.size < 1 || file.size > 5 * 1024 * 1024)
     return error(413, "ATTACHMENT_TYPE_OR_SIZE_REJECTED", "Only JPEG, PNG, WebP, GIF or AVIF images up to 5 MiB are accepted.");
   const id = crypto.randomUUID();
   const ext = ({ "image/jpeg":"jpg", "image/png":"png", "image/webp":"webp", "image/gif":"gif", "image/avif":"avif" } as Record<string,string>)[file.type];
-  const path = workspaceId + "/" + user.id + "/" + projectId + "/" + id + "." + ext;
+  const path = workspaceId + "/" + user.id + "/" + (projectId || "chat") + "/" + id + "." + ext;
   const bytes = new Uint8Array(await file.arrayBuffer());
   const { error: uploadError } = await admin.storage.from(MEDIA_BUCKET).upload(path, bytes, {
     contentType: file.type, upsert: false, cacheControl: "60"
