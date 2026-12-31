@@ -258,6 +258,16 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(source, /سجل التنفيذ الفعلي/);
   assert.match(source, /verifiedProjectId=actions\.find/);
   assert.match(source, /conversationScopeChanged/);
+  assert.match(source, /async function createNewChat/);
+  assert.match(source, /freshConversationRef\.current=true/);
+  assert.match(source, /project_id:null/);
+  assert.match(source, /conversationRestoreStartedRef\.current/);
+  assert.match(source, /async function sendVoiceRecording\(blob:Blob,expectedConversationId:string\|null\)/);
+  assert.match(source, /conversationId!==expectedConversationId/);
+  assert.match(source, /voiceConversationIdRef\.current=conversationId/);
+  assert.match(source, /sendVoiceRecording\(blob,voiceConversationIdRef\.current\)/);
+  assert.match(source, /if\(isVoice\)speakAssistantReply\(assistantReply\)/);
+  assert.match(source, /قراءة الرد صوتياً/);
   assert.match(source, /projectActionFollowup/);
   assert.match(source, /requestedProjectScope=projectAnalysisIntent\?projectId\|\|null:null/);
   assert.match(source, /projectAnalysisIntent&&selectedFile&&latestMessage&&selectedFile\.project_id===projectId/);
