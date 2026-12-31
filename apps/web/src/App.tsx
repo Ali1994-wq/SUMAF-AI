@@ -866,6 +866,7 @@ export default function App() {
         <div className="modal-actions"><button className="secondary" onClick={()=>setImageOpen(false)} disabled={imageBusy}>إغلاق</button><button className="primary" onClick={imageMode==="generate"?runImageGeneration:runImageSearch} disabled={imageBusy||imagePrompt.trim().length<2||!projectId||(imageMode==="generate"&&!imageCostConfirmed)}>{imageBusy?"جارٍ التنفيذ…":imageMode==="generate"?"توليد الصورة":"البحث عن الصور"}</button></div>
       </section>
     </div>}
-    <LocalVideoStudio open={videoOpen} onClose={()=>setVideoOpen(false)}/>\n    {megaMessage&&<div className="mega-status-banner"><CloudUpload size={15}/><span>{megaMessage}</span><button onClick={()=>setMegaMessage("")}>×</button></div>}
+    <LocalVideoStudio open={videoOpen} onClose={()=>setVideoOpen(false)} token={session?.access_token||""} workspaceId={workspaceId}/>
+    {megaMessage&&<div className="mega-status-banner"><CloudUpload size={15}/><span>{megaMessage}</span><button onClick={()=>setMegaMessage("")}>×</button></div>}
   </main>;
 }
