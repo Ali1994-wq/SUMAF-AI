@@ -114,6 +114,7 @@ export default function App() {
   const [megaBusy,setMegaBusy] = useState(false);
   const [megaMessage,setMegaMessage] = useState("");
   const [conversationId,setConversationId] = useState<string|null>(null);
+  const freshConversationRef=useRef(false); const conversationRestoreStartedRef=useRef(false); const voiceConversationIdRef=useRef<string|null>(null);
   const [lastInference,setLastInference] = useState<InferenceResponse|null>(null); const [voiceModelStatus,setVoiceModelStatus] = useState(""); const voiceWorkerRef=useRef<Worker|null>(null); const voiceRequestRef=useRef<number>(0); const defaultPreferences={theme:"dark",compactMode:false,enterToSend:true,saveHistory:true,notifications:false,reduceMotion:false}; const [preferences,setPreferences]=useState(defaultPreferences); const [preferencesBusy,setPreferencesBusy]=useState(false); const [settingsLoaded,setSettingsLoaded]=useState(false); const [settingsLoadError,setSettingsLoadError]=useState(""); const [authNotice,setAuthNotice]=useState(""); const settingsRequestRef=useRef(0); const [newPassword,setNewPassword]=useState(""); const [newEmail,setNewEmail]=useState(""); const [settingsMessage,setSettingsMessage]=useState("");
   const [studioView,setStudioView] = useState<"editor"|"preview">("editor");
   const [studioRequest,setStudioRequest]=useState(""); const [studioRequestBusy,setStudioRequestBusy]=useState(false);
@@ -144,7 +145,7 @@ export default function App() {
   useEffect(()=>{if(!client||!workspaceId||!projectId||!token)return;loadLatestAndroidBuild(client,workspaceId,projectId).then(async job=>{setBuildStatus(job);setApkDownloadUrl(null);if(job?.status==="succeeded"){const current=await getAndroidBuild(token,job.id);setApkDownloadUrl(current.downloadUrl);}}).catch(e=>setError(e.message));},[client,workspaceId,projectId,token]);
   useEffect(()=>{if(!client||!workspaceId||!projectId||!token)return;loadLatestVideoGeneration(client,workspaceId,projectId).then(async job=>{setVideoJob(job);setVideoDownloadUrl(null);if(job&&["submitted","running"].includes(job.status)){const current=await getVideoGeneration(token,job.id);setVideoJob(current.job);setVideoDownloadUrl(current.downloadUrl);}else if(job?.status==="succeeded"){const current=await getVideoGeneration(token,job.id);setVideoDownloadUrl(current.downloadUrl);}}).catch(e=>setVideoError(e.message));},[client,workspaceId,projectId,token]);
   useEffect(()=>()=>{for(const url of attachmentPreviewUrlsRef.current)URL.revokeObjectURL(url);attachmentPreviewUrlsRef.current.clear();},[]);
-  useEffect(()=>{if(!client||!workspaceId||!userId||!preferences.saveHistory)return;client.schema("sumaf_ai").from("conversations").select("id,is_locked,project_id").eq("workspace_id",workspaceId).eq("user_id",userId).order("updated_at",{ascending:false}).limit(1).maybeSingle().then(async(result:any)=>{const data=result.data;if(result.error||!data)return;const messageResult=await client.schema("sumaf_ai").from("conversation_messages").select("role,content,usage").eq("conversation_id",data.id).order("created_at",{ascending:true}).limit(40);const rows=(messageResult.data||[]) as Array<{role:string;content:string}>;setConversationId(data.id);if(data.project_id)setProjectId(data.project_id);setCurrentConversationLocked(Boolean(data.is_locked));setMessages(rows.filter((m:any)=>m.role==="user"||m.role==="assistant").map((m:any)=>({role:m.role as "user"|"assistant",text:m.usage?.input_mode==="voice"?"[رسالة صوتية]":m.content,contextText:m.content,attachments:Array.isArray(m.usage?.attachments)?m.usage.attachments.filter((item:any)=>item&&typeof item.name==="string").map((item:any)=>({name:item.name,mime_type:typeof item.mime_type==="string"?item.mime_type:"application/octet-stream"})):[]})));});},[client,workspaceId,userId,preferences.saveHistory]);
+  useEffect(()=>{if(!client||!workspaceId||!userId||!preferences.saveHistory||freshConversationRef.current||conversationRestoreStartedRef.current)return;conversationRestoreStartedRef.current=true;client.schema("sumaf_ai").from("conversations").select("id,is_locked,project_id").eq("workspace_id",workspaceId).eq("user_id",userId).order("updated_at",{ascending:false}).limit(1).maybeSingle().then(async(result:any)=>{const data=result.data;if(result.error||!data||freshConversationRef.current)return;const messageResult=await client.schema("sumaf_ai").from("conversation_messages").select("role,content,usage").eq("conversation_id",data.id).order("created_at",{ascending:true}).limit(40);const rows=(messageResult.data||[]) as Array<{role:string;content:string}>;if(freshConversationRef.current)return;setConversationId(data.id);if(data.project_id)setProjectId(data.project_id);setCurrentConversationLocked(Boolean(data.is_locked));setMessages(rows.filter((m:any)=>m.role==="user"||m.role==="assistant").map((m:any)=>({role:m.role as "user"|"assistant",text:m.usage?.input_mode==="voice"?"[رسالة صوتية]":m.content,contextText:m.content,attachments:Array.isArray(m.usage?.attachments)?m.usage.attachments.filter((item:any)=>item&&typeof item.name==="string").map((item:any)=>({name:item.name,mime_type:typeof item.mime_type==="string"?item.mime_type:"application/octet-stream"})):[]})));});},[client,workspaceId,userId,preferences.saveHistory]);
 
   async function signIn(e:FormEvent){e.preventDefault();const auth=client;if(!auth)return;setAuthBusy(true);setError("");try{
     if(authMode==="reset"){const {error}=await auth.auth.resetPasswordForEmail(email,{redirectTo:window.location.origin});if(error)throw error;setError("إذا كان البريد مسجلاً، فسيصلك رابط إعادة تعيين كلمة المرور.");}
@@ -460,8 +461,21 @@ export default function App() {
     setPreferencesBusy(true);try{const result=await client.auth.updateUser({password:newPassword});if(result.error)throw result.error;setNewPassword("");setSettingsMessage("تم تحديث كلمة المرور.");}
     catch(e:any){setSettingsMessage("تعذر تحديث كلمة المرور: "+e.message);}finally{setPreferencesBusy(false);}
   }
+  async function createNewChat(){
+    if(busy||voiceRecording||voiceProcessing||historyActionBusy)return;
+    freshConversationRef.current=true;
+    setError("");setPrompt("");setMessages([]);setStreamingReply("");setConversationId(null);setCurrentConversationLocked(false);setLastInference(null);setPendingAttachments([]);setAttachmentNotice("");setActiveMessageActions(null);setMenuOpen(false);setHistorySelectedId(null);
+    if(!client||!userId||!workspaceId||!preferences.saveHistory)return;
+    setHistoryActionBusy(true);
+    try{
+      const {data,error}=await client.schema("sumaf_ai").from("conversations").insert({workspace_id:workspaceId,user_id:userId,title:"محادثة جديدة",model_name:"sumaf-core",project_id:null}).select("id,title,updated_at,is_pinned,is_locked,project_id").single();
+      if(error)throw error;
+      setConversationId(data.id);setHistoryItems(v=>[data,...v]);
+    }catch(e:any){setError("تعذر إنشاء سجل الدردشة الجديدة: "+(e?.message||"خطأ غير معروف"));}
+    finally{setHistoryActionBusy(false);}
+  }
   async function loadConversation(item:any){
-    if(!client)return;setHistoryActionBusy(true);
+    if(!client)return;freshConversationRef.current=false;setHistoryActionBusy(true);
     try{const result=await client.schema("sumaf_ai").from("conversation_messages").select("role,content,usage").eq("conversation_id",item.id).order("created_at",{ascending:true}).limit(100);if(result.error)throw result.error;
       setConversationId(item.id);setProjectId(item.project_id||"");setCurrentConversationLocked(Boolean(item.is_locked));
       setMessages((result.data||[]).filter((m:any)=>m.role==="user"||m.role==="assistant").map((m:any)=>({role:m.role,text:m.usage?.input_mode==="voice"?"[رسالة صوتية]":m.content,contextText:m.content,attachments:Array.isArray(m.usage?.attachments)?m.usage.attachments.filter((item:any)=>item&&typeof item.name==="string").map((item:any)=>({name:item.name,mime_type:typeof item.mime_type==="string"?item.mime_type:"application/octet-stream"})):[]})));
@@ -586,10 +600,12 @@ export default function App() {
       worker.addEventListener("message",listener);worker.postMessage({requestId,type:"transcribe",audio:samples,language:"arabic"},[samples.buffer]);
     });
   }
-  async function sendVoiceRecording(blob:Blob){
+  async function sendVoiceRecording(blob:Blob,expectedConversationId:string|null){
+    if(conversationId!==expectedConversationId)throw new Error("تم تغيير الدردشة أثناء معالجة الصوت. لم يُرسل التسجيل إلى دردشة أخرى.");
     if(currentConversationLocked)throw new Error("هذه الدردشة مقفلة. افتحها من سجل الدردشات ثم ألغِ القفل للمتابعة.");
     const transcript=await transcribeVoice(blob);
     if(!transcript)throw new Error("لم يتم التعرف على كلام واضح. أعد التسجيل.");
+    if(conversationId!==expectedConversationId)throw new Error("تغيرت الدردشة أثناء التعرف على الكلام. أعد إرسال التسجيل من الدردشة الأصلية.");
     await send(undefined,transcript,true);
   }
   async function startVoiceRecording(){
@@ -597,9 +613,9 @@ export default function App() {
     if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){setError("تسجيل الصوت غير مدعوم في هذا المتصفح. استخدم متصفحاً حديثاً واتصال HTTPS.");return;}
     try{
       const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});voiceStreamRef.current=stream;voiceChunksRef.current=[];
-      const recorder=new MediaRecorder(stream);voiceRecorderRef.current=recorder;
+      const recorder=new MediaRecorder(stream);voiceRecorderRef.current=recorder;voiceConversationIdRef.current=conversationId;
       recorder.ondataavailable=event=>{if(event.data.size)voiceChunksRef.current.push(event.data);};
-      recorder.onstop=()=>{const blob=new Blob(voiceChunksRef.current,{type:recorder.mimeType||"audio/webm"});stream.getTracks().forEach(track=>track.stop());voiceStreamRef.current=null;voiceRecorderRef.current=null;setVoiceProcessing(true);void sendVoiceRecording(blob).catch((e:any)=>setError(e.message||"تعذرت معالجة الرسالة الصوتية.")).finally(()=>setVoiceProcessing(false));};
+      recorder.onstop=()=>{const blob=new Blob(voiceChunksRef.current,{type:recorder.mimeType||"audio/webm"});stream.getTracks().forEach(track=>track.stop());voiceStreamRef.current=null;voiceRecorderRef.current=null;setVoiceProcessing(true);void sendVoiceRecording(blob,voiceConversationIdRef.current).catch((e:any)=>setError(e.message||"تعذرت معالجة الرسالة الصوتية.")).finally(()=>setVoiceProcessing(false));};
       recorder.start(250);setVoiceRecording(true);setError("");window.setTimeout(()=>{if(recorder.state==="recording"){recorder.stop();setVoiceRecording(false);}},45000);
     }catch(e:any){setError(e.name==="NotAllowedError"?"يرجى السماح باستخدام الميكروفون.":e.message||"تعذر تشغيل الميكروفون.");}
   }
@@ -778,7 +794,7 @@ export default function App() {
   return <main className="ide-shell" dir="rtl">
     <header className="ide-topbar"><button className="menu-trigger" aria-label="فتح القائمة الرئيسية" title="القائمة الرئيسية" onClick={()=>{setMenuOpen(true);setMenuSection("main");}}><Menu size={21}/></button><div className="ide-brand"><div className="brand-mark small">S</div><div><b>SUMAF AI</b><span>AI DEVELOPMENT WORKSPACE</span></div></div><div className="ide-project"><Folder size={14}/><select aria-label="المشروع الحالي" value={projectId} onChange={e=>setProjectId(e.target.value)}><option value="">اختر المشروع</option>{projects.map(project=><option key={project.id} value={project.id}>{project.name}</option>)}</select></div><div className="ide-actions"><span className="online-dot"/> مساحة عمل موحدة</div></header>
     <div className="ide-body">
-      <section className="chat-pane"><div className="pane-title chat-title"><span>الذكاء الاصطناعي</span><span className="chat-model"><Sparkles size={13}/> SUMAF Agent</span></div>
+      <section className="chat-pane"><div className="pane-title chat-title"><span>الذكاء الاصطناعي</span><span className="chat-model"><Sparkles size={13}/> SUMAF Agent</span><button type="button" className="secondary" onClick={()=>void createNewChat()} disabled={busy||voiceRecording||voiceProcessing||historyActionBusy} title="بدء محادثة مستقلة بلا سياق سابق"><Plus size={14}/> دردشة جديدة</button></div>
         <div className="chat-scroll" onClick={e=>{if(!(e.target as HTMLElement).closest(".message-actions"))setActiveMessageActions(null);}}>{messages.length===0?<div className="chat-welcome"><div className="welcome-orb"><Bot size={32}/></div><h1>ماذا تريد أن نبني اليوم؟</h1><p>اكتب وصف التطبيق، وسأجهز الملفات والكود داخل الاستديو.</p></div>:messages.map((m,i)=><div className={"chat-message "+m.role+(activeMessageActions===i?" message-selected":"")} key={i} onClick={()=>setActiveMessageActions(activeMessageActions===i?null:i)}><div className="message-avatar">{m.role==="assistant"?<Sparkles size={15}/>:"أنت"}</div><div className="message-content"><div className="message-actions" onClick={e=>e.stopPropagation()}>{m.role==="user"&&<button type="button" title="تعديل الطلب" aria-label="تعديل الطلب" onClick={()=>{setPrompt(m.text);setActiveMessageActions(null);}}><Pencil size={14}/><span>تعديل</span></button>}<button type="button" title="نسخ الرسالة" aria-label="نسخ الرسالة" onClick={async()=>{try{await navigator.clipboard.writeText(m.text||"");setActiveMessageActions(null);}catch{setError("تعذر نسخ الرسالة. تحقق من صلاحية الحافظة في المتصفح.");}}}><Copy size={14}/><span>نسخ</span></button>{m.role==="assistant"&&<button type="button" title="قراءة الرد صوتياً" aria-label="قراءة الرد صوتياً" onClick={()=>speakAssistantReply(m.text||"")}><Volume2 size={14}/><span>استمع</span></button>}</div>{m.text&&<div className="message-text">{displayMessageText(m.text)}</div>}{m.attachments&&m.attachments.length>0&&<div className="message-attachments">{m.attachments.map((attachment,j)=><div className="message-attachment" key={attachment.name+":"+j}>{attachment.preview_url?<img src={attachment.preview_url} alt={attachment.name}/>:<FileText size={16}/>}<span className="message-attachment-name" title={attachment.name}>{attachment.name}</span></div>)}</div>}</div></div>)}
           {streamingReply&&<div className="chat-message assistant chat-streaming" role="status" aria-live="polite"><div className="message-avatar"><Sparkles size={15}/></div><div className="message-content"><div className="message-text streaming-text">{displayMessageText(streamingReply)}</div></div></div>}
           {busy&&<div className="chat-message assistant chat-progress" role="status" aria-live="polite"><div className="message-avatar"><Bot size={15}/></div><div className="message-content"><div className="chat-progress-heading"><Loader2 className="spin" size={15}/><strong>{chatProgress||"جارٍ بدء المعالجة"}</strong></div><div className="chat-progress-note">يتم تحديث الحالة عند انتقال الطلب إلى مرحلة جديدة. لا تُعرض هنا أفكار النموذج الداخلية.</div></div></div>}</div>
