@@ -7,7 +7,7 @@ This service runs the video pipeline on a machine you control. It does not call 
 - Ollama: local scenario and shot-list generation.
 - ComfyUI: local video diffusion workflow execution.
 - FFmpeg: scene concatenation and audio muxing.
-- Piper: optional local dialogue speech synthesis.
+- Piper: local dialogue speech synthesis.\n- AudioCraft MusicGen: local instrumental soundtrack generation.
 
 A ComfyUI API workflow template must be supplied at `workflow.template.json`. The template is a ComfyUI API-format JSON graph and may contain these literal placeholders:
 
@@ -19,7 +19,7 @@ The selected workflow must accept a reference image input to preserve visual con
 
 ## Setup
 
-1. Install Python 3.11+, FFmpeg, Ollama, ComfyUI, and Piper (optional).
+1. Install Python 3.11+, FFmpeg, Ollama, ComfyUI, Piper, PyTorch and AudioCraft (MusicGen).
 2. Pull a local instruction model, e.g. `ollama pull qwen2.5:7b`.
 3. Install a ComfyUI video workflow and its required models. Export its API-format JSON graph as `workflow.template.json` in this directory and replace node inputs with the placeholders above.
 4. Copy `.env.example` values into your shell environment, then run `python server.py`.
@@ -36,7 +36,7 @@ Each job stores its scenario and scene state in local SQLite. Re-generating one 
 
 ## Important implementation boundary
 
-The orchestration, scene persistence, local model calls, reference-frame handoff, Piper dialogue track, and FFmpeg assembly are implemented here. Actual video synthesis depends on a compatible local ComfyUI workflow and downloaded model weights. Music generation is not falsely advertised as active: add a local audio-generation workflow and connect it to the audio-mix stage before enabling that capability. No cloud fallback exists.
+The orchestration, scene persistence, local model calls, reference-frame handoff, Piper dialogue track, and FFmpeg assembly are implemented here. Actual video synthesis depends on a compatible local ComfyUI workflow and downloaded model weights. Instrumental music is generated locally by AudioCraft MusicGen and mixed with the Piper dialogue track. The model weights are downloaded locally on first use; no hosted inference is called. No cloud fallback exists.
 
 For the first run, test with a short prompt and low resolution. Long-form 15-minute output is a sequence of many locally generated scenes and can require substantial GPU VRAM, disk space, and hours of processing. The Lenovo G550 configuration previously described (4 GB RAM and no upgrade path) is not a viable host for modern video diffusion models. A separate GPU-equipped Linux/Windows machine is required for practical local generation.
 
