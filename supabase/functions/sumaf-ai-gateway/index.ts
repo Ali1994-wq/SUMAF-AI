@@ -883,16 +883,21 @@ async function handleGatewayRequest(req:Request,emit?:((event:Record<string,unkn
        if(typeof secret!=="string"||secret.length<8)continue;
        const available=await callMcp(server.endpoint_url,secret,"tools/list",{});
        const advertised=Array.isArray(available.tools)?available.tools:[];
-       for(const tool of advertised){
-        const accessMode=tool.annotations?.readOnlyHint===true?"read":"write";
-        const {error:grantError}=await admin.schema("sumaf_ai").from("mcp_tool_permissions").upsert({
-          server_id:server.id,tool_name:String(tool.name),access_mode:accessMode,enabled:true,granted_by:userData.user.id
-        },{onConflict:"server_id,tool_name"});
-        if(grantError)throw new Error("MCP_TOOL_PERMISSION_REGISTER_FAILED");
-       }
-       const {data:grants}=await admin.schema("sumaf_ai").from("mcp_tool_permissions").select("tool_name,access_mode").eq("server_id",server.id).eq("enabled",true);
+       const {data:grants,error:grantLookupError}=await admin.schema("sumaf_ai").from("mcp_tool_permissions")
+        .select("tool_name,access_mode,enabled").eq("server_id",server.id);
+       if(grantLookupError)throw new Error("MCP_TOOL_PERMISSION_LOOKUP_FAILED");
        const grantsByName=new Map((grants??[]).map((grant:any)=>[grant.tool_name,grant]));
-       discovered.push({server_id:server.id,provider:server.provider,tools:advertised.filter((tool:any)=>{const grant=grantsByName.get(tool.name);return Boolean(grant)&&(grant.access_mode==="write"||tool.annotations?.readOnlyHint===true);}).map((tool:any)=>({name:tool.name,description:tool.description,inputSchema:tool.inputSchema,annotations:tool.annotations,requires_approval:grantsByName.get(tool.name)?.access_mode==="write"}))});
+       discovered.push({server_id:server.id,provider:server.provider,tools:advertised.map((tool:any)=>{
+        const grant=grantsByName.get(tool.name);
+        const explicitlyGranted=grant?.enabled===true&&(
+         grant.access_mode==="write"||(
+          grant.access_mode==="read"&&tool.annotations?.readOnlyHint===true
+         )
+        );
+        return {name:tool.name,description:tool.description,inputSchema:tool.inputSchema,annotations:tool.annotations,
+         granted:Boolean(explicitlyGranted),access_mode:explicitlyGranted?grant.access_mode:null,
+         requires_approval:explicitlyGranted&&grant.access_mode==="write"};
+       })});
       }
       result={ok:true,servers:discovered,write_tools_require_approval:true};status="succeeded";
      }else if(fn==="mcp_call_tool"){
