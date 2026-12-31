@@ -64,6 +64,7 @@ def comfy_generate(scene, settings, idx, reference):
     reference_name=upload_comfy_image(reference) if reference and Path(reference).exists() else ""
     width,height=settings["width"],settings["height"]
     mapping={"PROMPT":scene["visual_prompt"],"NEGATIVE_PROMPT":settings.get("negative_prompt",""),"SEED":str(settings.get("seed",0)+idx),"REFERENCE_IMAGE":reference_name,"WIDTH":width,"HEIGHT":height,"DURATION":scene["duration"],"OUTPUT_PREFIX":f"sumaf/{settings['job_id']}/scene_{idx+1}"}
+    mapping["PROMPT"] += "\nVisual style: "+settings.get("style","cinematic")+"; quality: "+settings.get("quality","high")+"; character identity lock: "+json.dumps(settings.get("characters",[]),ensure_ascii=False)
     workflow=replace_tokens(workflow,mapping)
     queued=call_json(COMFY+"/prompt",{"prompt":workflow},timeout=60)
     pid=queued.get("prompt_id")
@@ -110,7 +111,7 @@ def render_job(job_id):
     c=db()
     try:
         job=c.execute("SELECT * FROM jobs WHERE id=?",(job_id,)).fetchone()
-        settings=json.loads(job["settings"]); scenes=json.loads(job["scenario"])["scenes"]
+        settings=json.loads(job["settings"]); scenario=json.loads(job["scenario"]); scenes=scenario["scenes"]; settings["characters"]=scenario.get("characters",[])
         c.execute("UPDATE jobs SET status='running',updated=? WHERE id=?",(time.time(),job_id)); c.commit()
         clips=[]
         reference=None
