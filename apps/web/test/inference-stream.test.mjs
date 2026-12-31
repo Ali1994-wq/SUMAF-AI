@@ -56,6 +56,21 @@ test("empty provider SSE fails closed instead of returning a false successful co
   assert.deepEqual(await response.json(), { choices: [] });
 });
 
+test("provider parser accepts CR-only delimiters and preserves split UTF-8 text", async () => {
+  const emitted = [];
+  const bytes = new TextEncoder().encode('data: {"choices":[{"delta":{"content":"مرحبا"}}]}\r\rdata: [DONE]\r\r');
+  const chunks = Array.from(bytes, byte => new Uint8Array([byte]));
+  const response = await collectProviderStream(new Response(new ReadableStream({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(chunk);
+      controller.close();
+    }
+  }), { headers: { "content-type": "Text/Event-Stream; charset=utf-8" } }), event => emitted.push(event));
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).choices[0].message.content, "مرحبا");
+  assert.deepEqual(emitted.filter(event => event.type === "token").map(event => event.text), ["مرحبا"]);
+});
+
 test("browser SSE parser forwards incremental lifecycle events and returns the final reply", async () => {
   const events = [];
   const response = chunkedResponse([
@@ -71,6 +86,26 @@ test("browser SSE parser forwards incremental lifecycle events and returns the f
   assert.equal(result.trace_id, "trace-1");
   assert.deepEqual(events.map(event => event.type), ["status", "token", "tool_start", "tool_result", "token", "done"]);
   assert.deepEqual(events.filter(event => event.type === "token").map(event => event.text), ["Hello ", "world"]);
+});
+
+test("browser parser accepts CR-only delimiters and rejects malformed or post-completion events", async () => {
+  const events = [];
+  const response = chunkedResponse([
+    'data: {"type":"status","stage":"request_received"}\r',
+    '\rdata: {"type":"done","reply":"تم"}\r\r'
+  ]);
+  const result = await readInferenceStream(response, event => events.push(event), payload => payload.message || "stream failed");
+  assert.equal(result.reply, "تم");
+  assert.deepEqual(events.map(event => event.type), ["status", "done"]);
+
+  const malformed = chunkedResponse(["data: {bad-json}\n\n"]);
+  await assert.rejects(readInferenceStream(malformed, () => {}, () => "stream failed"), /بصيغة غير صالحة/);
+
+  const afterDone = chunkedResponse([
+    frame({ type: "done", reply: "done" }),
+    frame({ type: "token", text: "late" })
+  ]);
+  await assert.rejects(readInferenceStream(afterDone, () => {}, () => "stream failed"), /بعد اكتمال الاستجابة/);
 });
 
 test("browser SSE parser surfaces gateway errors and rejects streams without done", async () => {
