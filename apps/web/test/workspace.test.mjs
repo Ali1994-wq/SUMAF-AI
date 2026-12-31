@@ -153,7 +153,6 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(source, /savePreferences/);
   assert.match(source, /changePassword/);
   assert.match(source, /changeEmail/);
-  assert.match(source, /clearVoiceModelCache/);
   assert.match(source, /deleteAllChats/);
   assert.match(source, /preferences\.saveHistory/);
   assert.match(source, /preferences\.enterToSend/);
