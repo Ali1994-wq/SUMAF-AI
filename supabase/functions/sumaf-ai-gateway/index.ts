@@ -702,7 +702,8 @@ async function handleGatewayRequest(req:Request,emit?:((event:Record<string,unkn
   }
   const hasImageInput=messages.some(m=>m.role==="user"&&Array.isArray(m.content)&&m.content.some((part:any)=>part?.type==="image_url"));
   const explicitProjectListRequest=/(?:\b(?:list|show|display)\b.{0,50}\b(?:my\s+)?projects?\b|(?:اعرض|أعرض|عرض|قائمة|اظهر|أظهر).{0,45}(?:مشاريعي|المشاريع|المشروعات))/iu.test(requestText);
-  const projectScopedRequest=Boolean(requestedProjectId)||["project","code","database","deployment"].includes(requestIntent);
+  const projectOperationIntent=/(?:\\b(?:create|build|develop|implement|generate|modify|update|fix|debug|edit|inspect|review|audit)\\b.{0,80}\\b(?:project|repo|code|file)\\b|(?:أنشئ|انشئ|إنشاء|ابني|ابنِ|برمج|طوّر|طور|عدّل|عدل|أصلح|اصلح|افحص|راجع|حلل|حلّل).{0,80}(?:مشروع|المشروع|المستودع|الكود|الملفات))/iu.test(requestText);
+  const projectScopedRequest=Boolean(requestedProjectId)||projectOperationIntent||["code","database","deployment"].includes(requestIntent);
   const complexRequest=hasImageInput||requestIntent!=="conversation"||requestText.length>1800;
   if(providerName==="openrouter")modelForRequest=complexRequest?advancedModel:fastModel;
   const configuredEffort=typeof modelMetrics.reasoning_effort==="string"?modelMetrics.reasoning_effort:"high";
