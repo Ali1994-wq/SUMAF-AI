@@ -200,10 +200,13 @@ class Handler(BaseHTTPRequestHandler):
         if path=="/api/generate":
             prompt=str(body.get("prompt","")).strip()
             if not prompt or len(prompt)>12000: return self._send(400,{"error":"PROMPT_INVALID"})
-            settings={"width":int(body.get("width",1280)),"height":int(body.get("height",720)),"quality":str(body.get("quality","high")),"style":str(body.get("style","cinematic")),"seed":int(body.get("seed",1)),"negative_prompt":str(body.get("negative_prompt","")),"scene_timeout":int(body.get("scene_timeout",1800))}
+            settings={"width":int(body.get("width",1280)),"height":int(body.get("height",720)),"quality":str(body.get("quality","high")),"style":str(body.get("style","cinematic")),"duration_minutes":int(body.get("duration_minutes",1)),"seed":int(body.get("seed",1)),"negative_prompt":str(body.get("negative_prompt","")),"scene_timeout":int(body.get("scene_timeout",1800))}
+            if settings["duration_minutes"] not in (1,3,5,10,15): return self._send(400,{"error":"DURATION_UNSUPPORTED"})
             if settings["width"] not in (640,720,768,960,1024,1280,1440,1920) or settings["height"] not in (640,720,768,960,1024,1280,1440,1920): return self._send(400,{"error":"DIMENSIONS_UNSUPPORTED"})
             try: scenario=ollama_scenario(prompt,settings)
             except Exception as e: return self._send(503,{"error":"LOCAL_SCENARIO_FAILED","detail":str(e)[:300]})
+            target_seconds=settings["duration_minutes"]*60
+            if sum(float(x.get("duration",8)) for x in scenario["scenes"]) < target_seconds*0.9: return self._send(422,{"error":"SCENARIO_TOO_SHORT","detail":"Local planner returned too few scenes for the requested duration."})
             job_id=str(uuid.uuid4()); now=time.time()
             c=db(); c.execute("INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?)",(job_id,prompt,json.dumps(settings), "queued",json.dumps(scenario,ensure_ascii=False),now,now,None))
             for idx,scene in enumerate(scenario["scenes"]):
