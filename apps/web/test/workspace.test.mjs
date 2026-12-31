@@ -38,7 +38,7 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(providerStream, /type: "token"/);
   assert.match(providerStream, /tool_calls/);
   assert.match(gateway, /collectProviderStream\(upstream,emit\)/);
-  assert.match(gateway, /\.\.\.\(hasImageInput\?\{\}:\{tools:availableTools\}\)/);
+  assert.match(gateway, /\.\.\.\(hasImageInput\?\{\}:\{tools:requestTools\}\)/);
   assert.match(gateway, /tool_choice:hasImageInput\?"none":requestIntent==="research"\?\{type:"function",function:\{name:"web_search"\}\}:"auto"/);
   assert.match(gateway, /modality:hasImageInput\?"image":"text"/);
   assert.match(source, /IMAGE ANALYSIS PRIORITY/);
