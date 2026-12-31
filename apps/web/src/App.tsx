@@ -85,7 +85,7 @@ export default function App() {
   const [files,setFiles] = useState<ProjectFile[]>([]); const [selectedPath,setSelectedPath] = useState("");
   const [prompt,setPrompt] = useState(""); const [messages,setMessages] = useState<ChatMessage[]>([]); const [activeMessageActions,setActiveMessageActions]=useState<number|null>(null);
   const [voiceRecording,setVoiceRecording] = useState(false); const [voiceProcessing,setVoiceProcessing] = useState(false);
-  const voiceRecorderRef = useRef<MediaRecorder|null>(null); const voiceStreamRef = useRef<MediaStream|null>(null); const voiceChunksRef = useRef<Blob[]>([]);
+  const voiceRecorderRef = useRef<MediaRecorder|null>(null); const voiceStreamRef = useRef<MediaStream|null>(null); const voiceChunksRef = useRef<Blob[]>([]); const voiceRecognitionRef=useRef<any>(null); const voiceTranscriptRef=useRef(""); const voiceRecognitionErrorRef=useRef(false); const voiceSilenceTimerRef=useRef<number|null>(null);
   const fileInputRef = useRef<HTMLInputElement|null>(null); const imageInputRef=useRef<HTMLInputElement|null>(null); const cameraInputRef=useRef<HTMLInputElement|null>(null); const [mediaPickerOpen,setMediaPickerOpen]=useState(false);
   const [pendingAttachments,setPendingAttachments] = useState<File[]>([]); const [attachmentPreviews,setAttachmentPreviews]=useState<Record<string,string>>({}); const attachmentPreviewUrlsRef=useRef<Set<string>>(new Set()); const [attachmentNotice,setAttachmentNotice]=useState("");
   const [ocrStatus,setOcrStatus] = useState("");
@@ -575,51 +575,62 @@ export default function App() {
     }catch(error:any){setError(error?.message||"تعذر تطبيق تعديل الاستديو.");return null;}
     finally{setStudioRequestBusy(false);}
   }
-  async function transcribeVoice(blob:Blob):Promise<string>{
-    if(blob.size>5*1024*1024)throw new Error("التسجيل يتجاوز الحد المسموح 5MB.");
-    const AudioContextClass=window.AudioContext||((window as any).webkitAudioContext as typeof AudioContext);
-    if(!AudioContextClass)throw new Error("المتصفح لا يدعم معالجة الصوت.");
-    const context=new AudioContextClass();let samples:Float32Array;
-    try{
-      const decoded=await context.decodeAudioData(await blob.arrayBuffer());
-      const offline=new OfflineAudioContext(1,Math.ceil(decoded.duration*16000),16000);
-      const source=offline.createBufferSource();source.buffer=decoded;source.connect(offline.destination);source.start();
-      samples=(await offline.startRendering()).getChannelData(0).slice();
-    }finally{await context.close();}
-    if(!voiceWorkerRef.current)voiceWorkerRef.current=new Worker(new URL("./lib/voice-transcriber.worker.ts",import.meta.url),{type:"module"});
-    const worker=voiceWorkerRef.current,requestId=++voiceRequestRef.current;
-    setVoiceModelStatus("جارٍ تحميل نموذج Whisper المفتوح أو تشغيله محلياً…");
-    return await new Promise((resolve,reject)=>{
-      const timeout=window.setTimeout(()=>{worker.removeEventListener("message",listener);reject(new Error("تجاوز التعرف الصوتي المهلة المحددة. حاول بتسجيل أقصر."));},180000);
-      const listener=(event:MessageEvent)=>{
-        const data=event.data||{};if(data.requestId!==requestId)return;
-        if(data.type==="progress"){setVoiceModelStatus(data.message||"جارٍ تجهيز نموذج الصوت…");return;}
-        if(data.type==="result"){window.clearTimeout(timeout);worker.removeEventListener("message",listener);setVoiceModelStatus("");resolve(String(data.text||"").trim());}
-        if(data.type==="error"){window.clearTimeout(timeout);worker.removeEventListener("message",listener);setVoiceModelStatus("");reject(new Error(data.message||"تعذر التعرف على الكلام."));}
-      };
-      worker.addEventListener("message",listener);worker.postMessage({requestId,type:"transcribe",audio:samples,language:"arabic"},[samples.buffer]);
-    });
-  }
-  async function sendVoiceRecording(blob:Blob,expectedConversationId:string|null){
-    if(conversationId!==expectedConversationId)throw new Error("تم تغيير الدردشة أثناء معالجة الصوت. لم يُرسل التسجيل إلى دردشة أخرى.");
-    if(currentConversationLocked)throw new Error("هذه الدردشة مقفلة. افتحها من سجل الدردشات ثم ألغِ القفل للمتابعة.");
-    const transcript=await transcribeVoice(blob);
-    if(!transcript)throw new Error("لم يتم التعرف على كلام واضح. أعد التسجيل.");
-    if(conversationId!==expectedConversationId)throw new Error("تغيرت الدردشة أثناء التعرف على الكلام. أعد إرسال التسجيل من الدردشة الأصلية.");
-    await send(undefined,transcript,true);
-  }
   async function startVoiceRecording(){
-    
-    if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){setError("تسجيل الصوت غير مدعوم في هذا المتصفح. استخدم متصفحاً حديثاً واتصال HTTPS.");return;}
+    const Recognition=(window as any).SpeechRecognition||(window as any).webkitSpeechRecognition;
+    if(!Recognition){setError("التعرف الصوتي المباشر غير متاح في هذا المتصفح. افتح SUMAF AI عبر Chrome محدّث واسمح باستخدام الميكروفون.");return;}
+    if(!navigator.mediaDevices?.getUserMedia){setError("المتصفح لا يتيح الوصول إلى الميكروفون. استخدم اتصال HTTPS واسمح بصلاحية الميكروفون.");return;}
     try{
-      const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});voiceStreamRef.current=stream;voiceChunksRef.current=[];
-      const recorder=new MediaRecorder(stream);voiceRecorderRef.current=recorder;voiceConversationIdRef.current=conversationId;
-      recorder.ondataavailable=event=>{if(event.data.size)voiceChunksRef.current.push(event.data);};
-      recorder.onstop=()=>{const blob=new Blob(voiceChunksRef.current,{type:recorder.mimeType||"audio/webm"});stream.getTracks().forEach(track=>track.stop());voiceStreamRef.current=null;voiceRecorderRef.current=null;setVoiceProcessing(true);void sendVoiceRecording(blob,voiceConversationIdRef.current).catch((e:any)=>setError(e.message||"تعذرت معالجة الرسالة الصوتية.")).finally(()=>setVoiceProcessing(false));};
-      recorder.start(250);setVoiceRecording(true);setError("");window.setTimeout(()=>{if(recorder.state==="recording"){recorder.stop();setVoiceRecording(false);}},45000);
-    }catch(e:any){setError(e.name==="NotAllowedError"?"يرجى السماح باستخدام الميكروفون.":e.message||"تعذر تشغيل الميكروفون.");}
+      const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+      stream.getTracks().forEach(track=>track.stop());
+      const recognition=new Recognition();
+      voiceRecognitionRef.current=recognition;
+      voiceConversationIdRef.current=conversationId;
+      voiceTranscriptRef.current="";
+      voiceRecognitionErrorRef.current=false;
+      recognition.lang="ar";
+      recognition.continuous=true;
+      recognition.interimResults=true;
+      recognition.maxAlternatives=1;
+      recognition.onresult=(event:any)=>{
+        let finalText="";
+        for(let index=event.resultIndex;index<event.results.length;index++){
+          const result=event.results[index];
+          if(result.isFinal)finalText+=result[0]?.transcript||"";
+        }
+        if(finalText.trim()){
+          voiceTranscriptRef.current=(voiceTranscriptRef.current+" "+finalText).trim();
+          if(voiceSilenceTimerRef.current!==null)window.clearTimeout(voiceSilenceTimerRef.current);
+          voiceSilenceTimerRef.current=window.setTimeout(()=>{if(voiceRecognitionRef.current===recognition&&recognition.isStarted!==false)recognition.stop();},1600);
+        }
+      };
+      recognition.onerror=(event:any)=>{
+        voiceRecognitionErrorRef.current=true;
+        const message=event.error==="not-allowed"?"يرجى السماح باستخدام الميكروفون من إعدادات المتصفح.":event.error==="no-speech"?"لم يتم التقاط كلام. اضغط الميكروفون وابدأ الحديث.":event.error==="network"?"تعذر الوصول إلى خدمة التعرف الصوتي. تحقق من اتصال الإنترنت.":"تعذر تشغيل التعرف الصوتي المباشر.";
+        setError(message);
+      };
+      recognition.onend=()=>{
+        if(voiceSilenceTimerRef.current!==null){window.clearTimeout(voiceSilenceTimerRef.current);voiceSilenceTimerRef.current=null;}
+        if(voiceRecognitionRef.current===recognition)voiceRecognitionRef.current=null;
+        setVoiceRecording(false);
+        const transcript=voiceTranscriptRef.current.trim();
+        if(voiceRecognitionErrorRef.current||!transcript)return;
+        setVoiceProcessing(true);
+        void send(undefined,transcript,true).catch((error:any)=>setError(error?.message||"تعذر إرسال الرسالة الصوتية.")).finally(()=>setVoiceProcessing(false));
+      };
+      recognition.start();
+      setVoiceRecording(true);
+      setError("");
+      setVoiceModelStatus("");
+    }catch(error:any){
+      voiceRecognitionRef.current=null;
+      setVoiceRecording(false);
+      setError(error?.name==="NotAllowedError"?"يرجى السماح باستخدام الميكروفون.":error?.message||"تعذر بدء المحادثة الصوتية.");
+    }
   }
-  function stopVoiceRecording(){if(voiceRecorderRef.current?.state==="recording"){voiceRecorderRef.current.stop();setVoiceRecording(false);}}
+  function stopVoiceRecording(){
+    if(voiceSilenceTimerRef.current!==null){window.clearTimeout(voiceSilenceTimerRef.current);voiceSilenceTimerRef.current=null;}
+    try{voiceRecognitionRef.current?.stop();}catch{setVoiceRecording(false);}
+  }
   function speakAssistantReply(value:string){if(!("speechSynthesis" in window)||!value.trim())return;window.speechSynthesis.cancel();const utterance=new SpeechSynthesisUtterance(value.replace(/```[\s\S]*?```/g,"مقطع برمجي").replace(/[*#`_]/g,""));utterance.lang=/[\u0600-\u06FF]/.test(value)?"ar":"en-US";utterance.rate=1;window.speechSynthesis.speak(utterance);}
   async function send(e?:FormEvent,forcedText?:string,isVoice=false){e?.preventDefault();const rawText=(forcedText??prompt).trim();if(!rawText&&!pendingAttachments.length)return;if(sendLockRef.current||busy)return;if(currentConversationLocked){setError("هذه الدردشة مقفلة. افتحها من سجل الدردشات ثم ألغِ القفل للمتابعة.");return;}if(!client){setError("اتصال قاعدة البيانات غير جاهز. أعد تحميل الصفحة ثم سجّل الدخول مجدداً.");return;}if(!token){setError("انتهت جلسة تسجيل الدخول. سجّل الدخول مجدداً قبل إرسال الرسالة.");return;}if(workspacesLoading){setError("جارٍ تحميل مساحة العمل. انتظر اكتمال التحميل ثم أرسل الرسالة.");return;}if(!workspaceId){setError(workspaces.length?"تعذر تحديد مساحة العمل الحالية. اختر مساحة عمل صالحة ثم أعد المحاولة.":"لا توجد مساحة عمل متاحة لهذا الحساب. تحقق من إعداد مساحة العمل وصلاحيات الحساب.");return;}sendLockRef.current=true;const text=rawText||"حلّل المرفقات المرفقة واستخرج محتواها.";const messageAttachments=pendingAttachments.map(file=>({name:file.name,mime_type:file.type||"application/octet-stream",...(attachmentPreviews[attachmentKey(file)]?{preview_url:attachmentPreviews[attachmentKey(file)]}:{})}));setPrompt("");setAttachmentNotice("");setMessages(v=>[...v,{role:"user",text:isVoice?"[رسالة صوتية]":rawText||"يرجى تحليل المرفقات المرفقة.",...(isVoice?{contextText:text}:{}),attachments:messageAttachments}]);setStreamingReply("");setBusy(true);setChatProgress("جارٍ التحقق من الجلسة وتجهيز الطلب");setError("");try{
     const activeSession=await ensureFreshSession();setSession(activeSession);const activeToken=activeSession.access_token;if(!userId)throw new Error("تعذر تحديد حساب المستخدم الحالي. سجّل الخروج ثم الدخول مجدداً.");
