@@ -16,6 +16,7 @@ const LOCAL_RUNNERS=[
  {runner:"ComfyUI",model:"مشغّل محلي مفتوح المصدر",license:"GPL-3.0",cost:"لا توجد رسوم API عند التشغيل على جهازك؛ تحتاج GPU وكهرباء ومساحة تخزين.",url:"https://github.com/comfy-org/ComfyUI"},
  {runner:"Wan 2.2",model:"نموذج فيديو مفتوح المصدر للتشغيل المحلي",license:"Apache-2.0 حسب مستودع المشروع",cost:"لا توجد تكلفة لكل ثانية من مزوّد API عند تشغيل الأوزان محلياً.",url:"https://github.com/Wan-Video/Wan2.2"},
  {runner:"LTX-2.5",model:"فيديو وصوت متزامنان محلياً",license:"LTX-2.x Community License، راجع شروط الاستخدام",cost:"لا توجد رسوم API محلية؛ يتطلب عتاداً قوياً وأوزاناً كبيرة.",url:"https://github.com/Lightricks/LTX-2"},
+ {runner:"Hugging Face Diffusers",model:"مكتبة استدلال محلية لنماذج الانتشار",license:"Apache-2.0",cost:"مجانية محلياً؛ تعتمد الكلفة على جهاز GPU والطاقة.",url:"https://github.com/huggingface/diffusers"},
 ];
 export default function LocalVideoStudio({open,onClose,token,workspaceId}:Props){
  const [baseUrl,setBaseUrl]=useState(DEFAULT_URL),[key,setKey]=useState(""),[prompt,setPrompt]=useState("");
@@ -61,7 +62,7 @@ export default function LocalVideoStudio({open,onClose,token,workspaceId}:Props)
    <div className="notice info"><Cpu size={15}/> التوليد المحلي يتم عبر Ollama وComfyUI وFFmpeg. لا يبدأ أي طلب مدفوع من هذا الاستوديو.</div>
    <section className="video-model-discovery">
     <div className="video-model-heading"><div><h3>مشغلات الفيديو والأسعار</h3><small>بحث حي من الويب مع صفحات التسعير الرسمية ومشاريع التشغيل المحلي.</small></div><button className="secondary" onClick={()=>void searchModelOptions()} disabled={searchBusy}>{searchBusy?"جارٍ البحث…":"تحديث البحث والأسعار"}</button></div>
-    <p className="video-price-disclaimer">التكلفة التقديرية محسوبة على 900 ثانية إخراج نهائي، ولا تشمل إعادة المحاولات أو المعالجة اللاحقة أو الضرائب. تحقق من صفحة المشغّل قبل الدفع.</p>
+    <p className="video-price-disclaimer">أسعار مرجعية تم التحقق منها في 1 يناير 2027. التكلفة التقديرية محسوبة على 900 ثانية إخراج نهائي، ولا تشمل إعادة المحاولات أو المعالجة اللاحقة أو الضرائب. نتائج البحث الحي أدناه قد تكشف تغييرات أحدث؛ اعتمد صفحة المشغّل قبل الدفع.</p>
     <div className="video-price-grid">{HOSTED_MODELS.map((item)=><article key={item.runner+item.model}><small>{item.runner}</small><b>{item.model}</b><strong>{item.price}</strong><span>تقدير 15 دقيقة: {item.fifteen}</span><small>{item.basis}</small><a href={item.url} target="_blank" rel="noreferrer">صفحة الأسعار الرسمية</a></article>)}</div>
     <h4>المشغلات والنماذج المحلية مفتوحة المصدر أو ذات الأوزان المتاحة</h4>
     <div className="video-local-grid">{LOCAL_RUNNERS.map(item=><article key={item.runner}><b>{item.runner}</b><span>{item.model}</span><small>الترخيص: {item.license}</small><small>{item.cost}</small><a href={item.url} target="_blank" rel="noreferrer">المستودع والوثائق</a></article>)}</div>
