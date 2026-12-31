@@ -376,8 +376,8 @@ test("gateway automatically routes complex work to the advanced model with deepe
 });
 
 
-test("customization and memory preferences are persisted and sent to inference", async () => {
-  const source = await readFile(new URL("../src/App.tsx", import.meta.url), "utf8");
+test("customization and memory preferences are persisted and sent to inference", () => {
+  const source = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
   assert.match(source, /personalityStyle:"professional"/);
   assert.match(source, /memoryEnabled:true/);
   assert.match(source, /تخصيص الشخصية وطريقة الرد/);
