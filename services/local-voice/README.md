@@ -6,8 +6,8 @@ Local, open-source speaker enrollment and recognition companion service. Audio i
 
 1. Copy `.env.example` to `.env`; generate a Fernet key and a long random service token using the commands shown there.
 2. Build and run: `docker build -t sumaf-local-voice .` then `docker run --env-file .env -p 127.0.0.1:8788:8788 -v sumaf-voice-data:/data sumaf-local-voice`.
-3. Keep the port bound to loopback or a private VPN. Never expose it publicly. Keep both environment secrets private and back them up securely.
-4. First startup downloads the open-source Resemblyzer model weights. Subsequent inference runs locally. No provider API key is used.
+3. Set `VOICE_CORS_ORIGINS` to the exact SUMAF AI origin (`https://sumaf-ai.vercel.app`) plus any local development origin you use. Restart the service after changing this setting. CORS only permits browser access; it does not make the local engine remotely reachable.\n4. Keep the port bound to loopback or a private VPN. Never expose it publicly. Keep both environment secrets private and back them up securely.
+5. First startup downloads the open-source Resemblyzer model weights. Subsequent inference runs locally. No provider API key is used.
 
 ## API
 
