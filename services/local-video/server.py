@@ -162,6 +162,13 @@ class Handler(BaseHTTPRequestHandler):
                 try: call_json(url,timeout=3);checks[key]=True
                 except Exception: pass
             return self._send(200,{"ok":True,"mode":"local-only","checks":checks,"ready":all(checks.values())})
+        output_match=re.fullmatch(r"/api/jobs/([a-f0-9-]+)/output",path)
+        if output_match:
+            target=DATA/output_match.group(1)/"final.mp4"
+            if not target.is_file(): return self._send(404,{"error":"OUTPUT_NOT_READY"})
+            self.send_response(200);self.send_header("Content-Type","video/mp4");self.send_header("Content-Length",str(target.stat().st_size));self.send_header("Content-Disposition",'attachment; filename="sumaf-local-video.mp4"');self.send_header("Access-Control-Allow-Origin",ALLOWED_ORIGIN);self.end_headers()
+            with target.open("rb") as stream: shutil.copyfileobj(stream,self.wfile)
+            return
         m=re.fullmatch(r"/api/jobs/([a-f0-9-]+)",path)
         if m:
             c=db(); row=c.execute("SELECT * FROM jobs WHERE id=?",(m.group(1),)).fetchone()
