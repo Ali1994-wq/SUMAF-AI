@@ -23,9 +23,13 @@ type PdfJsDocument = {
   getPage: (pageNumber: number) => Promise<PdfJsPage>;
   destroy: () => Promise<void>;
 };
+type PdfJsLoadingTask = {
+  promise: Promise<PdfJsDocument>;
+  destroy: () => Promise<void>;
+};
 type PdfJsModule = {
   GlobalWorkerOptions: { workerSrc: string };
-  getDocument: (options: Record<string, unknown>) => { promise: Promise<PdfJsDocument> };
+  getDocument: (options: Record<string, unknown>) => PdfJsLoadingTask;
 };
 type TesseractWorker = {
   recognize: (image: File | HTMLCanvasElement) => Promise<{ data: { text: string; confidence: number } }>;
@@ -137,9 +141,8 @@ export async function extractPdfText(file: File, onProgress?: ProgressHandler): 
     disableAutoFetch: true,
     disableStream: true,
   });
-  let document: PdfJsDocument | null = null;
   try {
-    document = await task.promise;
+    const document = await task.promise;
     if (document.numPages > MAX_PDF_PAGES) throw new Error(`ملف PDF يتجاوز الحد المسموح: ${MAX_PDF_PAGES} صفحة.`);
     const pages: string[] = [];
     let totalChars = 0;
@@ -168,6 +171,9 @@ export async function extractPdfText(file: File, onProgress?: ProgressHandler): 
     if (/password|encrypted/i.test(message)) throw new Error("ملفات PDF المحمية بكلمة مرور غير مدعومة حالياً.");
     throw error;
   } finally {
-    if (document) await document.destroy().catch(() => undefined);
+    // PDF.js owns the worker and document lifecycle through the loading task.
+    // Destroying the resolved document is not a public PDF.js API and can throw
+    // after OCR has completed, turning a successful extraction into a failure.
+    await task.destroy().catch(() => undefined);
   }
 }
