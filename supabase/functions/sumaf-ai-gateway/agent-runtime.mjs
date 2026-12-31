@@ -1,12 +1,30 @@
 export function classifyRequestIntent(input) {
   const text = String(input ?? "").trim().toLowerCase();
   if (!text) return "conversation";
-  if (/(?:\b(?:deploy|hosting|release|publish)\b|(?:^|[^\p{L}])(?:انشر|نشر)(?=$|[^\p{L}])|استضافة|إطلاق)/iu.test(text)) return "deployment";
-  if (/(?:\b(?:sql|database|postgres|postgresql|schema|migration|query|table|rls)\b|قاعدة بيانات|قواعد البيانات|استعلام|ترحيل|مخطط قاعدة|جدول|سياسة rls)/i.test(text)) return "database";
-  if (/(?:\b(?:debug|fix|refactor|edit|modify|insert|remove|delete|code|coding|test|tests|testing|patch)\b|إصلاح|تصحيح|تعديل|أضف|اضف|احذف|حذف|إدراج|أدرج|كود|اختبار|عدّل|عدل)/i.test(text)) return "code";
-  if (/(?:\b(?:research|search|investigate|compare|latest|current|sources)\b|بحث|ابحث|تحقق|قارن|مصادر|آخر تحديث|أحدث)/i.test(text)) return "research";
-  if (/(?:\b(?:project|website|application|app|create|generate|build)\b|مشروع|موقع|تطبيق|أنشئ|انشئ|إنشاء|اصنع|بناء|ابني|ابنِ|برمج|طوّر|طور)/i.test(text)) return "project";
+
+  // Treat deployment as an explicit action on an application or release.
+  // The Arabic noun "النشر" also appears in ordinary research requests
+  // (for example, "تاريخ النشر"), so a bare "نشر" must not trigger DevOps.
+  const deploymentIntent =
+    /\b(?:deploy|redeploy|release)\b|\bpublish\s+(?:the\s+)?(?:app|application|site|website|project|build|service)\b|(?:^|[^\p{L}])(?:انشر|انشروا|نشر)\s+(?:هذا\s+)?(?:التطبيق|الموقع|النظام|المشروع|الإصدار|النسخة|الخدمة)(?=$|[^\p{L}])|(?:^|[^\p{L}])(?:ارفع|رفع)\s+(?:التطبيق|الموقع|النظام|المشروع)\s+(?:إلى|على)\s+الإنتاج(?=$|[^\p{L}])|(?:^|[^\p{L}])(?:أطلق|اطلق|إطلاق)\s+(?:التطبيق|الموقع|النظام|الإصدار)(?=$|[^\p{L}])/iu.test(text);
+  if (deploymentIntent) return "deployment";
+
+  // Explicit web/research requests take precedence over technical terms
+  // appearing inside the subject being researched.
+  if (/(?:\b(?:research|search|investigate|compare|latest|current|sources)\b|بحث|ابحث|فتش|استقص|تحقق|قارن|مصادر|آخر تحديث|أحدث)/iu.test(text)) return "research";
+
+  if (/(?:\b(?:sql|database|postgres|postgresql|schema|migration|query|table|rls)\b|قاعدة بيانات|قواعد البيانات|استعلام|ترحيل|مخطط قاعدة|جدول|سياسة rls)/iu.test(text)) return "database";
+  if (/(?:\b(?:debug|fix|refactor|edit|modify|insert|remove|delete|code|coding|test|tests|testing|patch)\b|إصلاح|تصحيح|تعديل|أضف|اضف|احذف|حذف|إدراج|أدرج|كود|اختبار|عدّل|عدل)/iu.test(text)) return "code";
+  if (/(?:\b(?:project|website|application|app|create|generate|build)\b|مشروع|موقع|تطبيق|أنشئ|انشئ|إنشاء|اصنع|بناء|ابني|ابنِ|برمج|طوّر|طور)/iu.test(text)) return "project";
   return "conversation";
+}
+
+export function isInferenceRoutePath(pathname) {
+  const segments = String(pathname ?? "").split("/").filter(Boolean);
+  const last = segments.at(-1) ?? "";
+  // Accept both the explicit /inference endpoint and the function root for
+  // clients still configured against the original gateway URL.
+  return last === "inference" || last === "sumaf-ai-gateway" || segments.length === 0;
 }
 
 export function agentTypeForIntent(intent) {
