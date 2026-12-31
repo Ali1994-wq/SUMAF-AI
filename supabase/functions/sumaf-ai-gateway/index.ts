@@ -845,7 +845,7 @@ async function handleGatewayRequest(req:Request,emit?:((event:Record<string,unkn
       const query=typeof args.query==="string"?args.query.trim().slice(0,240):"";if(!query)throw new Error("SEARCH_QUERY_REQUIRED");
       const found=await searchPublicWeb(query,8);
       result={ok:true,query,results:found.results,result_count:found.results.length,provider:found.provider};status="succeeded";
-     }}else if(fn==="map_lookup"){
+     }else if(fn==="map_lookup"){
       const place=typeof args.place==="string"?args.place.trim().slice(0,180):"";if(!place)throw new Error("PLACE_REQUIRED");
       const res=await fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q="+encodeURIComponent(place),{headers:{"User-Agent":"SUMAF-AI/1.0 map lookup","Accept":"application/json"},signal:AbortSignal.timeout(12000)});
       if(!res.ok)throw new Error("GEOCODER_HTTP_"+res.status);const rows=await res.json(),hit=Array.isArray(rows)?rows[0]:null;
