@@ -258,7 +258,7 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(source, /project_id:null/);
   assert.match(source, /conversationRestoreStartedRef\.current/);
   assert.match(source, /async function startVoiceRecording\(\)/);
-  assert.match(source, /conversationId!==expectedConversationId/);
+  assert.match(source, /conversationId!==voiceConversationIdRef\.current/);
   assert.match(source, /voiceConversationIdRef\.current=conversationId/);
   assert.match(source, /voiceConversationIdRef\.current=conversationId/);
   assert.match(source, /if\(isVoice\)speakAssistantReply\(assistantReply\)/);
