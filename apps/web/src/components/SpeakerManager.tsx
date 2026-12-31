@@ -41,7 +41,8 @@ export default function SpeakerManager({userId}:{userId:string}){
   setBusy(true);setNotice("");setConnected(false);
   try{
    const health=await fetch(base+"/health",{method:"GET"});
-   if(!health.ok)throw new Error("محرك الصوت غير جاهز (HTTP "+health.status+").");\n   const healthData=await health.json().catch(()=>({}));
+   if(!health.ok)throw new Error("محرك الصوت غير جاهز (HTTP "+health.status+").");
+   const healthData=await health.json().catch(()=>({}));
    const data=await request("/v1/speakers");
    setSpeakers(Array.isArray(data.speakers)?data.speakers:[]);
    setConnected(true);sessionStorage.setItem(KEY,base);
