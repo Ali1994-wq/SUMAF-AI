@@ -497,6 +497,8 @@ jobs:
           python -m pip install -r services/local-voice/requirements.txt httpx==0.28.1
       - name: Compile local voice engine
         run: python -m py_compile services/local-voice/app.py services/local-voice/test_local_voice.py
-      - name: Validate Android Termux installer syntax\n        run: bash -n services/local-voice/install-android-termux.sh\n      - name: Test local voice authentication, PNA and encrypted speaker storage
+      - name: Validate Android Termux installer syntax
+        run: bash -n services/local-voice/install-android-termux.sh
+      - name: Test local voice authentication, PNA and encrypted speaker storage
         working-directory: services/local-voice
         run: python -m unittest -v test_local_voice.py
