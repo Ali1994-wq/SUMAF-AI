@@ -172,7 +172,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self._auth(): return self._send(401,{"error":"LOCAL_AUTH_REQUIRED"})
         path=urlparse(self.path).path
         if path=="/health":
-            checks={"ffmpeg":shutil.which(FFMPEG) is not None,"comfyui":False,"ollama":False,"workflow":WORKFLOW.exists(),"piper":shutil.which(PIPER) is not None and bool(PIPER_MODEL)}
+            checks={"ffmpeg":shutil.which(FFMPEG) is not None,"comfyui":False,"ollama":False,"workflow":WORKFLOW.exists(),"piper":shutil.which(PIPER) is not None and bool(PIPER_MODEL),"musicgen":bool(MUSICGEN_COMMAND)}
             for key,url in (("comfyui",COMFY+"/system_stats"),("ollama",OLLAMA+"/api/tags")):
                 try: call_json(url,timeout=3);checks[key]=True
                 except Exception: pass
