@@ -702,12 +702,13 @@ async function handleGatewayRequest(req:Request,emit?:((event:Record<string,unkn
   }
   const hasImageInput=messages.some(m=>m.role==="user"&&Array.isArray(m.content)&&m.content.some((part:any)=>part?.type==="image_url"));
   const explicitProjectListRequest=/(?:\b(?:list|show|display)\b.{0,50}\b(?:my\s+)?projects?\b|(?:اعرض|أعرض|عرض|قائمة|اظهر|أظهر).{0,45}(?:مشاريعي|المشاريع|المشروعات))/iu.test(requestText);
-  const projectOperationIntent=/(?:\\b(?:create|build|develop|implement|generate|modify|update|fix|debug|edit|inspect|review|audit)\\b.{0,80}\\b(?:project|repo|code|file)\\b|(?:أنشئ|انشئ|إنشاء|ابني|ابنِ|برمج|طوّر|طور|عدّل|عدل|أصلح|اصلح|افحص|راجع|حلل|حلّل).{0,80}(?:مشروع|المشروع|المستودع|الكود|الملفات))/iu.test(requestText);
+  const projectOperationIntent=/(?:\b(?:create|build|develop|implement|generate|modify|update|fix|debug|edit|inspect|review|audit)\b.{0,80}\b(?:project|repo|code|file)\b|(?:أنشئ|انشئ|إنشاء|ابني|ابنِ|برمج|طوّر|طور|عدّل|عدل|أصلح|اصلح|افحص|راجع|حلل|حلّل).{0,80}(?:مشروع|المشروع|المستودع|الكود|الملفات))/iu.test(requestText);
   const projectScopedRequest=Boolean(requestedProjectId)||projectOperationIntent||["code","database","deployment"].includes(requestIntent);
-  const complexRequest=hasImageInput||requestIntent!=="conversation"||requestText.length>1800;
+  const deepAnswerIntent=requestIntent==="research"||/(?:ما الفرق|ما هو|ما هي|كيف يعمل|كيف تعمل|اشرح|بالتفصيل|حلل|قارن|لماذا|what is|how does|how do|explain|compare|why|pros and cons)/iu.test(requestText);
+  const complexRequest=hasImageInput||deepAnswerIntent||requestText.length>1800;
   if(providerName==="openrouter")modelForRequest=complexRequest?advancedModel:fastModel;
   const configuredEffort=typeof modelMetrics.reasoning_effort==="string"?modelMetrics.reasoning_effort:"high";
-  const reasoningEffort=requestIntent==="research"?"high":complexRequest?configuredEffort:"medium";
+  const reasoningEffort=deepAnswerIntent?"high":complexRequest?configuredEffort:"medium";
   const systemPrompt=[
    agent?.system_prompt?String(agent.system_prompt).slice(0,8000):"",
    "You are SUMAF AI, a capable general-purpose conversational and execution assistant. First understand what the user is asking now, then answer or act. Do not force every message into project creation, coding, or a task workflow.",
