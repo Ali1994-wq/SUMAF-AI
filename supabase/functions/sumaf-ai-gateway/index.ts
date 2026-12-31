@@ -124,6 +124,42 @@ async function fetchModelCompletion(endpoint:string,apiKey:string,requestBody:Re
  return emit ? await collectProviderStream(upstream,emit) : upstream;
 }
 
+
+async function searchPublicWeb(query:string,limit:number){
+ const decode=(value:string)=>value.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g,"$1").replace(/<[^>]*>/g," ").replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&#x27;|&#39;/g,"'").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&nbsp;/g," ").replace(/\s+/g," ").trim();
+ const results:Array<{title:string;url:string;snippet:string;published_at?:string}>=[];
+ let provider="DuckDuckGo",primaryError="";
+ try{
+  const response=await fetch("https://html.duckduckgo.com/html/?q="+encodeURIComponent(query),{headers:{"User-Agent":"Mozilla/5.0 (compatible; SUMAF-AI/1.0)","Accept":"text/html"},signal:AbortSignal.timeout(12000)});
+  if(!response.ok)throw new Error("HTTP_"+response.status);
+  const html=await response.text(),re=/<a\b[^>]*class=["'][^"']*result__a[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+  for(const match of html.matchAll(re)){
+   const url=decode(match[1]),title=decode(match[2]);if(!/^https?:\/\//i.test(url)||!title)continue;
+   const next=html.indexOf("result__a",match.index!+match[0].length),block=html.slice(match.index!,next>0?next:match.index!+3000);
+   const snippetMatch=block.match(/class=["'][^"']*result__snippet[^"']*["'][^>]*>([\s\S]*?)<\/(?:a|div)>/i);
+   results.push({title,url,snippet:snippetMatch?decode(snippetMatch[1]):""});
+   if(results.length>=limit)break;
+  }
+ }catch(error){primaryError=error instanceof Error?error.message:"DUCKDUCKGO_FAILED";}
+ if(results.length===0||results.every(item=>!item.snippet)){
+  try{
+   const response=await fetch("https://www.bing.com/search?format=rss&q="+encodeURIComponent(query),{headers:{"User-Agent":"Mozilla/5.0 (compatible; SUMAF-AI/1.0)","Accept":"application/rss+xml, application/xml, text/xml"},signal:AbortSignal.timeout(12000)});
+   if(!response.ok)throw new Error("HTTP_"+response.status);
+   const xml=await response.text(),items=xml.match(/<item\b[\s\S]*?<\/item>/gi)||[],bing:Array<{title:string;url:string;snippet:string;published_at?:string}>=[];
+   for(const item of items){
+    const titleMatch=item.match(/<title>([\s\S]*?)<\/title>/i),linkMatch=item.match(/<link>([\s\S]*?)<\/link>/i),dateMatch=item.match(/<pubDate>([\s\S]*?)<\/pubDate>/i),descMatch=item.match(/<description>([\s\S]*?)<\/description>/i);
+    const title=titleMatch?decode(titleMatch[1]):"",url=linkMatch?decode(linkMatch[1]):"";
+    if(/^https?:\/\//i.test(url)&&title)bing.push({title,url,snippet:descMatch?decode(descMatch[1]):"",...(dateMatch?{published_at:decode(dateMatch[1])}:{})});
+    if(bing.length>=limit)break;
+   }
+   if(results.length===0){results.push(...bing);provider="Bing RSS";}
+   else if(bing.length){for(const item of bing){if(!results.some(existing=>existing.url===item.url))results.push(item);}provider="DuckDuckGo + Bing RSS";}
+  }catch(error){if(results.length===0)throw new Error("SEARCH_PROVIDERS_FAILED: DuckDuckGo="+(primaryError||"ZERO_RESULTS")+", BingRSS="+(error instanceof Error?error.message:"FAILED"));}
+ }
+ if(results.length===0)throw new Error("SEARCH_NO_RESULTS");
+ return {provider,results:results.slice(0,limit)};
+}
+
 async function handleGatewayRequest(req:Request,emit?:((event:Record<string,unknown>)=>void),streamAbort?:AbortSignal){
  if(req.method==="OPTIONS")return new Response("ok",{headers:cors});
  const parts=new URL(req.url).pathname.split("/").filter(Boolean);
@@ -274,6 +310,21 @@ async function handleGatewayRequest(req:Request,emit?:((event:Record<string,unkn
  if(workspaceError||!workspace)return json(503,{ok:false,code:"WORKSPACE_NOT_READY"});
  const {data:membership,error:membershipError}=await admin.schema("sumaf_ai").from("memberships").select("role,status").eq("user_id",userData.user.id).eq("workspace_id",workspace.id).eq("status","active").maybeSingle();
  if(membershipError||!membership)return json(403,{ok:false,code:"SUMAF_WORKSPACE_MEMBERSHIP_REQUIRED"});
+
+
+ if(req.method==="POST"&&parent==="v1"&&route==="search"){
+  const started=Date.now();let body:Record<string,unknown>;
+  try{const raw=await req.text();if(raw.length>12000)return json(413,{ok:false,code:"SEARCH_REQUEST_TOO_LARGE"});body=JSON.parse(raw);}catch{return json(400,{ok:false,code:"INVALID_JSON"});}
+  const query=typeof body.query==="string"?body.query.trim().slice(0,240):"";
+  const limit=Number.isInteger(body.limit)?Math.max(1,Math.min(Number(body.limit),8)):5;
+  if(query.length<3)return json(422,{ok:false,code:"SEARCH_QUERY_REQUIRED"});
+  try{
+   const found=await searchPublicWeb(query,limit),traceId=crypto.randomUUID();
+   const {error:auditError}=await admin.schema("sumaf_ai").from("tool_invocations").insert({workspace_id:workspace.id,user_id:userData.user.id,trace_id:traceId,tool_name:"web_search",status:"succeeded",input:{query,limit},result:{provider:found.provider,result_count:found.results.length},latency_ms:Date.now()-started});
+   if(auditError)console.error("WEB_SEARCH_AUDIT_FAILED",auditError.code);
+   return json(200,{ok:true,search:{query,provider:found.provider,results:found.results},traceId});
+  }catch(error){return json(502,{ok:false,code:"WEB_SEARCH_FAILED",message:String((error as Error)?.message??"Search failed").slice(0,200)});}
+ }
 
  const isAdmin=["owner","admin"].includes(membership.role);
  // Owner/admin-only one-time worker credential provisioning. The raw token is returned once and never stored.
@@ -792,24 +843,8 @@ async function handleGatewayRequest(req:Request,emit?:((event:Record<string,unkn
     try{
      if(fn==="web_search"){
       const query=typeof args.query==="string"?args.query.trim().slice(0,240):"";if(!query)throw new Error("SEARCH_QUERY_REQUIRED");
-      const decode=(s:string)=>s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g,"$1").replace(/<[^>]*>/g," ").replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&#x27;|&#39;/g,"'").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&nbsp;/g," ").replace(/\s+/g," ").trim();
-      const results:Array<Record<string,string>>=[];
-      let provider="DuckDuckGo",primaryError="";
-      try{
-       const res=await fetch("https://html.duckduckgo.com/html/?q="+encodeURIComponent(query),{headers:{"User-Agent":"Mozilla/5.0 (compatible; SUMAF-AI/1.0)","Accept":"text/html"},signal:AbortSignal.timeout(12000)});
-       if(!res.ok)throw new Error("HTTP_"+res.status);
-       const html=await res.text(),re=/<a\b[^>]*class=["'][^"']*result__a[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
-       for(const m of html.matchAll(re)){const url=decode(m[1]),title=decode(m[2]);if(/^https?:\/\//i.test(url)&&title)results.push({title,url});if(results.length>=8)break;}
-      }catch(error){primaryError=error instanceof Error?error.message:"DUCKDUCKGO_FAILED";}
-      if(results.length===0){
-       provider="Bing RSS";
-       const res=await fetch("https://www.bing.com/search?format=rss&q="+encodeURIComponent(query),{headers:{"User-Agent":"Mozilla/5.0 (compatible; SUMAF-AI/1.0)","Accept":"application/rss+xml, application/xml, text/xml"},signal:AbortSignal.timeout(12000)});
-       if(!res.ok)throw new Error("SEARCH_PROVIDERS_FAILED: DuckDuckGo="+(primaryError||"ZERO_RESULTS")+", BingRSS=HTTP_"+res.status);
-       const xml=await res.text(),items=xml.match(/<item\b[\s\S]*?<\/item>/gi)||[];
-       for(const item of items){const titleMatch=item.match(/<title>([\s\S]*?)<\/title>/i),linkMatch=item.match(/<link>([\s\S]*?)<\/link>/i),dateMatch=item.match(/<pubDate>([\s\S]*?)<\/pubDate>/i),descMatch=item.match(/<description>([\s\S]*?)<\/description>/i);const title=titleMatch?decode(titleMatch[1]):"",url=linkMatch?decode(linkMatch[1]):"";if(/^https?:\/\//i.test(url)&&title)results.push({title,url,...(dateMatch?{published_at:decode(dateMatch[1])}:{}),...(descMatch?{snippet:decode(descMatch[1])}:{})});if(results.length>=8)break;}
-      }
-      if(results.length===0)throw new Error("SEARCH_NO_RESULTS: DuckDuckGo="+(primaryError||"ZERO_RESULTS")+", BingRSS=ZERO_RESULTS");
-      result={ok:true,query,results:results.slice(0,8),result_count:Math.min(results.length,8),provider};status="succeeded";
+      const found=await searchPublicWeb(query,8);
+      result={ok:true,query,results:found.results,result_count:found.results.length,provider:found.provider};status="succeeded";
      }else if(fn==="map_lookup"){
       const place=typeof args.place==="string"?args.place.trim().slice(0,180):"";if(!place)throw new Error("PLACE_REQUIRED");
       const res=await fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q="+encodeURIComponent(place),{headers:{"User-Agent":"SUMAF-AI/1.0 map lookup","Accept":"application/json"},signal:AbortSignal.timeout(12000)});

@@ -23,7 +23,7 @@ The selected workflow must accept a reference image input to preserve visual con
 2. Pull a local instruction model, e.g. `ollama pull qwen2.5:7b`.
 3. Install a ComfyUI video workflow and its required models. Export its API-format JSON graph as `workflow.template.json` in this directory and replace node inputs with the placeholders above.
 4. Copy `.env.example` values into your shell environment, then run `python server.py`.
-5. Check `GET /health`. The service reports each missing local dependency. It only reports ready when Ollama, ComfyUI, FFmpeg, Piper and the workflow template are available.
+5. Check `GET /health`. The service reports each missing local dependency. It only reports ready when Ollama, ComfyUI, FFmpeg, Piper, MusicGen and the workflow template are available.
 
 ## API
 
