@@ -254,7 +254,7 @@ test("studio writes and deletes are persisted then reloaded before success is re
   const { readFileSync } = await import("node:fs");
   const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
   const start = app.indexOf("async function applyStudioRequest");
-  const end = app.indexOf("async function transcribeVoice", start);
+  const end = app.indexOf("async function startVoiceRecording", start);
   const studio = app.slice(start, end);
   assert.ok(start >= 0 && end > start);
   assert.match(studio, /project_files"\)\.update\(base\)/);
