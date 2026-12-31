@@ -32,7 +32,7 @@ export default function SpeakerManager({userId}:{userId:string}){
    return body;
   }catch(error){
    if(error instanceof Error&&error.name==="AbortError")throw new Error("انتهت مهلة الاتصال بمحرك الصوت المحلي.");
-   if(error instanceof TypeError)throw new Error("تعذر الوصول إلى المحرك. تحقق من تشغيله، وعنوانه، وإعداد VOICE_CORS_ORIGINS والسماح باتصال localhost من المتصفح.");
+   if(error instanceof TypeError)throw new Error("تعذر الوصول إلى محرك Android المحلي. تأكد من تشغيل خدمة الصوت في Termux، واستخدم http://127.0.0.1:8788، واسمح للمتصفح بالوصول إلى الشبكة المحلية عند ظهور طلب الإذن. تأكد أيضاً من تحديث المحرك إلى إصدار يدعم Private Network Access.");
    throw error;
   }finally{window.clearTimeout(timeout);}
  }
@@ -41,11 +41,11 @@ export default function SpeakerManager({userId}:{userId:string}){
   setBusy(true);setNotice("");setConnected(false);
   try{
    const health=await fetch(base+"/health",{method:"GET"});
-   if(!health.ok)throw new Error("محرك الصوت غير جاهز (HTTP "+health.status+").");
+   if(!health.ok)throw new Error("محرك الصوت غير جاهز (HTTP "+health.status+").");\n   const healthData=await health.json().catch(()=>({}));
    const data=await request("/v1/speakers");
    setSpeakers(Array.isArray(data.speakers)?data.speakers:[]);
    setConnected(true);sessionStorage.setItem(KEY,base);
-   setNotice("اتصلت القناة الموحدة بالمحرك، وتم تحميل "+(data.speakers?.length||0)+" بصمة.");
+   setNotice("متصل بالمحرك المحلي على Android ("+(healthData.engine||"voice engine")+"). تم تحميل "+(data.speakers?.length||0)+" بصمة محفوظة.");
   }catch(e){setNotice(e instanceof Error?e.message:"تعذر الاتصال بمحرك الصوت.");}
   finally{setBusy(false);}
  }
