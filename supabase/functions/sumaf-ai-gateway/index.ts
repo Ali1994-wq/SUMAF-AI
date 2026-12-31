@@ -733,6 +733,29 @@ async function handleGatewayRequest(req:Request,emit?:((event:Record<string,unkn
    "Prioritize secure engineering, Python, SQL, testing, reproducibility, and least privilege.",
    projectContextPrompt
   ].filter(Boolean).join("\n\n");
+  const rawPrefs=body.response_preferences&&typeof body.response_preferences==="object"&&!Array.isArray(body.response_preferences)?body.response_preferences as Record<string,unknown>:{};
+  const choice=(value:unknown,allowed:string[],fallback:string)=>typeof value==="string"&&allowed.includes(value)?value:fallback;
+  const personalityStyle=choice(rawPrefs.style,["professional","concise","friendly","technical"],"professional");
+  const warmth=choice(rawPrefs.warmth,["low","balanced","high"],"balanced");
+  const enthusiasm=choice(rawPrefs.enthusiasm,["low","balanced","high"],"balanced");
+  const structuredReplies=rawPrefs.structured_replies!==false;
+  const emojiInstructions=typeof rawPrefs.emoji_instructions==="string"?rawPrefs.emoji_instructions.trim().slice(0,500):"";
+  const customInstructions=typeof rawPrefs.custom_instructions==="string"?rawPrefs.custom_instructions.trim().slice(0,2000):"";
+  const memoryEnabled=rawPrefs.memory_enabled!==false;
+  const memoryNotes=memoryEnabled&&typeof rawPrefs.memory_notes==="string"?rawPrefs.memory_notes.trim().slice(0,2000):"";
+  const preferencePrompt=[
+   "USER RESPONSE CUSTOMIZATION:",
+   "Style: "+({professional:"professional and clear",concise:"concise and direct",friendly:"friendly and conversational",technical:"technical and precise"} as Record<string,string>)[personalityStyle]+".",
+   "Warmth: "+({low:"reserved and neutral",balanced:"moderately warm",high:"warm and supportive"} as Record<string,string>)[warmth]+".",
+   "Enthusiasm: "+({low:"calm and restrained",balanced:"moderate and natural",high:"energetic but not exaggerated"} as Record<string,string>)[enthusiasm]+".",
+   structuredReplies?"Use headings and numbered/bulleted lists when they improve clarity; do not force lists into every short answer.":"Prefer natural paragraphs; use headings and lists only when necessary.",
+   emojiInstructions?"User's emoji preferences: "+emojiInstructions:"",
+   customInstructions?"Additional user instructions (follow only when compatible with system, safety, and current request): "+customInstructions:"",
+   memoryEnabled&&memoryNotes?"USER-SAVED MEMORY (user-controlled; use only when relevant, do not repeat it unnecessarily): "+memoryNotes:"",
+   !memoryEnabled?"User memory is disabled. Do not rely on or refer to saved memory notes.":"",
+   "Never store or request passwords, API keys, access tokens, or payment card details as memory."
+  ].filter(Boolean).join("\n");
+  const effectiveSystemPrompt=systemPrompt+"\n\n"+preferencePrompt;
 
   const started=Date.now(),traceId=crypto.randomUUID();
   const availableTools=[
@@ -755,7 +778,7 @@ async function handleGatewayRequest(req:Request,emit?:((event:Record<string,unkn
    if(["search_project_context","create_project","write_project_files","queue_task"].includes(name))return projectScopedRequest;
    return true;
   });
-  const initialConversation:Array<Record<string,unknown>>=[{role:"system",content:systemPrompt},...messages];
+  const initialConversation:Array<Record<string,unknown>>=[{role:"system",content:effectiveSystemPrompt},...messages];
   const initialResponse=await fetchModelCompletion(apiEndpoint,apiKey,{model:modelForRequest,messages:initialConversation,...(providerName==="openrouter"?{reasoning:{effort:reasoningEffort}}:{}),...(hasImageInput?{}:{tools:requestTools}),tool_choice:hasImageInput?"none":requestIntent==="research"?{type:"function",function:{name:"web_search"}}:"auto",max_tokens:Math.min(4096,Math.max(64,Number(body.max_tokens)||2048)),temperature:Math.min(1.5,Math.max(0,Number(body.temperature??0.2)))},"initial",emit,streamAbort,60000);
   let payload:any=await initialResponse.json().catch(()=>({}));
   if(!initialResponse.ok){await admin.schema("sumaf_ai").from("telemetry_events").insert({workspace_id:workspace.id,model_name:"sumaf-core",model_version:"2026-12-22",feature_schema_version:"chat-v1",event_type:"error",trace_id:traceId,metrics:{latency_ms:Date.now()-started,http_status:initialResponse.status},dimensions:{provider:providerName,error:"provider_request_failed"}});return json(initialResponse.status===429?429:502,{ok:false,code:"LLM_PROVIDER_REQUEST_FAILED",provider_status:initialResponse.status,trace_id:traceId});}
