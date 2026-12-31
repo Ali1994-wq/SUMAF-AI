@@ -264,7 +264,7 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(gateway, /STRICT PROJECT MEMORY ISOLATION/);
   assert.match(gateway, /const requestTools=availableTools\.filter/);
   assert.match(gateway, /explicitProjectListRequest/);
-  assert.match(gateway, /requestIntent==="research"\?"high"/);
+    assert.match(gateway, /deepAnswerIntent\?"high"/);
   assert.match(gateway, /results\.slice\(0,8\)/);
   assert.match(gateway, /reasoning:\{effort:"low"\}/);
   assert.match(gateway, /empty_text_after_recovery/);
