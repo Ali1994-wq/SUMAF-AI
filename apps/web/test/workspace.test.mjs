@@ -18,7 +18,8 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(source, /المحادثة/);
   assert.match(source, /\/inference/);
   assert.match(source, /searchIntent/);
-  assert.match(source, /searchWeb\(activeToken,workspaceId,text,6\)/);
+  assert.doesNotMatch(source, /searchWeb\(activeToken,workspaceId,text,6\)/);
+  assert.match(source, /LIVE WEB RESEARCH REQUIRED: Call the web_search tool now/);
   assert.match(source, /const activeSession=await ensureFreshSession\(\);setSession\(activeSession\);const activeToken=activeSession\.access_token/);
   assert.match(source, /sendLockRef\.current=true/);
   assert.match(source, /chatProgress,setChatProgress/);
@@ -37,6 +38,7 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(providerStream, /type: "token"/);
   assert.match(providerStream, /tool_calls/);
   assert.match(gateway, /collectProviderStream\(upstream,emit\)/);
+  assert.match(gateway, /tool_choice:requestIntent==="research"\?\{type:"function",function:\{name:"web_search"\}\}:"auto"/);
 
   assert.ok(api.includes('type: "token"'));
   assert.ok(gateway.includes("fetchModelCompletion"));
