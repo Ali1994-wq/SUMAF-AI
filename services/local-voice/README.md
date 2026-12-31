@@ -15,7 +15,7 @@ Every `/v1/*` request requires `Authorization: Bearer $VOICE_SERVICE_TOKEN` and 
 
 - `GET /health`
 - `GET /v1/speakers`
-- `POST /v1/speakers` multipart: `name`, `speaker_type` (`owner` or `person`), `consent=true`, and 2-8 audio files in `samples`.
+- `POST /v1/speakers` multipart: `name`, `speaker_type` (`owner` or `person`), `consent=true`, and 1-8 audio files in `samples`.
 - `POST /v1/identify` multipart audio file field `audio`.
 - `POST /v1/diarize` multipart audio file field `audio`.
 - `DELETE /v1/speakers/{id}`
