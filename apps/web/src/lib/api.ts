@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { readInferenceStream } from "./inference-stream.mjs";
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
@@ -96,42 +97,11 @@ export async function streamInference(
       onEvent({ type: "done", data: payload, reply: payload.reply || "" });
       return payload;
     }
-    if (!response.body) throw new Error("خدمة البث لم تُرجع محتوى قابلاً للقراءة.");
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-    const completed: { value: InferenceResponse | null } = { value: null };
-    const consume = (line: string) => {
-      if (!line.startsWith("data:")) return;
-      const raw = line.slice(5).trim();
-      if (!raw) return;
-      let event: InferenceStreamEvent;
-      try { event = JSON.parse(raw) as InferenceStreamEvent; } catch { return; }
-      onEvent(event);
-      if (event.type === "done") completed.value = { ...(event.data as InferenceResponse), reply: event.reply };
-      if (event.type === "error") {
-        const payload = event.error || {};
-        const code = String(payload.code || payload.error?.code || "");
-        throw new Error(messages[code] || payload.message || code || "تعذر إكمال بث الاستدلال.");
-      }
+    const resolveStreamError = (payload: any) => {
+      const code = String(payload?.code || payload?.error?.code || "");
+      return messages[code] || payload?.message || code || "تعذر إكمال بث الاستدلال.";
     };
-    try {
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split(/\r?\n/);
-        buffer = lines.pop() || "";
-        for (const line of lines) consume(line);
-      }
-      buffer += decoder.decode();
-      if (buffer.trim()) consume(buffer.trim());
-    } catch (error) {
-      await reader.cancel().catch(() => {});
-      throw error;
-    }
-    if (!completed.value) throw new Error("انتهى اتصال البث دون حدث اكتمال صالح.");
-    return completed.value;
+    return await readInferenceStream<InferenceResponse>(response, onEvent, resolveStreamError);
   } catch (error: any) {
     if (error?.name === "AbortError") throw new Error("انتهت مهلة الاتصال بخدمة SUMAF AI بعد 120 ثانية.");
     throw error;
