@@ -481,3 +481,22 @@ jobs:
             if exists (select 1 from sumaf_ai.project_file_index where file_id='00000000-0000-4000-8000-000000000004') then raise exception 'deleted file index was not removed'; end if;
           end $$;
           SQL
+  local-speaker-engine-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install audio system libraries
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg libsndfile1
+      - name: Install CPU-only local voice dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.5.1+cpu
+          python -m pip install -r services/local-voice/requirements.txt
+      - name: Compile local voice engine
+        run: python -m py_compile services/local-voice/app.py services/local-voice/test_local_voice.py
+      - name: Test local voice authentication and encrypted speaker storage
+        working-directory: services/local-voice
+        run: python -m unittest -v test_local_voice.py
