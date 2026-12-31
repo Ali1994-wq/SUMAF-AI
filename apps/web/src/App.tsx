@@ -38,7 +38,7 @@ function renderMessageText(value:string):ReactNode{
     }
     if(/^\s*([-*_]\s*){3,}$/.test(line)){blocks.push(<hr key={id}/>);i++;continue;}
     const heading=line.match(/^(#{1,6})\s+(.+)$/);
-    if(heading){const level=Math.min(6,heading[1].length);blocks.push(createElement("h"+level,{key:id,className:"md-heading"},renderInlineMarkdown(heading[2])));i++;continue;}
+    if(heading){const level=Math.min(6,(heading[1]??"#").length);blocks.push(createElement("h"+level,{key:id,className:"md-heading"},renderInlineMarkdown(heading[2]??"")));i++;continue;}
     if(/^\s*\|/.test(line)&&i+1<lines.length&&/^\s*\|?[\s:|-]+\|?\s*$/.test(at(i+1))){
       const cells=(row:string)=>row.trim().replace(/^\||\|$/g,"").split("|").map(cell=>cell.trim());
       const headers=cells(line);i+=2;const rows:string[][]=[];
