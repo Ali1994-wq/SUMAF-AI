@@ -374,3 +374,19 @@ test("gateway automatically routes complex work to the advanced model with deepe
   assert.match(gateway, /modelForRequest=complexRequest\?advancedModel:fastModel/);
   assert.match(gateway, /reasoning:\{effort:reasoningEffort\}/);
 });
+
+
+test("customization and memory preferences are persisted and sent to inference", async () => {
+  const source = await readFile(new URL("../src/App.tsx", import.meta.url), "utf8");
+  assert.match(source, /personalityStyle:"professional"/);
+  assert.match(source, /memoryEnabled:true/);
+  assert.match(source, /تخصيص الشخصية وطريقة الرد/);
+  assert.match(source, /تعليمات مخصصة للرموز التعبيرية/);
+  assert.match(source, /معلومات محفوظة لاستخدامها عند الحاجة/);
+  assert.match(source, /response_preferences:responsePreferences\(preferences\)/);
+  assert.match(source, /menuSection==="wallet"/);
+  const gateway = await readFile(new URL("../../../supabase/functions/sumaf-ai-gateway/index.ts", import.meta.url), "utf8");
+  assert.match(gateway, /effectiveSystemPrompt/);
+  assert.match(gateway, /USER-SAVED MEMORY/);
+  assert.match(gateway, /emoji_instructions/);
+});
