@@ -4,7 +4,7 @@ set -euo pipefail
 echo "Preparing the local SUMAF voice engine on Android..."
 pkg update -y
 pkg install -y proot-distro curl
-if ! proot-distro list | grep -q 'ubuntu'; then
+if ! proot-distro login ubuntu -- true >/dev/null 2>&1; then
   proot-distro install ubuntu
 fi
 
