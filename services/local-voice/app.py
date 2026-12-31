@@ -79,7 +79,7 @@ async def read_audio(upload: UploadFile):
         if sr!=16000: audio=librosa.resample(audio,orig_sr=sr,target_sr=16000)
         if len(audio)<16000: raise ValueError("At least one second of audio is required")
         if len(audio)>16000*180: raise ValueError("Audio longer than 3 minutes")
-        return preprocess_wav(audio,sr=16000)
+        return preprocess_wav(audio,source_sr=16000)
     except Exception as exc: raise HTTPException(400,"Unsupported or invalid audio: "+str(exc))
 
 def embedding(audio):
