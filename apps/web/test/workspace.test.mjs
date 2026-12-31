@@ -6,6 +6,7 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   const source = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
   const api = readFileSync(new URL("../src/lib/api.ts", import.meta.url), "utf8");
   const styles = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
+  const localVideoStudio = readFileSync(new URL("../src/components/LocalVideoStudio.tsx", import.meta.url), "utf8");
   const pdfHelper = readFileSync(new URL("../src/lib/pdf-text.ts", import.meta.url), "utf8");
   const gateway = readFileSync(new URL("../../../supabase/functions/sumaf-ai-gateway/index.ts", import.meta.url), "utf8");
   const termuxWorker = readFileSync(new URL("../../termux-worker/worker.py", import.meta.url), "utf8");
@@ -218,6 +219,15 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(source, /imageSearchIntent/);
   assert.match(source, /generateImage\(activeToken,workspaceId,projectId,text,true\)/);
   assert.match(source, /LocalVideoStudio/);
+  assert.match(source, /token={session\\?\\.access_token/);
+  assert.match(localVideoStudio, /searchWeb\\(token,workspaceId/);
+  assert.match(localVideoStudio, /Runway Dev/);
+  assert.match(localVideoStudio, /fal.ai/);
+  assert.match(localVideoStudio, /Replicate/);
+  assert.match(localVideoStudio, /Wan 2.2/);
+  assert.match(localVideoStudio, /LTX-2.5/);
+  assert.match(localVideoStudio, /ComfyUI/);
+  assert.match(localVideoStudio, /تقدير 15 دقيقة/);
   assert.doesNotMatch(source, /createVideoGeneration\(activeToken,workspaceId,projectId,text,duration/);
   assert.doesNotMatch(source, /title="البحث عن الصور وتوليدها"/);
   assert.doesNotMatch(source, /title="توليد فيديو بالوصف"/);
@@ -284,7 +294,6 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(agentRuntime, /ابني\|ابنِ\|برمج/);
   assert.match(source, /supabase\/migrations/);
   assert.doesNotMatch(source, /newProjectFormOpen/);
-  const localVideoStudio = readFileSync(new URL("../src/components/LocalVideoStudio.tsx", import.meta.url), "utf8");
   assert.match(localVideoStudio, /استوديو توليد الفيديو المحلي/);
   assert.match(source, /SUMAF IMAGE STUDIO/);
   assert.match(source, /searchImages\(token,workspaceId,imagePrompt.trim\(\)\)/);
