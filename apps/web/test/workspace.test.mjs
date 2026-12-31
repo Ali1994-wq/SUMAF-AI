@@ -241,6 +241,7 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(localVideoStudio, /Hugging Face Diffusers/);
   assert.ok(localVideoStudio.includes("1 يناير 2027"));
   assert.match(localVideoStudio, /تقدير 15 دقيقة/);
+  assert.ok(localVideoStudio.includes("disabled={busy||searchBusy||!prompt.trim()||!health?.ready||!token||!workspaceId}"));
   assert.doesNotMatch(source, /createVideoGeneration\(activeToken,workspaceId,projectId,text,duration/);
   assert.doesNotMatch(source, /title="البحث عن الصور وتوليدها"/);
   assert.doesNotMatch(source, /title="توليد فيديو بالوصف"/);
