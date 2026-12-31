@@ -282,6 +282,13 @@ async function integrationRequest<T>(path:string,token:string,init:RequestInit={
   if(!response.ok)throw new Error(payload?.error?.message||payload?.error?.code||"تعذر تنفيذ اتصال التطبيق.");
   return payload as T;
 }
+const githubOAuthUrl = supabaseUrl ? (supabaseUrl.endsWith("/")?supabaseUrl.slice(0,-1):supabaseUrl)+"/functions/v1/github-oauth" : "";
+export async function startGitHubOAuth(token:string,workspaceId:string){
+  const response=await fetch(githubOAuthUrl+"/start",{method:"POST",headers:{authorization:"Bearer "+token,"content-type":"application/json"},body:JSON.stringify({workspaceId})});
+  const payload=await response.json().catch(()=>({}));
+  if(!response.ok||typeof payload?.authorizationUrl!=="string")throw new Error(payload?.error?.message||payload?.error?.code||"تعذر بدء GitHub OAuth.");
+  return payload as {authorizationUrl:string;expiresIn:number};
+}
 export async function loadIntegrationConnections(token:string,workspaceId:string){
   return integrationRequest<{connections:IntegrationConnection[]}>("/connections?workspaceId="+encodeURIComponent(workspaceId),token);
 }
