@@ -1,7 +1,7 @@
 export function classifyRequestIntent(input) {
   const text = String(input ?? "").trim().toLowerCase();
   if (!text) return "conversation";
-  if (/(?:\b(?:deploy|hosting|release|publish)\b|نشر|استضافة|إطلاق)/i.test(text)) return "deployment";
+  if (/(?:\b(?:deploy|hosting|release|publish)\b|(?:^|[^\p{L}])(?:انشر|نشر)(?=$|[^\p{L}])|استضافة|إطلاق)/iu.test(text)) return "deployment";
   if (/(?:\b(?:sql|database|postgres|postgresql|schema|migration|query|table|rls)\b|قاعدة بيانات|قواعد البيانات|استعلام|ترحيل|مخطط قاعدة|جدول|سياسة rls)/i.test(text)) return "database";
   if (/(?:\b(?:debug|fix|refactor|edit|modify|insert|remove|delete|code|coding|test|tests|testing|patch)\b|إصلاح|تصحيح|تعديل|أضف|اضف|احذف|حذف|إدراج|أدرج|كود|اختبار|عدّل|عدل)/i.test(text)) return "code";
   if (/(?:\b(?:research|search|investigate|compare|latest|current|sources)\b|بحث|ابحث|تحقق|قارن|مصادر|آخر تحديث|أحدث)/i.test(text)) return "research";
