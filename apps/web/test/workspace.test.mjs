@@ -299,7 +299,7 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(gateway, /const requestTools=availableTools\.filter/);
   assert.match(gateway, /explicitProjectListRequest/);
     assert.match(gateway, /deepAnswerIntent\?"high"/);
-  assert.match(gateway, /results\.slice\(0,8\)/);
+  assert.ok(gateway.includes("results.slice(0,limit)"));
   assert.match(gateway, /reasoning:\{effort:"low"\}/);
   assert.match(gateway, /empty_text_after_recovery/);
   assert.match(gateway, /file_paths:/);
