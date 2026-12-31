@@ -187,8 +187,9 @@ export default function App() {
     const picked=Array.from(e.target.files||[]);e.target.value="";if(!picked.length)return;
     if(pendingAttachments.length+picked.length>10){setError("يمكن إرفاق 10 ملفات كحد أقصى في الرسالة الواحدة.");return;}
     const allowedText=new Set(["ts","tsx","js","jsx","json","py","md","css","html","sql","yml","yaml","sh","rs","go","toml","txt","xml","svg"]);
+    const imageMimeByExt:Record<string,string>={jpg:"image/jpeg",jpeg:"image/jpeg",png:"image/png",webp:"image/webp",gif:"image/gif",avif:"image/avif"};const allowedImageMimes=new Set(Object.values(imageMimeByExt));
     const accepted:File[]=[];const previews:Record<string,string>={};
-    try{for(const file of picked){const ext=file.name.split(".").pop()?.toLowerCase()||"";const mime=file.type||"";const image=mime.startsWith("image/")||/^(jpe?g|png|webp|gif|avif)$/i.test(ext);const pdf=mime==="application/pdf"||ext==="pdf";const textFile=mime.startsWith("text/")||allowedText.has(ext);
+    try{for(const sourceFile of picked){const ext=sourceFile.name.split(".").pop()?.toLowerCase()||"";const mime=imageMimeByExt[ext]||sourceFile.type||"";const image=allowedImageMimes.has(mime);const pdf=mime==="application/pdf"||ext==="pdf";const textFile=mime.startsWith("text/")||allowedText.has(ext);const file=image&&sourceFile.type!==mime?new File([sourceFile],sourceFile.name,{type:mime,lastModified:sourceFile.lastModified}):sourceFile;
       if(!image&&!pdf&&!textFile)throw new Error("نوع الملف غير مدعوم: "+file.name);
       if((image||pdf)&&file.size>5*1024*1024)throw new Error("حجم الصورة أو PDF يتجاوز 5MB: "+file.name);
       if(textFile&&!image&&file.size>200*1024)throw new Error("حجم الملف النصي يتجاوز 200KB: "+file.name);
