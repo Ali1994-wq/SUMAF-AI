@@ -219,8 +219,8 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(source, /imageSearchIntent/);
   assert.match(source, /generateImage\(activeToken,workspaceId,projectId,text,true\)/);
   assert.match(source, /LocalVideoStudio/);
-  assert.match(source, /token={session\\?\\.access_token/);
-  assert.match(localVideoStudio, /searchWeb\\(token,workspaceId/);
+  assert.ok(source.includes('token={session?.access_token||""}'));
+  assert.ok(localVideoStudio.includes("searchWeb(token,workspaceId"));
   assert.match(localVideoStudio, /Runway Dev/);
   assert.match(localVideoStudio, /fal.ai/);
   assert.match(localVideoStudio, /Replicate/);
