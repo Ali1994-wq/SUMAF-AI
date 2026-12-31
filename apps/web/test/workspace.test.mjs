@@ -258,6 +258,7 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(source, /سجل التنفيذ الفعلي/);
   assert.match(source, /verifiedProjectId=actions\.find/);
   assert.match(source, /conversationScopeChanged/);
+  assert.match(source, /projectActionFollowup/);
   assert.match(source, /requestedProjectScope=projectAnalysisIntent\?projectId\|\|null:null/);
   assert.match(source, /projectAnalysisIntent&&selectedFile&&latestMessage&&selectedFile\.project_id===projectId/);
   assert.match(source, /projectAnalysisIntent&&projectId\?\{project_id:projectId\}:\{\}/);
