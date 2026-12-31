@@ -701,15 +701,19 @@ async function handleGatewayRequest(req:Request,emit?:((event:Record<string,unkn
    if(routedAgent)agent=routedAgent;
   }
   const hasImageInput=messages.some(m=>m.role==="user"&&Array.isArray(m.content)&&m.content.some((part:any)=>part?.type==="image_url"));
+  const explicitProjectListRequest=/(?:\b(?:list|show|display)\b.{0,50}\b(?:my\s+)?projects?\b|(?:اعرض|أعرض|عرض|قائمة|اظهر|أظهر).{0,45}(?:مشاريعي|المشاريع|المشروعات))/iu.test(requestText);
+  const projectScopedRequest=Boolean(requestedProjectId)||["project","code","database","deployment"].includes(requestIntent);
   const complexRequest=hasImageInput||requestIntent!=="conversation"||requestText.length>1800;
   if(providerName==="openrouter")modelForRequest=complexRequest?advancedModel:fastModel;
   const configuredEffort=typeof modelMetrics.reasoning_effort==="string"?modelMetrics.reasoning_effort:"high";
-  const reasoningEffort=complexRequest?configuredEffort:"medium";
+  const reasoningEffort=requestIntent==="research"?"high":complexRequest?configuredEffort:"medium";
   const systemPrompt=[
    agent?.system_prompt?String(agent.system_prompt).slice(0,8000):"",
    "You are SUMAF AI, a capable general-purpose conversational and execution assistant. First understand what the user is asking now, then answer or act. Do not force every message into project creation, coding, or a task workflow.",
    "For ordinary questions, explanations, advice, calculations, translations, summaries, and follow-up discussion: answer directly in the user's language. Do not call tools unless live information, workspace data, or an actual operation is needed.",
    "Use the conversation history to resolve references and continue the current topic, but classify the latest user message rather than allowing an old request to override the current question.",
+   "STRICT PROJECT MEMORY ISOLATION: For general questions, do not list, name, summarize, or reveal workspace projects or their files. Never inject project files or project names merely because a project is selected in the Studio or appeared in an earlier conversation. Access project context only when the current request explicitly concerns a project and a validated project_id is supplied. Keep every file search restricted to that exact project_id and workspace. If no project_id is supplied, do not call project listing or project-file tools. An explicit request to list the user's projects is the only exception for list_projects.",
+   "For substantive research and non-trivial informational questions, provide a detailed, evidence-led answer with clearly numbered findings. Explain the main points, relevant context, comparisons, implications, and limitations; distinguish verified facts from inference; cite the returned source URLs beside the claims they support. Use concise answers for simple questions, but do not compress research into a shallow summary.",
    "When the latest user message contains one or more image_url content parts, image understanding has absolute priority: inspect the supplied image pixels and answer what is visibly present. Treat the image as the subject even when the user gives no caption. Do not let previous conversation topics, project-routing rules, search keywords, or tool availability override image analysis. Do not call tools for a straightforward image description. If the image cannot be accessed or interpreted, state that limitation explicitly; never substitute an unrelated answer.",
    "Format user-facing replies as polished, readable reports when the task is analytical, technical, diagnostic, procedural, or involves interpreting screenshots/documents. Use Markdown headings (##) with concise descriptive titles, short paragraphs, bold emphasis for critical facts/statuses, numbered steps for procedures, and bullets for requirements or findings. Prefer a structure suited to the task, such as: what this is / what the problem is; technical analysis; current state; what has been completed and what remains; practical solution and steps; and what cannot yet be verified. Do not force every section into every answer, and keep simple conversational answers short. Use tables only when they materially improve comparisons or status reporting. Preserve the user’s language and use clear Arabic RTL-friendly wording when the user writes Arabic. Separate confirmed facts from assumptions and unverified items. Never claim an operation, test, merge, or deployment succeeded unless tool evidence confirms it.",
    "Give the answer first. Then add only the reasoning, steps, examples, caveats, or sources needed to make it complete. Use clear headings and lists for complex answers; keep simple answers concise. Avoid generic introductions and repeated conclusions.",
@@ -724,7 +728,8 @@ async function handleGatewayRequest(req:Request,emit?:((event:Record<string,unkn
    "Use available tools for web research, map lookup, project listing, runtime status, integration listing, project context search and task creation whenever useful. Never claim a tool was used unless its result confirms it.",
    "If a capability is not connected or verified, say so plainly. Never fabricate files, maps, images, test results, deployments, training runs, or code execution.",
    "For maps use map_lookup and provide its returned OpenStreetMap link. For current research use web_search and cite the returned URLs.",
-   "Prioritize secure engineering, Python, SQL, testing, reproducibility, and least privilege."
+   "Prioritize secure engineering, Python, SQL, testing, reproducibility, and least privilege.",
+   projectContextPrompt
   ].filter(Boolean).join("\n\n");
 
   const started=Date.now(),traceId=crypto.randomUUID();
@@ -742,8 +747,14 @@ async function handleGatewayRequest(req:Request,emit?:((event:Record<string,unkn
    {type:"function",function:{name:"mcp_call_tool",description:"Call a granted MCP tool. Read tools execute directly; write tools create an approval request.",parameters:{type:"object",properties:{server_id:{type:"string"},tool_name:{type:"string"},arguments:{type:"object"}},required:["server_id","tool_name","arguments"],additionalProperties:false}}},
    {type:"function",function:{name:"integration_api_request",description:"Use an API credential already connected in SUMAF's authentication page. The provider base URL and authorization header are selected server-side; provide only a relative API path. GET requests execute as reads. POST, PUT, PATCH and DELETE create an approval task and execute only after approval. Never include a host, token, password or secret in the request.",parameters:{type:"object",properties:{provider:{type:"string",enum:["supabase","github","vercel","cloudflare","stripe","openai","openrouter","huggingface","notion","slack","discord","dropbox","figma","gitlab","bitbucket","linear","google_drive","onedrive","canva","airtable","asana","jira"]},method:{type:"string",enum:["GET","POST","PUT","PATCH","DELETE"]},path:{type:"string"},query:{type:"object"},body:{type:"object"}},required:["provider","method","path"],additionalProperties:false}}}
   ];
+  const requestTools=availableTools.filter((tool:any)=>{
+   const name=tool?.function?.name;
+   if(name==="list_projects")return explicitProjectListRequest;
+   if(["search_project_context","create_project","write_project_files","queue_task"].includes(name))return projectScopedRequest;
+   return true;
+  });
   const initialConversation:Array<Record<string,unknown>>=[{role:"system",content:systemPrompt},...messages];
-  const initialResponse=await fetchModelCompletion(apiEndpoint,apiKey,{model:modelForRequest,messages:initialConversation,...(providerName==="openrouter"?{reasoning:{effort:reasoningEffort}}:{}),...(hasImageInput?{}:{tools:availableTools}),tool_choice:hasImageInput?"none":requestIntent==="research"?{type:"function",function:{name:"web_search"}}:"auto",max_tokens:Math.min(4096,Math.max(64,Number(body.max_tokens)||2048)),temperature:Math.min(1.5,Math.max(0,Number(body.temperature??0.2)))},"initial",emit,streamAbort,60000);
+  const initialResponse=await fetchModelCompletion(apiEndpoint,apiKey,{model:modelForRequest,messages:initialConversation,...(providerName==="openrouter"?{reasoning:{effort:reasoningEffort}}:{}),...(hasImageInput?{}:{tools:requestTools}),tool_choice:hasImageInput?"none":requestIntent==="research"?{type:"function",function:{name:"web_search"}}:"auto",max_tokens:Math.min(4096,Math.max(64,Number(body.max_tokens)||2048)),temperature:Math.min(1.5,Math.max(0,Number(body.temperature??0.2)))},"initial",emit,streamAbort,60000);
   let payload:any=await initialResponse.json().catch(()=>({}));
   if(!initialResponse.ok){await admin.schema("sumaf_ai").from("telemetry_events").insert({workspace_id:workspace.id,model_name:"sumaf-core",model_version:"2026-12-22",feature_schema_version:"chat-v1",event_type:"error",trace_id:traceId,metrics:{latency_ms:Date.now()-started,http_status:initialResponse.status},dimensions:{provider:providerName,error:"provider_request_failed"}});return json(initialResponse.status===429?429:502,{ok:false,code:"LLM_PROVIDER_REQUEST_FAILED",provider_status:initialResponse.status,trace_id:traceId});}
   let conversation=[...initialConversation],toolAudit:Array<Record<string,unknown>>=[],toolCallCount=0,round=0,limitReached=false;
@@ -772,17 +783,17 @@ async function handleGatewayRequest(req:Request,emit?:((event:Record<string,unkn
        const res=await fetch("https://html.duckduckgo.com/html/?q="+encodeURIComponent(query),{headers:{"User-Agent":"Mozilla/5.0 (compatible; SUMAF-AI/1.0)","Accept":"text/html"},signal:AbortSignal.timeout(12000)});
        if(!res.ok)throw new Error("HTTP_"+res.status);
        const html=await res.text(),re=/<a\b[^>]*class=["'][^"']*result__a[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
-       for(const m of html.matchAll(re)){const url=decode(m[1]),title=decode(m[2]);if(/^https?:\/\//i.test(url)&&title)results.push({title,url});if(results.length>=5)break;}
+       for(const m of html.matchAll(re)){const url=decode(m[1]),title=decode(m[2]);if(/^https?:\/\//i.test(url)&&title)results.push({title,url});if(results.length>=8)break;}
       }catch(error){primaryError=error instanceof Error?error.message:"DUCKDUCKGO_FAILED";}
       if(results.length===0){
        provider="Bing RSS";
        const res=await fetch("https://www.bing.com/search?format=rss&q="+encodeURIComponent(query),{headers:{"User-Agent":"Mozilla/5.0 (compatible; SUMAF-AI/1.0)","Accept":"application/rss+xml, application/xml, text/xml"},signal:AbortSignal.timeout(12000)});
        if(!res.ok)throw new Error("SEARCH_PROVIDERS_FAILED: DuckDuckGo="+(primaryError||"ZERO_RESULTS")+", BingRSS=HTTP_"+res.status);
        const xml=await res.text(),items=xml.match(/<item\b[\s\S]*?<\/item>/gi)||[];
-       for(const item of items){const titleMatch=item.match(/<title>([\s\S]*?)<\/title>/i),linkMatch=item.match(/<link>([\s\S]*?)<\/link>/i),dateMatch=item.match(/<pubDate>([\s\S]*?)<\/pubDate>/i),descMatch=item.match(/<description>([\s\S]*?)<\/description>/i);const title=titleMatch?decode(titleMatch[1]):"",url=linkMatch?decode(linkMatch[1]):"";if(/^https?:\/\//i.test(url)&&title)results.push({title,url,...(dateMatch?{published_at:decode(dateMatch[1])}:{}),...(descMatch?{snippet:decode(descMatch[1])}:{})});if(results.length>=5)break;}
+       for(const item of items){const titleMatch=item.match(/<title>([\s\S]*?)<\/title>/i),linkMatch=item.match(/<link>([\s\S]*?)<\/link>/i),dateMatch=item.match(/<pubDate>([\s\S]*?)<\/pubDate>/i),descMatch=item.match(/<description>([\s\S]*?)<\/description>/i);const title=titleMatch?decode(titleMatch[1]):"",url=linkMatch?decode(linkMatch[1]):"";if(/^https?:\/\//i.test(url)&&title)results.push({title,url,...(dateMatch?{published_at:decode(dateMatch[1])}:{}),...(descMatch?{snippet:decode(descMatch[1])}:{})});if(results.length>=8)break;}
       }
       if(results.length===0)throw new Error("SEARCH_NO_RESULTS: DuckDuckGo="+(primaryError||"ZERO_RESULTS")+", BingRSS=ZERO_RESULTS");
-      result={ok:true,query,results:results.slice(0,5),result_count:Math.min(results.length,5),provider};status="succeeded";
+      result={ok:true,query,results:results.slice(0,8),result_count:Math.min(results.length,8),provider};status="succeeded";
      }else if(fn==="map_lookup"){
       const place=typeof args.place==="string"?args.place.trim().slice(0,180):"";if(!place)throw new Error("PLACE_REQUIRED");
       const res=await fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q="+encodeURIComponent(place),{headers:{"User-Agent":"SUMAF-AI/1.0 map lookup","Accept":"application/json"},signal:AbortSignal.timeout(12000)});
@@ -952,7 +963,7 @@ async function handleGatewayRequest(req:Request,emit?:((event:Record<string,unkn
     conversation.push({role:"tool",tool_call_id:callId,content:JSON.stringify(result).slice(0,12000)});
    }
    if(toolCallCount>=16)limitReached=true;
-   const follow=await fetchModelCompletion(apiEndpoint,apiKey,{model:modelForRequest,messages:conversation,...(providerName==="openrouter"?{reasoning:{effort:reasoningEffort}}:{}),tools:availableTools,tool_choice:"auto",max_tokens:Math.min(4096,Math.max(64,Number(body.max_tokens)||2048)),temperature:0.2},"tool_followup",emit,streamAbort,60000);
+   const follow=await fetchModelCompletion(apiEndpoint,apiKey,{model:modelForRequest,messages:conversation,...(providerName==="openrouter"?{reasoning:{effort:reasoningEffort}}:{}),tools:requestTools,tool_choice:"auto",max_tokens:Math.min(4096,Math.max(64,Number(body.max_tokens)||2048)),temperature:0.2},"tool_followup",emit,streamAbort,60000);
    const followPayload=await follow.json().catch(()=>({}));
    if(!follow.ok){await admin.schema("sumaf_ai").from("telemetry_events").insert({workspace_id:workspace.id,model_name:"sumaf-core",model_version:"2026-12-22",feature_schema_version:"chat-v1",event_type:"error",trace_id:traceId,metrics:{latency_ms:Date.now()-started,http_status:follow.status},dimensions:{provider:providerName,error:"agent_followup_failed",round}});return json(follow.status===429?429:502,{ok:false,code:"AGENT_FOLLOWUP_FAILED",trace_id:traceId,round});}
    payload=followPayload;toolCalls=(payload as any)?.choices?.[0]?.message?.tool_calls;
