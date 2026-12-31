@@ -19,6 +19,14 @@ export function classifyRequestIntent(input) {
   return "conversation";
 }
 
+export function isInferenceRoutePath(pathname) {
+  const segments = String(pathname ?? "").split("/").filter(Boolean);
+  const last = segments.at(-1) ?? "";
+  // Accept both the explicit /inference endpoint and the function root for
+  // clients still configured against the original gateway URL.
+  return last === "inference" || last === "sumaf-ai-gateway" || segments.length === 0;
+}
+
 export function agentTypeForIntent(intent) {
   const routes = {
     deployment: "devops_deployment",
