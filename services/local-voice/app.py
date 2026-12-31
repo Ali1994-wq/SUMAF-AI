@@ -21,6 +21,32 @@ app=FastAPI(title="SUMAF AI Local Voice Engine", version="0.1.0")
 origins=[x.strip() for x in os.environ.get("VOICE_CORS_ORIGINS","http://localhost:5173,http://127.0.0.1:5173,https://sumaf-ai.vercel.app").split(",") if x.strip()]
 app.add_middleware(CORSMiddleware,allow_origins=origins,allow_methods=["GET","POST","DELETE"],allow_headers=["Authorization","Content-Type","X-SUMAF-User-ID"])
 
+class PrivateNetworkAccessMiddleware:
+    """Allow explicitly trusted HTTPS origins to call this loopback service."""
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        request_headers = dict(scope.get("headers", []))
+        origin = request_headers.get(b"origin", b"").decode("latin1")
+        wants_private_network = request_headers.get(
+            b"access-control-request-private-network", b""
+        ).lower() == b"true"
+        async def send_with_private_network_header(message):
+            if (message["type"] == "http.response.start"
+                    and wants_private_network and origin in origins):
+                headers = list(message.get("headers", []))
+                headers.append((b"access-control-allow-private-network", b"true"))
+                message = {**message, "headers": headers}
+            await send(message)
+        await self.app(scope, receive, send_with_private_network_header)
+
+# Added outside CORS so the PNA response header is present on CORS preflights.
+app.add_middleware(PrivateNetworkAccessMiddleware)
+
 @contextmanager
 def database():
     os.makedirs(os.path.dirname(DB_PATH) or ".",exist_ok=True)
@@ -94,16 +120,36 @@ async def enroll(name:str=Form(...),speaker_type:str=Form(...),consent:bool=Form
     if speaker_type not in ("owner","person"): raise HTTPException(400,"speaker_type must be owner or person")
     if not name.strip() or len(name)>80: raise HTTPException(400,"Invalid speaker name")
     if not 1<=len(samples)<=8: raise HTTPException(400,"Provide 1 to 8 separate voice samples")
+    # Avoid replacing or deleting an existing owner fingerprint on repeat taps.
+    if speaker_type=="owner":
+        with database() as conn:
+            existing=conn.execute(
+                "SELECT id,display_name,speaker_type,created_at FROM speakers WHERE user_id=? AND speaker_type='owner' ORDER BY created_at LIMIT 1",
+                (user,)
+            ).fetchone()
+        if existing:
+            return {**dict(existing),"name":existing["display_name"],"samples":0,
+                    "stored":"encrypted_embedding_only","already_enrolled":True}
+
     vectors=[]
     for sample in samples: vectors.append(embedding(await read_audio(sample)))
     vector=np.mean(vectors,axis=0); vector=vector/(np.linalg.norm(vector)+1e-12)
     sid=str(uuid.uuid4())
     with database() as conn:
-        if speaker_type=="owner" and conn.execute("SELECT 1 FROM speakers WHERE user_id=? AND speaker_type='owner'",(user,)).fetchone():
-            raise HTTPException(409,"An owner voice is already enrolled. Delete it before re-enrollment.")
+        # Serialize the final check + insert to prevent concurrent duplicate owner rows.
+        conn.execute("BEGIN IMMEDIATE")
+        if speaker_type=="owner":
+            existing=conn.execute(
+                "SELECT id,display_name,speaker_type,created_at FROM speakers WHERE user_id=? AND speaker_type='owner' ORDER BY created_at LIMIT 1",
+                (user,)
+            ).fetchone()
+            if existing:
+                conn.commit()
+                return {**dict(existing),"name":existing["display_name"],"samples":0,
+                        "stored":"encrypted_embedding_only","already_enrolled":True}
         conn.execute("INSERT INTO speakers(id,user_id,display_name,speaker_type,embedding) VALUES(?,?,?,?,?)",(sid,user,name.strip(),speaker_type,fernet.encrypt(vector.tobytes())))
         conn.commit()
-    return {"id":sid,"name":name.strip(),"speaker_type":speaker_type,"samples":len(vectors),"stored":"encrypted_embedding_only"}
+    return {"id":sid,"name":name.strip(),"speaker_type":speaker_type,"samples":len(vectors),"stored":"encrypted_embedding_only","already_enrolled":False}
 
 @app.post("/v1/identify")
 async def identify(audio:UploadFile=File(...),authorization:Optional[str]=Header(None),x_sumaf_user_id:Optional[str]=Header(None)):
