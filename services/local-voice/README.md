@@ -20,7 +20,7 @@ Every `/v1/*` request requires `Authorization: Bearer $VOICE_SERVICE_TOKEN` and 
 - `POST /v1/diarize` multipart audio file field `audio`.
 - `DELETE /v1/speakers/{id}`
 
-Each user ID is isolated in the local database. Only one owner voice is allowed per user. Re-enrollment requires explicit deletion first. Consent is mandatory for each enrolled speaker.
+Each user ID is isolated in the local database. Only one owner voice is allowed per user. Repeated owner enrollment is idempotent: the API returns the already stored owner fingerprint and does not replace or delete it. Replacing an owner fingerprint is a separate, explicit delete-then-enroll operation. Consent is mandatory for each enrolled speaker.
 
 ## Limits and safety
 
