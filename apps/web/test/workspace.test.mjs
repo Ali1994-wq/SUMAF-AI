@@ -295,7 +295,7 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.doesNotMatch(source, /createVideoGeneration/);
   assert.match(source, /prepareMegaConnection/);
   assert.match(localVideoStudio, /إعادة توليد هذا المشهد/);
-  assert.ok(source.includes("maxLength={11000}"));
+  assert.ok(localVideoStudio.includes("maxLength={12000}"));
   assert.doesNotMatch(source, /newProjectType/);
   assert.match(api, /sumaf-ai-media/);
   assert.match(api, /createVideoGeneration/);
