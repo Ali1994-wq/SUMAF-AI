@@ -208,7 +208,8 @@ class Handler(BaseHTTPRequestHandler):
             try: scenario=ollama_scenario(prompt,settings)
             except Exception as e: return self._send(503,{"error":"LOCAL_SCENARIO_FAILED","detail":str(e)[:300]})
             target_seconds=settings["duration_minutes"]*60
-            if sum(float(x.get("duration",8)) for x in scenario["scenes"]) < target_seconds*0.9: return self._send(422,{"error":"SCENARIO_TOO_SHORT","detail":"Local planner returned too few scenes for the requested duration."})
+            for scene in scenario["scenes"]: scene["duration"]=max(2,min(20,float(scene.get("duration",8))))
+            if sum(float(x["duration"]) for x in scenario["scenes"]) < target_seconds: return self._send(422,{"error":"SCENARIO_TOO_SHORT","detail":"Local planner returned too few scenes for the requested duration."})
             for scene in scenario["scenes"]: scene["duration"]=max(2,min(20,float(scene.get("duration",8))))
             job_id=str(uuid.uuid4()); now=time.time()
             c=db(); c.execute("INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?)",(job_id,prompt,json.dumps(settings), "queued",json.dumps(scenario,ensure_ascii=False),now,now,None))
