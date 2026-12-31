@@ -148,6 +148,31 @@ async function handle(req:Request) {
   if(req.method==="OPTIONS")return new Response(null,{status:204,headers:cors});
   const user=await getUser(req);if(!user)return fail(401,"AUTH_REQUIRED","A valid SUMAF AI session is required.");
   const url=new URL(req.url);
+  if(req.method==="GET"&&url.pathname.endsWith("/wallet")) {
+    const workspaceId=url.searchParams.get("workspaceId")||"";
+    if(!validUuid(workspaceId)||!await isMember(user.id,workspaceId))return fail(403,"WORKSPACE_FORBIDDEN","Workspace access is not available.");
+    const {data:connections,error}=await admin.schema("sumaf_ai").from("integration_connections").select("provider,status,account_label").eq("workspace_id",workspaceId).eq("user_id",user.id).eq("status","connected");
+    if(error)return fail(500,"WALLET_CONNECTIONS_FAILED","Could not load provider connections.");
+    const providers=(connections||[]).map((connection:any)=>({provider:connection.provider,status:"connected",account_label:connection.account_label,balance_available:false,reason:"BALANCE_API_NOT_SUPPORTED"}));
+    const openrouter=(connections||[]).find((connection:any)=>connection.provider==="openrouter");
+    if(openrouter){
+      const {data:secret,error:secretError}=await admin.schema("sumaf_ai").rpc("read_integration_secret",{p_workspace_id:workspaceId,p_user_id:user.id,p_provider:"openrouter"});
+      if(!secretError&&typeof secret==="string"&&secret.length>=8){
+        try{
+          const response=await fetch("https://openrouter.ai/api/v1/credits",{headers:{authorization:"Bearer "+secret,accept:"application/json"},signal:AbortSignal.timeout(10000)});
+          const payload:any=await response.json().catch(()=>({}));
+          if(response.ok&&payload?.data&&Number.isFinite(Number(payload.data.total_credits))&&Number.isFinite(Number(payload.data.total_usage))){
+            const totalCredits=Number(payload.data.total_credits),totalUsage=Number(payload.data.total_usage);
+            const item=providers.find((entry:any)=>entry.provider==="openrouter");
+            Object.assign(item,{balance_available:true,total_credits:totalCredits,total_usage:totalUsage,remaining_credit:Math.max(0,totalCredits-totalUsage),currency:"USD",source:"openrouter_credits_api",checked_at:new Date().toISOString()});
+          }else{
+            const item=providers.find((entry:any)=>entry.provider==="openrouter");if(item)Object.assign(item,{reason:response.status===403?"BALANCE_PERMISSION_DENIED":response.status===429?"PROVIDER_RATE_LIMITED":"BALANCE_API_UNAVAILABLE"});
+          }
+        }catch{const item=providers.find((entry:any)=>entry.provider==="openrouter");if(item)Object.assign(item,{reason:"BALANCE_API_UNAVAILABLE"});}
+      }else{const item=providers.find((entry:any)=>entry.provider==="openrouter");if(item)Object.assign(item,{reason:"CREDENTIAL_UNAVAILABLE"});}
+    }
+    return json({providers,policy:"Only provider-reported figures are returned; unsupported balances are omitted."});
+  }
   if(req.method==="GET"&&url.pathname.endsWith("/connections")) {
     const workspaceId=url.searchParams.get("workspaceId")||"";
     if(!validUuid(workspaceId)||!await isMember(user.id,workspaceId))return fail(403,"WORKSPACE_FORBIDDEN","Workspace access is not available.");

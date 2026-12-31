@@ -327,3 +327,7 @@
 .message-markdown .md-table th{background:#20344d;color:#f1d49b;font-weight:700}
 .message-markdown .md-table tr:last-child td{border-bottom:0}
 .message-markdown hr{border:0;border-top:1px solid #344a65;margin:14px 0}
+
+
+/* Persistent profile, memory and personality controls. */
+.profile-memory-group p{margin:0;color:#91a4bd;font-size:9px;line-height:1.7}.profile-memory-group textarea,.settings-group textarea{width:100%;border:1px solid #344a67;background:#0a1422;color:#edf3fa;border-radius:7px;padding:9px;font:inherit;resize:vertical;line-height:1.6}.profile-memory-group textarea:focus,.settings-group input:focus,.settings-group select:focus{outline:1px solid #c8a55e;border-color:#c8a55e}.personality-group{border-color:#5a4a30}

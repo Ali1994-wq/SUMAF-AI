@@ -285,6 +285,10 @@ async function integrationRequest<T>(path:string,token:string,init:RequestInit={
 export async function loadIntegrationConnections(token:string,workspaceId:string){
   return integrationRequest<{connections:IntegrationConnection[]}>("/connections?workspaceId="+encodeURIComponent(workspaceId),token);
 }
+export type ProviderWalletItem = {provider:string;status:string;account_label?:string|null;balance_available:boolean;total_credits?:number;total_usage?:number;remaining_credit?:number;currency?:string;reason?:string;source?:string;checked_at?:string};
+export async function loadProviderWallet(token:string,workspaceId:string){
+  return integrationRequest<{providers:ProviderWalletItem[];policy:string}>("/wallet?workspaceId="+encodeURIComponent(workspaceId),token);
+}
 export async function connectApiIntegration(token:string,workspaceId:string,provider:string,credential:string){
   return integrationRequest<{ok:boolean;connection:IntegrationConnection}>("/connections",token,{method:"POST",body:JSON.stringify({workspaceId,provider,credential})});
 }
