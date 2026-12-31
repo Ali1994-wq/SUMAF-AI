@@ -257,6 +257,15 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(source, /write_project_files/);
   assert.match(source, /سجل التنفيذ الفعلي/);
   assert.match(source, /verifiedProjectId=actions\.find/);
+  assert.match(source, /conversationProjectId/);
+  assert.match(source, /requestedProjectScope=projectAnalysisIntent\?projectId\|\|null:null/);
+  assert.match(source, /projectAnalysisIntent&&selectedFile&&latestMessage&&selectedFile\.project_id===projectId/);
+  assert.match(source, /projectAnalysisIntent&&projectId\?\{project_id:projectId\}:\{\}/);
+  assert.match(gateway, /STRICT PROJECT MEMORY ISOLATION/);
+  assert.match(gateway, /const requestTools=availableTools\.filter/);
+  assert.match(gateway, /explicitProjectListRequest/);
+  assert.match(gateway, /requestIntent==="research"\?"high"/);
+  assert.match(gateway, /results\.slice\(0,8\)/);
   assert.match(gateway, /reasoning:\{effort:"low"\}/);
   assert.match(gateway, /empty_text_after_recovery/);
   assert.match(gateway, /file_paths:/);
