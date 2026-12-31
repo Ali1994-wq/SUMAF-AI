@@ -29,10 +29,10 @@ export PATH="/root/.local/bin:$PATH"
 uv python install 3.12
 VENV=.venv-py312
 uv venv --python 3.12 "$VENV"
-"$VENV/bin/python" -m pip install --upgrade pip wheel
+uv pip install --python "$VENV/bin/python" --upgrade pip wheel
 # PyTorch and Resemblyzer run inside Ubuntu userspace, not native Android Python.
-"$VENV/bin/pip" install torch==2.5.1
-"$VENV/bin/pip" install -r requirements.txt
+uv pip install --python "$VENV/bin/python" torch==2.5.1
+uv pip install --python "$VENV/bin/python" -r requirements.txt
 
 if [ ! -f .env ]; then
   TOKEN="$("$VENV/bin/python" -c 'import secrets; print(secrets.token_urlsafe(48))')"
