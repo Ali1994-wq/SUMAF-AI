@@ -18,7 +18,7 @@ if not TOKEN or not KEY:
 fernet=Fernet(KEY.encode())
 encoder=None
 app=FastAPI(title="SUMAF AI Local Voice Engine", version="0.1.0")
-origins=[x.strip() for x in os.environ.get("VOICE_CORS_ORIGINS","http://localhost:5173").split(",") if x.strip()]
+origins=[x.strip() for x in os.environ.get("VOICE_CORS_ORIGINS","http://localhost:5173,http://127.0.0.1:5173,https://sumaf-ai.vercel.app").split(",") if x.strip()]
 app.add_middleware(CORSMiddleware,allow_origins=origins,allow_methods=["GET","POST","DELETE"],allow_headers=["Authorization","Content-Type","X-SUMAF-User-ID"])
 
 @contextmanager
