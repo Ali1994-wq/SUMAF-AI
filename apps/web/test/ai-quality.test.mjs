@@ -212,7 +212,7 @@ test("agent caps tool work and performs a no-tools final response", async () => 
 test("gateway executes repeated tool rounds and retains tool schemas for every follow-up", async () => {
   const gateway = (await import("node:fs")).readFileSync(new URL("../../../supabase/functions/sumaf-ai-gateway/index.ts", import.meta.url), "utf8");
   assert.match(gateway, /while\(Array\.isArray\(toolCalls\)&&toolCalls\.length&&round<5&&toolCallCount<16\)/);
-  assert.match(gateway, /tools:availableTools,tool_choice:"auto"/);
+  assert.match(gateway, /tools:requestTools,tool_choice:"auto"/);
   assert.match(gateway, /AGENT_TOOL_BUDGET_REACHED/);
   assert.match(gateway, /agent_rounds:round,tool_call_count:toolCallCount/);
   assert.match(gateway, /attempts<2&&retryableReadOnly\.has\(String\(fn\)\)/);
