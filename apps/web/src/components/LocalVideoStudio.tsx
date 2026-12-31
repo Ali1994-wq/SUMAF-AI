@@ -39,7 +39,8 @@ export default function LocalVideoStudio({open,onClose,token,workspaceId}:Props)
   ];
   try{
    const responses=await Promise.allSettled(queries.map(q=>searchWeb(token,workspaceId,q.query,8)));
-   const groups=responses.map((r,i)=>r.status==="fulfilled"?{label:queries[i].label,provider:r.value.search.provider,results:r.value.search.results}:{label:queries[i].label,provider:"تعذر البحث",results:[]});
+   const toGroup=(label:string,result:typeof responses[number]|undefined)=>result?.status==="fulfilled"?{label,provider:result.value.search.provider,results:result.value.search.results}:{label,provider:"تعذر البحث",results:[]};
+   const groups=[toGroup("مشغلات الفيديو التجارية والأسعار",responses[0]),toGroup("النماذج والمشغلات المحلية مفتوحة المصدر",responses[1])];
    setSearchGroups(groups);
    if(groups.every(g=>!g.results.length))setSearchError("لم تُرجع محركات البحث نتائج هذه المرة. أعد المحاولة أو افتح صفحات التسعير المباشرة أدناه.");
    else if(responses.some(r=>r.status==="rejected"))setSearchError("تعذر إكمال أحد البحثين؛ النتائج المتاحة معروضة.");
