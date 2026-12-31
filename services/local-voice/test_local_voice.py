@@ -40,7 +40,7 @@ class LocalVoiceStorageTests(unittest.TestCase):
             def embed_utterance(self, audio):
                 return voice.np.ones(256, dtype=voice.np.float32)
 
-        voice.get_encoder = lambda: FakeEncoder()
+        voice.encoder = FakeEncoder()
         client = TestClient(voice.app)
         wav = io.BytesIO()
         voice.sf.write(wav, voice.np.zeros(16000, dtype=voice.np.float32), 16000, format="WAV")
