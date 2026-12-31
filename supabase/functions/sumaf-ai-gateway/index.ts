@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders as supabaseCorsHeaders } from "npm:@supabase/supabase-js@2/cors";
-import { classifyRequestIntent, agentTypeForIntent, extractAssistantText } from "./agent-runtime.mjs";
+import { classifyRequestIntent, agentTypeForIntent, extractAssistantText, isInferenceRoutePath } from "./agent-runtime.mjs";
 import { validateProjectFileBatch, validateProjectName, isProjectType } from "./project-files.mjs";
 import { collectProviderStream } from "./provider-stream.mjs";
 
@@ -610,7 +610,7 @@ async function handleGatewayRequest(req:Request,emit?:((event:Record<string,unkn
   await admin.schema("sumaf_ai").from("audit_events").insert({actor_user_id:userData.user.id,event_type:"mcp.permission.granted",resource_type:"mcp_tool",resource_id:permission.id,details:{provider:server.provider,tool_name:toolName,access_mode:accessMode}});
   return json(201,{ok:true,permission,write_execution:"approval_required"});
  }
- if(req.method==="POST"&&route==="inference"){
+ if(req.method==="POST"&&isInferenceRoutePath(new URL(req.url).pathname)){
   const raw=await req.text();
   if(new TextEncoder().encode(raw).length>32768)return json(413,{ok:false,code:"INFERENCE_INPUT_TOO_LARGE",max_bytes:32768});
   let body:Record<string,unknown>;try{body=JSON.parse(raw);}catch{return json(400,{ok:false,code:"INVALID_JSON"});}
