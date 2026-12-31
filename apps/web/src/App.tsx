@@ -1,13 +1,14 @@
 import { createElement, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import Editor from "@monaco-editor/react";
 import { restoreAuthSession } from "./lib/auth-session.mjs";
-import { Bot, Mic, Square, Paperclip, Camera, Image, Volume2, Copy, ChevronDown, CloudUpload, Code2, Download, Eye, FileCode2, Github, Folder, FolderOpen, GitBranch, Link2, Loader2, LogOut, Menu, MessageSquarePlus, PanelLeftClose, PanelRightClose, Plus, RefreshCw, Save, Settings, Sparkles, TerminalSquare, UserCircle, X, Database, Chrome, HardDrive, MessageCircle, FileText, CreditCard, Figma, Slack, Shield, Mail, CalendarDays, Brain, Layers, Server, Workflow, ExternalLink, Pin, Pencil, FolderPlus, Lock, Trash2, Cloud } from "lucide-react";
+import { Bot, Mic, Square, Paperclip, Camera, Image, Volume2, Copy, ChevronDown, CloudUpload, Code2, Download, Eye, FileCode2, Github, Folder, FolderOpen, GitBranch, Link2, Loader2, LogOut, Menu, MessageSquarePlus, PanelLeftClose, PanelRightClose, Plus, RefreshCw, Save, Settings, Sparkles, TerminalSquare, UserCircle, X, Database, Chrome, HardDrive, MessageCircle, FileText, Film, CreditCard, Figma, Slack, Shield, Mail, CalendarDays, Brain, Layers, Server, Workflow, ExternalLink, Pin, Pencil, FolderPlus, Lock, Trash2, Cloud } from "lucide-react";
 import { extractImageText, extractPdfText, type OcrProgress } from "./lib/pdf-text";
 import { extractOfficeDocumentText } from "./lib/document-text";
-import { configurationReady, fetchPublicRepoSnapshot, gateway, streamInference, loadProjectFiles, loadProjects, loadWorkspaces, supabase, type ChatMessage, type InferenceResponse, type Project, type ProjectFile, type Workspace, type AndroidBuildJob, createAndroidBuild, getAndroidBuild, loadLatestAndroidBuild, type VideoGenerationJob, type MegaConnection, createVideoGeneration, getVideoGeneration, prepareMegaConnection, getMegaConnection, loadLatestVideoGeneration, searchWeb, searchImages, generateImage, type ImageSearchResult, loadIntegrationConnections, loadProviderWallet, connectApiIntegration, startGitHubOAuth, disconnectApiIntegration, registerMcpServer, loadMcpServers, loadMcpTools, grantMcpTool, loadRemoteDevices, requestLocalDeviceTask, type LocalDeviceCommand, type RemoteDevice, type RemoteWorker, type IntegrationConnection } from "./lib/api";
+import { configurationReady, fetchPublicRepoSnapshot, gateway, streamInference, loadProjectFiles, loadProjects, loadWorkspaces, supabase, type ChatMessage, type InferenceResponse, type Project, type ProjectFile, type Workspace, type AndroidBuildJob, createAndroidBuild, getAndroidBuild, loadLatestAndroidBuild, type MegaConnection, prepareMegaConnection, getMegaConnection, searchWeb, searchImages, generateImage, type ImageSearchResult, loadIntegrationConnections, loadProviderWallet, connectApiIntegration, startGitHubOAuth, disconnectApiIntegration, registerMcpServer, loadMcpServers, loadMcpTools, grantMcpTool, loadRemoteDevices, requestLocalDeviceTask, type LocalDeviceCommand, type RemoteDevice, type RemoteWorker, type IntegrationConnection } from "./lib/api";
 
 import { parseGeneratedProjectFiles, parseGeneratedProjectChanges } from "./lib/project-generator";
 import { getProjectTemplate } from "./lib/project-templates";
+import LocalVideoStudio from "./components/LocalVideoStudio";
 
 function attachmentKey(file:File){return file.name+":"+file.size+":"+file.lastModified;}
 function normalizeMessageText(value:string){return value.replace(/\r\n/g,"\n").replace(/\\n/g,"\n").replace(/\\t/g,"\t").replace(/(^|\s)\/n(?=\s|$)/g,"\n").replace(/(?:\/n)+$/g,"");}
@@ -163,14 +164,6 @@ export default function App() {
   const [buildBusy,setBuildBusy] = useState(false);
   const [apkDownloadUrl,setApkDownloadUrl] = useState<string|null>(null);
   const [videoOpen,setVideoOpen] = useState(false);
-  const [videoPrompt,setVideoPrompt] = useState("");
-  const [videoDuration,setVideoDuration] = useState(5);
-  const [videoRatio,setVideoRatio] = useState("1280:720");
-  const [videoCostConfirmed,setVideoCostConfirmed] = useState(false);
-  const [videoBusy,setVideoBusy] = useState(false);
-  const [videoJob,setVideoJob] = useState<VideoGenerationJob|null>(null);
-  const [videoDownloadUrl,setVideoDownloadUrl] = useState<string|null>(null);
-  const [videoError,setVideoError] = useState("");
   const [imageOpen,setImageOpen] = useState(false);
   const [imageMode,setImageMode] = useState<"generate"|"search">("generate");
   const [imagePrompt,setImagePrompt] = useState("");
@@ -214,7 +207,6 @@ export default function App() {
   }).catch(e=>setError(e.message)); },[client,workspaceId,projectId,projects]);
 
   useEffect(()=>{if(!client||!workspaceId||!projectId||!token)return;loadLatestAndroidBuild(client,workspaceId,projectId).then(async job=>{setBuildStatus(job);setApkDownloadUrl(null);if(job?.status==="succeeded"){const current=await getAndroidBuild(token,job.id);setApkDownloadUrl(current.downloadUrl);}}).catch(e=>setError(e.message));},[client,workspaceId,projectId,token]);
-  useEffect(()=>{if(!client||!workspaceId||!projectId||!token)return;loadLatestVideoGeneration(client,workspaceId,projectId).then(async job=>{setVideoJob(job);setVideoDownloadUrl(null);if(job&&["submitted","running"].includes(job.status)){const current=await getVideoGeneration(token,job.id);setVideoJob(current.job);setVideoDownloadUrl(current.downloadUrl);}else if(job?.status==="succeeded"){const current=await getVideoGeneration(token,job.id);setVideoDownloadUrl(current.downloadUrl);}}).catch(e=>setVideoError(e.message));},[client,workspaceId,projectId,token]);
   useEffect(()=>()=>{for(const url of attachmentPreviewUrlsRef.current)URL.revokeObjectURL(url);attachmentPreviewUrlsRef.current.clear();},[]);
   useEffect(()=>{if(!client||!workspaceId||!userId||!preferences.saveHistory||freshConversationRef.current||conversationRestoreStartedRef.current)return;conversationRestoreStartedRef.current=true;client.schema("sumaf_ai").from("conversations").select("id,is_locked,project_id").eq("workspace_id",workspaceId).eq("user_id",userId).order("updated_at",{ascending:false}).limit(1).maybeSingle().then(async(result:any)=>{const data=result.data;if(result.error||!data||freshConversationRef.current)return;const messageResult=await client.schema("sumaf_ai").from("conversation_messages").select("role,content,usage").eq("conversation_id",data.id).order("created_at",{ascending:true}).limit(40);const rows=(messageResult.data||[]) as Array<{role:string;content:string}>;if(freshConversationRef.current)return;setConversationId(data.id);if(data.project_id)setProjectId(data.project_id);setCurrentConversationLocked(Boolean(data.is_locked));setMessages(rows.filter((m:any)=>m.role==="user"||m.role==="assistant").map((m:any)=>({role:m.role as "user"|"assistant",text:m.usage?.input_mode==="voice"?"[رسالة صوتية]":m.content,contextText:m.content,attachments:Array.isArray(m.usage?.attachments)?m.usage.attachments.filter((item:any)=>item&&typeof item.name==="string").map((item:any)=>({name:item.name,mime_type:typeof item.mime_type==="string"?item.mime_type:"application/octet-stream"})):[]})));});},[client,workspaceId,userId,preferences.saveHistory]);
 
@@ -318,34 +310,6 @@ export default function App() {
       
     }catch(error:any){setError(error.message||"تعذر استيراد الملفات.");}
     finally{setBusy(false);}
-  }
-  async function downloadVideo(url:string){
-    const response=await fetch(url);if(!response.ok)throw new Error("تعذر تنزيل الفيديو.");
-    const blob=await response.blob();const objectUrl=URL.createObjectURL(blob);
-    const anchor=document.createElement("a");anchor.href=objectUrl;anchor.download="sumaf-generated-video.mp4";document.body.appendChild(anchor);anchor.click();anchor.remove();
-    window.setTimeout(()=>URL.revokeObjectURL(objectUrl),30000);
-  }
-  async function refreshVideoStatus(){
-    if(!token||!videoJob)return;
-    try{const current=await getVideoGeneration(token,videoJob.id);setVideoJob(current.job);setVideoDownloadUrl(current.downloadUrl);}
-    catch(e:any){setVideoError(e.message||"تعذر تحديث حالة الفيديو.");}
-  }
-  async function generateVideo(){
-    if(!token||!workspaceId||!projectId){setVideoError("اختر مساحة العمل والمشروع أولاً.");return;}
-    if(!videoCostConfirmed){setVideoError("يجب تأكيد التكلفة التقديرية قبل إرسال الطلب.");return;}
-    setVideoBusy(true);setVideoError("");setVideoJob(null);setVideoDownloadUrl(null);
-    try{
-      const created=await createVideoGeneration(token,workspaceId,projectId,videoPrompt,videoDuration,videoRatio,true);
-      setVideoJob(created.job);
-      for(let attempt=0;attempt<60;attempt++){
-        await new Promise(resolve=>window.setTimeout(resolve,5000));
-        const current=await getVideoGeneration(token,created.job.id);
-        setVideoJob(current.job);setVideoDownloadUrl(current.downloadUrl);
-        if(current.job.status==="succeeded"){if(current.downloadUrl)await downloadVideo(current.downloadUrl);break;}
-        if(current.job.status==="failed"||current.job.status==="cancelled")break;
-      }
-    }catch(e:any){setVideoError(e.message||"تعذر توليد الفيديو.");}
-    finally{setVideoBusy(false);}
   }
   async function runImageSearch(){
     if(!token||!workspaceId||!imagePrompt.trim())return;
@@ -737,17 +701,8 @@ export default function App() {
       assistantReply="اكتمل توليد الصورة وحُفظت في مساحة الوسائط الخاصة بالمشروع.\n"+generated.imageUrl;
       inference={reply:assistantReply} as InferenceResponse;
     }else if(videoIntent){
-      setChatProgress("جارٍ تجهيز طلب توليد الفيديو");
-      if(!projectId)throw new Error("اختر مشروعاً أولاً لحفظ الفيديو الناتج.");
-      const durationMatch=text.match(/(?:^|\\D)(5|10|15|20)\\s*(?:ثانية|ثوان|seconds?|s)/i);
-      const duration=durationMatch?Number(durationMatch[1]):5;const cost=duration*0.094;
-      if(!window.confirm("سيتم توليد فيديو مدته "+duration+" ثوانٍ بتكلفة تقديرية "+cost.toFixed(2)+" دولار عبر Runway. هل توافق على الخصم؟"))throw new Error("تم إلغاء توليد الفيديو لعدم تأكيد التكلفة.");
-      const created=await createVideoGeneration(activeToken,workspaceId,projectId,text,duration,"1280:720",true);
-      let current=created.job;let videoUrl:string|null=null;
-      for(let attempt=0;attempt<60;attempt++){await new Promise(resolve=>window.setTimeout(resolve,5000));const status=await getVideoGeneration(activeToken,created.job.id);current=status.job;videoUrl=status.downloadUrl;if(current.status==="succeeded"||current.status==="failed"||current.status==="cancelled")break;}
-      if(current.status!=="succeeded"||!videoUrl)throw new Error(current.diagnostics||"لم يكتمل توليد الفيديو.");
-      assistantReply="اكتمل توليد الفيديو. رابط المشاهدة والتنزيل:\n"+videoUrl;
-      inference={reply:assistantReply} as InferenceResponse;
+       assistantReply="تم إيقاف مسار الفيديو السحابي. افتح استوديو الفيديو المحلي من أدوات SUMAF AI، ثم تأكد من اتصال محركك المحلي قبل بدء التوليد.";
+       inference={reply:assistantReply} as InferenceResponse;
     }else if(imageSearchIntent){
       setChatProgress("جارٍ البحث عن الصور وجمع النتائج");
       const found=await searchImages(activeToken,workspaceId,text);
@@ -874,7 +829,7 @@ export default function App() {
   if(authLoading)return <main className="login-shell"><div className="login-card auth-restoring"><div className="brand-mark">S</div><div className="eyebrow">SUMAF AI</div><h1>جارٍ استعادة جلسة الدخول</h1><p className="muted">يتم التحقق من جلستك المحفوظة…</p><Loader2 className="spin" size={22}/></div></main>;
   if(!session)return <main className="login-shell"><form className="login-card" onSubmit={signIn}><div className="brand-mark">S</div><div className="eyebrow">SUMAF AI</div><h1>{authMode==="signup"?"إنشاء حساب":authMode==="reset"?"استعادة كلمة المرور":"تسجيل الدخول"}</h1><p className="muted">مصادقة آمنة عبر Supabase Auth.</p>{authNotice&&<p className="notice error" role="alert">{authNotice}</p>}<label>البريد الإلكتروني<input type="email" value={email} onChange={e=>setEmail(e.target.value)} required/></label>{authMode!=="reset"&&<label>كلمة المرور<input type="password" minLength={8} value={password} onChange={e=>setPassword(e.target.value)} required/></label>}{error&&<p className="notice error">{error}</p>}<button className="primary full" disabled={authBusy}>{authBusy?"جارٍ التنفيذ…":authMode==="signup"?"إنشاء الحساب":authMode==="reset"?"إرسال رابط الاستعادة":"دخول"}</button><div className="auth-mode-actions"><button type="button" onClick={()=>{setAuthMode("signin");setError("");}}>دخول</button><button type="button" onClick={()=>{setAuthMode("signup");setError("");}}>إنشاء حساب</button><button type="button" onClick={()=>{setAuthMode("reset");setError("");}}>نسيت كلمة المرور؟</button></div><div className="auth-divider">أو المتابعة عبر</div><div className="oauth-actions"><button type="button" onClick={()=>startOAuth("google")} disabled={authBusy}>Google</button><button type="button" onClick={()=>startOAuth("github")} disabled={authBusy}><Github size={14}/> GitHub</button></div><small className="auth-hint">يتطلب تفعيل Google وGitHub وإعداد Redirect URLs في لوحة Supabase Auth.</small></form></main>;
   return <main className="ide-shell" dir="rtl">
-    <header className="ide-topbar"><button className="menu-trigger" aria-label="فتح القائمة الرئيسية" title="القائمة الرئيسية" onClick={()=>{setMenuOpen(true);setMenuSection("main");}}><Menu size={21}/></button><div className="ide-brand"><div className="brand-mark small">S</div><div><b>SUMAF AI</b><span>AI DEVELOPMENT WORKSPACE</span></div></div><div className="ide-project"><Folder size={14}/><select aria-label="المشروع الحالي" value={projectId} onChange={e=>setProjectId(e.target.value)}><option value="">اختر المشروع</option>{projects.map(project=><option key={project.id} value={project.id}>{project.name}</option>)}</select></div><div className="ide-actions"><span className="online-dot"/> مساحة عمل موحدة</div></header>
+    <header className="ide-topbar"><button className="menu-trigger" aria-label="فتح القائمة الرئيسية" title="القائمة الرئيسية" onClick={()=>{setMenuOpen(true);setMenuSection("main");}}><Menu size={21}/></button><div className="ide-brand"><div className="brand-mark small">S</div><div><b>SUMAF AI</b><span>AI DEVELOPMENT WORKSPACE</span></div></div><div className="ide-project"><Folder size={14}/><select aria-label="المشروع الحالي" value={projectId} onChange={e=>setProjectId(e.target.value)}><option value="">اختر المشروع</option>{projects.map(project=><option key={project.id} value={project.id}>{project.name}</option>)}</select></div><div className="ide-actions"><button type="button" className="secondary" onClick={()=>setVideoOpen(true)}><Film size={14}/> استوديو الفيديو المحلي</button><span className="online-dot"/> مساحة عمل موحدة</div></header>
     <div className="ide-body">
       <section className="chat-pane"><div className="pane-title chat-title"><span>الذكاء الاصطناعي</span><span className="chat-model"><Sparkles size={13}/> SUMAF Agent</span><button type="button" className="secondary" onClick={()=>void createNewChat()} disabled={busy||voiceRecording||voiceProcessing||historyActionBusy} title="بدء محادثة مستقلة بلا سياق سابق"><Plus size={14}/> دردشة جديدة</button></div>
         <div className="chat-scroll" onClick={e=>{if(!(e.target as HTMLElement).closest(".message-actions"))setActiveMessageActions(null);}}>{messages.length===0?<div className="chat-welcome"><div className="welcome-orb"><Bot size={32}/></div><h1>ماذا تريد أن نبني اليوم؟</h1><p>اكتب وصف التطبيق، وسأجهز الملفات والكود داخل الاستديو.</p></div>:messages.map((m,i)=><div className={"chat-message "+m.role+(activeMessageActions===i?" message-selected":"")} key={i} onClick={()=>setActiveMessageActions(activeMessageActions===i?null:i)}><div className="message-avatar">{m.role==="assistant"?<Sparkles size={15}/>:"أنت"}</div><div className="message-content"><div className="message-actions" onClick={e=>e.stopPropagation()}>{m.role==="user"&&<button type="button" title="تعديل الطلب" aria-label="تعديل الطلب" onClick={()=>{setPrompt(m.text);setActiveMessageActions(null);}}><Pencil size={14}/><span>تعديل</span></button>}<button type="button" title="نسخ الرسالة" aria-label="نسخ الرسالة" onClick={async()=>{try{await navigator.clipboard.writeText(m.text||"");setActiveMessageActions(null);}catch{setError("تعذر نسخ الرسالة. تحقق من صلاحية الحافظة في المتصفح.");}}}><Copy size={14}/><span>نسخ</span></button>{m.role==="assistant"&&<button type="button" title="قراءة الرد صوتياً" aria-label="قراءة الرد صوتياً" onClick={()=>speakAssistantReply(m.text||"")}><Volume2 size={14}/><span>استمع</span></button>}</div>{m.text&&<div className="message-text">{renderMessageText(m.text)}</div>}{m.attachments&&m.attachments.length>0&&<div className="message-attachments">{m.attachments.map((attachment,j)=><div className="message-attachment" key={attachment.name+":"+j}>{attachment.preview_url?<img src={attachment.preview_url} alt={attachment.name}/>:<FileText size={16}/>}<span className="message-attachment-name" title={attachment.name}>{attachment.name}</span></div>)}</div>}</div></div>)}
@@ -911,18 +866,7 @@ export default function App() {
         <div className="modal-actions"><button className="secondary" onClick={()=>setImageOpen(false)} disabled={imageBusy}>إغلاق</button><button className="primary" onClick={imageMode==="generate"?runImageGeneration:runImageSearch} disabled={imageBusy||imagePrompt.trim().length<2||!projectId||(imageMode==="generate"&&!imageCostConfirmed)}>{imageBusy?"جارٍ التنفيذ…":imageMode==="generate"?"توليد الصورة":"البحث عن الصور"}</button></div>
       </section>
     </div>}
-    {videoOpen&&<div className="sumaf-modal-backdrop" role="presentation" onClick={()=>!videoBusy&&setVideoOpen(false)}>
-      <section className="sumaf-modal" role="dialog" aria-modal="true" aria-label="توليد فيديو" onClick={e=>e.stopPropagation()}>
-        <div className="modal-heading"><div><small>SUMAF MEDIA STUDIO</small><h2>توليد فيديو بالوصف</h2></div><button className="icon-button" onClick={()=>setVideoOpen(false)} disabled={videoBusy}>×</button></div>
-        <label>وصف المشهد<textarea value={videoPrompt} onChange={e=>setVideoPrompt(e.target.value)} rows={4} maxLength={11000} placeholder="صف المشهد والحركة والإضاءة وزاوية الكاميرا والصوت المطلوب..."/></label>
-        <div className="modal-grid"><label>المدة<select value={videoDuration} onChange={e=>setVideoDuration(Number(e.target.value))}>{[5,10,15,20].map(v=><option key={v} value={v}>{v} ثوانٍ</option>)}</select></label><label>الاتجاه<select value={videoRatio} onChange={e=>setVideoRatio(e.target.value)}><option value="1280:720">أفقي 16:9</option><option value="720:1280">عمودي 9:16</option><option value="960:960">مربع 1:1</option><option value="1464:628">عريض 21:9</option></select></label></div>
-        <div className="video-cost"><span>النموذج: Kling 4 Flash · 720p</span><b>{"التكلفة التقديرية: $" + (videoDuration*0.094).toFixed(2) + " USD"}</b><small>تعتمد على تسعيرة Runway الحالية، وتُخصم من رصيد حساب Runway المرتبط، وليس من SUMAF AI.</small></div>
-        <label className="confirm-cost"><input type="checkbox" checked={videoCostConfirmed} onChange={e=>setVideoCostConfirmed(e.target.checked)}/> أوافق على التكلفة التقديرية لهذه العملية.</label>
-        {videoError&&<div className="notice error">{videoError}</div>}
-        {videoJob&&<div className={"apk-build-status "+videoJob.status}><b>{videoJob.status==="submitted"?"تم إرسال الطلب":videoJob.status==="running"?"جارٍ التوليد":videoJob.status==="succeeded"?"اكتمل الفيديو":"فشل التوليد"}</b><span>{videoJob.id.slice(0,8)}</span>{videoJob.diagnostics&&<small>{videoJob.diagnostics}</small>}{["submitted","running"].includes(videoJob.status)&&<button className="apk-download-link" onClick={refreshVideoStatus}>تحديث حالة الفيديو</button>}{videoDownloadUrl&&<button className="apk-download-link" onClick={()=>downloadVideo(videoDownloadUrl)}><Download size={12}/> تنزيل الفيديو مرة أخرى</button>}</div>}
-        <div className="modal-actions"><button className="secondary" onClick={()=>setVideoOpen(false)} disabled={videoBusy}>إغلاق</button><button className="primary" onClick={generateVideo} disabled={videoBusy||!videoPrompt.trim()||!videoCostConfirmed||!projectId}>{videoBusy?"جارٍ التوليد…":"إنشاء الفيديو"}</button></div>
-      </section>
-    </div>}
+    <LocalVideoStudio open={videoOpen} onClose={()=>setVideoOpen(false)} token={session?.access_token||""} workspaceId={workspaceId}/>
     {megaMessage&&<div className="mega-status-banner"><CloudUpload size={15}/><span>{megaMessage}</span><button onClick={()=>setMegaMessage("")}>×</button></div>}
   </main>;
 }
