@@ -1,0 +1,9 @@
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+python-multipart==0.0.20
+numpy==1.26.4
+scikit-learn==1.6.0
+soundfile==0.13.1
+librosa==0.10.2.post1
+resemblyzer==0.1.4
+cryptography==44.0.0
