@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classifyRequestIntent, agentTypeForIntent } from "../../../supabase/functions/sumaf-ai-gateway/agent-runtime.mjs";
+import { classifyRequestIntent, agentTypeForIntent, isInferenceRoutePath } from "../../../supabase/functions/sumaf-ai-gateway/agent-runtime.mjs";
 
 test("Arabic current AI news request with publication date is routed to research", () => {
   const request = "ابحث في الويب الآن عن أحدث أخبار الذكاء الاصطناعي بتاريخ اليوم. اعرض عنوان كل نتيجة ورابط المصدر وتاريخ النشر ثم لخّص النتائج.";
@@ -26,4 +26,12 @@ test("English web research with release dates is routed to research", () => {
 test("explicit deployment verbs retain deployment priority", () => {
   assert.equal(classifyRequestIntent("Deploy the application to production"), "deployment");
   assert.equal(classifyRequestIntent("Publish the website"), "deployment");
+});
+
+test("gateway inference route accepts explicit endpoint and legacy function root", () => {
+  assert.equal(isInferenceRoutePath("/functions/v1/sumaf-ai-gateway/inference"), true);
+  assert.equal(isInferenceRoutePath("/functions/v1/sumaf-ai-gateway"), true);
+  assert.equal(isInferenceRoutePath("/"), true);
+  assert.equal(isInferenceRoutePath("/functions/v1/sumaf-ai-gateway/health"), false);
+  assert.equal(isInferenceRoutePath("/functions/v1/sumaf-ai-gateway/tasks"), false);
 });
