@@ -38,6 +38,7 @@ test('Studio Terminal dispatches real project commands to the Termux worker with
   assert.match(app, /from\("build_events"\)/);
   assert.doesNotMatch(app, /Linux Sandbox غير متصل/);
   assert.match(app, /Termux Worker/);
+  assert.match(app, /CheckCircle2/);
 });
 
 test('Live preview uses only the running Termux server URL, never saved srcDoc fallback', async () => {
