@@ -7,14 +7,16 @@ export function isAnalysisOnlyRequest(input) {
     /(?:تحليل|حلل|مراجعة|راجع|افحص|الفحص|فحص|تقييم|هيكل المشروع|هيكل النظام|المتطلبات|التقنيات|دراسة|analy[sz]e|analysis|review|inspect|audit|assess|evaluate|requirements|architecture|technical plan|design proposal|plan the)/iu.test(text);
   const forbidsExecution =
     /(?:لا|لن|دون|بدون|عدم|ممنوع)[^.!?؟؛;\n]{0,140}(?:تنفذ|تنفيذ|تنشئ|انشئ|انشاء|تعدل|تعديل|تغير|تغيير|تكتب|كتابة|تضيف|اضافة|تحذف|حذف|تطبق|تطبيق|عمليات|ملفات|مشاريع)|(?:do\s+not|don't|dont|never|without|no)\s+(?:actually\s+)?(?:create|build|implement|write|modify|edit|change|add|delete|apply|execute|run|make)|(?:analysis|analyze|review|plan|architecture)[^.!?]{0,100}(?:only|without\s+(?:creating|building|implementing|modifying)|no\s+(?:changes|implementation|code))/iu.test(text);
-  const explicitEdit =
-    /(?:fix|debug|refactor|edit|modify|change|remove|delete|insert|append|اصلح|عالج|عدل|تعديل|احذف|اضف|أصلح).{0,100}(?:code|file|button|bug|error|issue|الكود|ملف|الملفات|الزر|الخطأ|الاخطاء|المشاكل|المشكلة)/iu.test(text);
+  const explicitEdit = text.split(/[.!?؟؛;\\n]+/).some(clause =>
+    /(?:fix|debug|refactor|edit|modify|change|remove|delete|insert|append|اصلح|عالج|عدل|تعديل|احذف|اضف|أصلح).{0,100}(?:code|file|button|bug|error|issue|الكود|ملف|الملفات|الزر|الخطأ|الاخطاء|المشاكل|المشكلة)/iu.test(clause)
+  );
   return asksForAnalysis && forbidsExecution && !explicitEdit;
 }
 
 export function classifyRequestIntent(input) {
   const text = String(input ?? "").trim().toLowerCase();
   if (!text) return "conversation";
+  if (isAnalysisOnlyRequest(text)) return "conversation";
 
   // Treat deployment as an explicit action on an application or release.
   // The Arabic noun "النشر" also appears in ordinary research requests
