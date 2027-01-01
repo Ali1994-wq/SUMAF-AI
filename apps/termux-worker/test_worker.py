@@ -155,6 +155,36 @@ class TermuxProjectBridgeTests(unittest.TestCase):
         self.assertTrue(any("تثبيت الحزم" in message for _, message in output))
         self.assertTrue(any("Live Preview:" in message for _, message in output))
 
+    def test_build_and_preview_executes_real_build_and_serves_output(self):
+        import socket, sys, urllib.request
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        claim = {"execution_authorized": False, "files": [], "task": {
+            "id": "task-build-preview-real", "project_id": self.PROJECT_ID,
+            "input_context": {
+                "build_and_preview": True,
+                "build_argv": ["bash", "-lc", "mkdir -p dist && printf '<h1>SUMAF_BUILD_OK</h1>' > dist/index.html"],
+                "preview_argv": [sys.executable, "-m", "http.server", str(port), "--bind", "127.0.0.1", "--directory", "dist"],
+                "cwd": ".", "timeout_seconds": 30, "preview_timeout_seconds": 10,
+                "port": port, "tunnel": False,
+            },
+        }}
+        events = []
+        result, changes = worker.execute_project_task(claim, "project_command", lambda channel, message: events.append((channel, message)))
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["build_status"], "completed")
+        self.assertEqual(result["preview_status"], "ready")
+        self.assertTrue(any(change["path"] == "dist/index.html" for change in changes))
+        with urllib.request.urlopen(result["preview_url"], timeout=3) as response:
+            self.assertIn(b"SUMAF_BUILD_OK", response.read())
+        stop_claim = {"execution_authorized": False, "files": [], "task": {
+            "id": "task-build-preview-real-stop", "project_id": self.PROJECT_ID,
+            "input_context": {"preview_action": "stop"},
+        }}
+        stopped, _ = worker.execute_project_task(stop_claim, "project_command")
+        self.assertTrue(stopped["ok"], stopped)
+
     def test_build_failure_skips_live_preview(self):
         claim = {"execution_authorized": False, "files": [], "task": {
             "id": "task-build-failed", "project_id": self.PROJECT_ID,
