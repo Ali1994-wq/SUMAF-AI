@@ -380,3 +380,25 @@
 .live-build-tabs{display:flex;align-items:center;gap:6px;border-bottom:1px solid #293b53;padding-bottom:7px}.live-build-tabs button{display:flex;align-items:center;gap:5px;padding:7px 9px;border:1px solid transparent;border-radius:6px;background:transparent;color:#8ea2bd;font-size:9px}.live-build-tabs button.selected{border-color:#3a4f6c;background:#172941;color:#e5c27b}.live-build-tabs button.live-download{margin-right:auto;border-color:#356a54;background:#153629;color:#79e0ad;font-weight:800}.live-build-logs{min-height:150px;max-height:300px;overflow:auto;margin:0;padding:12px;border:1px solid #263b55;border-radius:8px;background:#070e18;color:#b9d1e8;direction:ltr;text-align:left;white-space:pre-wrap;overflow-wrap:anywhere;font:10px/1.7 'DM Mono',monospace}.live-build-summary{padding:12px;border:1px solid #263b55;border-radius:8px;background:#101d2e}.live-build-summary>div:first-child{display:flex;align-items:center;gap:7px;color:#dce7f5;font-size:10px}.live-build-summary>small{display:block;margin-top:7px;color:#8195b0;font-size:9px}.live-artifact{display:flex;align-items:center;gap:8px;margin-top:12px;padding:9px;border:1px solid #356a54;border-radius:7px;background:#10291f;color:#9be2bf}.live-artifact span{flex:1;min-width:0;font-size:9px;overflow-wrap:anywhere}.live-artifact button{display:flex;align-items:center;gap:5px;padding:6px 9px;border:0;border-radius:5px;background:#18704b;color:white;font-size:9px;font-weight:800}.live-error,.live-warning,.live-build-notice{display:flex;align-items:flex-start;gap:7px;padding:9px;border-radius:6px;font-size:9px;line-height:1.6}.live-error{background:#341d27;color:#ff9baa}.live-warning{background:#322a19;color:#f0cc78}.live-build-notice{margin:0;background:#172b43;color:#b7d4f5}
 @media(max-width:760px){.live-build-grid{grid-template-columns:1fr}.live-build-studio{min-height:540px}.live-build-controls{flex-wrap:wrap}.live-build-controls label{flex-basis:100%}.live-build-start{flex:1}.live-tablet-frame{width:min(100%,400px)}}
 .live-approve-build{display:flex;align-items:center;justify-content:center;gap:7px;padding:10px;border:1px solid #347556;border-radius:7px;background:#153b2a;color:#8ce4b5;font-size:10px;font-weight:800}
+
+/* Searchable project file explorer */
+.project-file-browser{position:relative;display:inline-flex;min-width:190px;max-width:min(360px,48vw);z-index:30}
+.project-file-trigger{display:flex;align-items:center;gap:8px;min-width:0;width:100%;padding:7px 10px;border:1px solid #34445c;border-radius:8px;background:#0b1422;color:#dce7f5;cursor:pointer;text-align:start}
+.project-file-trigger:disabled{opacity:.55;cursor:not-allowed}
+.project-file-current{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+.project-file-count{flex:none;padding:1px 6px;border-radius:10px;background:#24344b;color:#b8c8dc;font-size:10px}
+.project-file-popover{position:absolute;top:calc(100% + 7px);inset-inline-start:0;width:min(380px,88vw);max-height:min(480px,65vh);display:flex;flex-direction:column;overflow:hidden;border:1px solid #34445c;border-radius:11px;background:#101b2c;box-shadow:0 16px 42px #0009}
+.project-file-search{display:flex;align-items:center;gap:8px;padding:10px;border-bottom:1px solid #263449;color:#9eb0c8}
+.project-file-search input{flex:1;min-width:0;border:0;outline:0;background:transparent;color:#f1f5fb;font:inherit;font-size:12px}
+.project-file-search button{display:grid;place-items:center;border:0;background:transparent;color:#aabbd0;cursor:pointer}
+.project-file-results{overflow:auto;padding:6px}
+.project-file-group+.project-file-group{margin-top:7px}
+.project-file-folder{display:flex;align-items:center;gap:7px;padding:7px 8px;color:#91a7c3;font-size:11px;font-weight:650}
+.project-file-folder small{margin-inline-start:auto;color:#7489a5;font-size:10px}
+.project-file-item{display:flex;align-items:center;gap:8px;width:100%;padding:7px 9px;border:0;border-radius:6px;background:transparent;color:#d3deec;text-align:start;cursor:pointer;font-size:12px}
+.project-file-item:hover,.project-file-item.active{background:#20334c;color:#fff}
+.project-file-item>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.project-file-item small{color:#8197b3;font-size:10px}
+.project-file-empty{padding:22px 12px;color:#9aabc1;text-align:center;font-size:12px}
+.project-file-footer{padding:8px 11px;border-top:1px solid #263449;color:#8296b1;font-size:10px}
+@media(max-width:700px){.project-file-browser{max-width:56vw;min-width:150px}.project-file-popover{width:min(340px,88vw)}}
