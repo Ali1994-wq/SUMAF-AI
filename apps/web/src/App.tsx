@@ -287,7 +287,13 @@ export default function App() {
       append("أوامر Termux متاحة داخل مجلد المشروع: pwd, ls, cat, mkdir, touch, git, node, npm, pnpm, python وغيرها.\nكل أمر يرسل إلى Termux Worker ويتطلب موافقة صريحة قبل التنفيذ. استخدم Ctrl+C من جلسة Termux لإيقاف عملية طويلة.");
       return;
     }
-    if(!client||!token||!workspaceId||!projectId||!userId){append("اختر مشروعاً وسجّل الدخول أولاً.");return;}
+    const activeWorkspaceId=workspaceId||workspaces[0]?.id||"";
+    const activeProjectId=projects.find(project=>project.id===projectId&&project.workspace_id===activeWorkspaceId)?.id||projects.find(project=>project.workspace_id===activeWorkspaceId)?.id||"";
+    if(!client||!token||!userId){append("جلسة الدخول غير جاهزة. سجّل الدخول مجدداً ثم أعد المحاولة.");return;}
+    if(!activeWorkspaceId){append(workspacesLoading?"جارٍ تحميل مساحة العمل. انتظر اكتمال التحميل ثم أعد المحاولة.":"لا توجد مساحة عمل متاحة لهذا الحساب. تعذر ربط Terminal بمساحة عمل.");return;}
+    if(!activeProjectId){append(projects.length?"المشروع المحدد غير مرتبط بمساحة العمل الحالية. اختر مشروعاً من قائمة Terminal.":"لا توجد مشاريع في مساحة العمل الحالية. أنشئ مشروعاً أولاً ثم أعد تنفيذ الأمر.");return;}
+    if(!workspaceId)setWorkspaceId(activeWorkspaceId);
+    if(!projectId)setProjectId(activeProjectId);
     if(raw.length>4000){append("الأمر أطول من الحد المسموح (4000 حرف).");return;}
     setTerminalBusy(true);
     setTerminalApprovalId(null);
@@ -298,7 +304,7 @@ export default function App() {
       const created=await gateway<any>("/tasks",token,{method:"POST",body:JSON.stringify({
         title:"Terminal · "+raw.slice(0,160),
         task_type:"project_command",
-        project_id:projectId,
+        project_id:activeProjectId,
         input_context:{argv:["bash","-lc",raw],cwd:".",timeout_seconds:600}
       })});
       const next=(created.task||created) as {id?:string;status?:string};
@@ -1007,7 +1013,7 @@ export default function App() {
           <div className="studio-status"><span>{selectedFile?"ملف المشروع · محفوظ عند الضغط على حفظ":"بانتظار اختيار ملف"}</span><span>{studioView==="preview"?"معاينة معزولة":"Monaco Editor"}</span></div>
         </section>
         <section className="terminal-pane">
-          <div className="terminal-toolbar"><div><TerminalSquare size={15}/><b>Terminal</b><span className="terminal-mode">Termux Worker</span></div><span className={terminalWorkerStatus==="online"?"terminal-runtime-online":"terminal-runtime-offline"}><i/>{terminalWorkerStatus==="online"?"Termux Worker متصل":terminalWorkerStatus==="offline"?"Termux Worker غير متصل": "حالة العامل غير مؤكدة"}{terminalTaskStatus==="running"?" · ينفذ الآن":terminalTaskStatus==="queued"?" · في الطابور":terminalTaskStatus==="completed"?" · اكتملت المهمة":terminalTaskStatus==="failed"?" · فشل التنفيذ":""}</span><button className="icon-button tiny" title="مسح الطرفية" onClick={()=>setTerminalLines([])}><Trash2 size={13}/></button></div>
+          <div className="terminal-toolbar"><div><TerminalSquare size={15}/><b>Terminal</b><span className="terminal-mode">Termux Worker</span><select aria-label="مشروع Terminal" value={projectId} onChange={e=>setProjectId(e.target.value)} disabled={!projects.length||workspacesLoading}><option value="">{workspacesLoading?"جارٍ تحميل المشاريع":"اختر المشروع"}</option>{projects.filter(project=>project.workspace_id===workspaceId).map(project=><option key={project.id} value={project.id}>{project.name}</option>)}</select></div><span className={terminalWorkerStatus==="online"?"terminal-runtime-online":"terminal-runtime-offline"}><i/>{terminalWorkerStatus==="online"?"Termux Worker متصل":terminalWorkerStatus==="offline"?"Termux Worker غير متصل": "حالة العامل غير مؤكدة"}{terminalTaskStatus==="running"?" · ينفذ الآن":terminalTaskStatus==="queued"?" · في الطابور":terminalTaskStatus==="completed"?" · اكتملت المهمة":terminalTaskStatus==="failed"?" · فشل التنفيذ":""}</span><button className="icon-button tiny" title="مسح الطرفية" onClick={()=>setTerminalLines([])}><Trash2 size={13}/></button></div>
           <div className="terminal-output" aria-live="polite">{terminalLines.map((line,index)=><pre key={index}>{line}</pre>)}{terminalBusy&&<pre>جارٍ إرسال الأمر إلى Termux Worker…</pre>}</div>
           {terminalApprovalId&&<div className="terminal-approval"><span>هذا الأمر يحتاج موافقتك قبل تشغيله على الهاتف.</span><button type="button" onClick={()=>void approveTerminalTask()} disabled={terminalApprovalBusy}><CheckCircle2 size={14}/>{terminalApprovalBusy?"جارٍ الاعتماد…":"اعتماد وتنفيذ على Termux"}</button></div>}
           <form className="terminal-input-row" onSubmit={runTerminalCommand}><span>›</span><input value={terminalInput} onChange={e=>setTerminalInput(e.target.value)} placeholder="أدخل أمر Termux داخل مجلد المشروع…" aria-label="أمر Termux" disabled={terminalBusy}/><button type="submit" disabled={terminalBusy||!terminalInput.trim()}><span>إرسال</span></button></form>
