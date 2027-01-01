@@ -7,6 +7,9 @@ test("routes explicit code edits to the editor", () => {
   assert.equal(detectCodeEditIntent("عدّل ملف تسجيل الدخول"), true);
   assert.equal(detectCodeEditIntent("Fix the login button bug"), true);
   assert.equal(detectCodeEditIntent("Please update the project file"), true);
+  assert.equal(detectCodeEditIntent("أنشئ صفحة ويب بها زر يغيّر النص عند الضغط عليه"), false);
+  assert.equal(detectCodeEditIntent("Build a test website with a button that changes the text when clicked"), false);
+  assert.equal(detectCodeEditIntent("غيّر نص الزر في الصفحة"), true);
 });
 
 test("does not route analysis and review requests to the editor", () => {
