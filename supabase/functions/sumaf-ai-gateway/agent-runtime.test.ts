@@ -36,6 +36,11 @@ Deno.test("Arabic and English application and web-page build requests route to t
   assertEquals(classifyRequestIntent("Build a mobile app"), "project");
 });
 
+Deno.test("SUMAF build-workflow preference requests are not mistaken for creating a user project", () => {
+  const request = "انا عايز من SUMAF لمن اطلب منه بناء تطبيق او نظام او صفحة ويب يقوم بعملية البناء المباشرة";
+  assertEquals(classifyRequestIntent(request), "conversation");
+});
+
 Deno.test("Arabic code review and remediation routes to engineering", () => {
   assertEquals(classifyRequestIntent("قم بالفحص و عالج جميع المشاكل والأخطاء في الكود"), "code");
   assertEquals(classifyRequestIntent("Review the project code and fix all errors"), "code");
