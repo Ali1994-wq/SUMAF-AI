@@ -21,6 +21,7 @@ export function isProjectInspectionRequest(input) {
   return /(?:(?:حلل|راجع|افحص|فحص|تدقيق|analy[sz]e|review|inspect|audit).{0,100}(?:المشروع الحالي|مشروع قائم|المشروع|الكود|ملفات المشروع|المستودع|repository|repo|codebase|source code|project files)|(?:الكود|ملفات المشروع|المستودع|repository|repo|codebase|source code|project files).{0,100}(?:حلل|راجع|افحص|فحص|تدقيق|analy[sz]e|review|inspect|audit))/iu.test(text);
 }
 
+// Arabic creation verbs: ابني|ابنِ|برمج (diacritics are normalized before matching).
 export function isProjectCreationRequest(input) {
   const text = String(input ?? "").normalize("NFKC")
     .replace(/\p{M}/gu, "")
