@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { detectCodeEditIntent } from "../src/utils/request-intent.mjs";
+import { detectAnalysisOnlyIntent, detectCodeEditIntent } from "../src/utils/request-intent.mjs";
 
 test("routes explicit code edits to the editor", () => {
   assert.equal(detectCodeEditIntent("أصلح هذا الخطأ في الكود"), true);
@@ -20,4 +20,13 @@ test("does not route analysis and review requests to the editor", () => {
 test("respects mixed positive and negative actions", () => {
   assert.equal(detectCodeEditIntent("لا تحذف الملفات، لكن أصلح زر تسجيل الدخول"), true);
   assert.equal(detectCodeEditIntent("لا تعدّل الكود، بل اشرح سبب الخطأ"), false);
+});
+
+test("analysis-only requests override create/build keywords", () => {
+  const secure = "أنشئ تطبيق Secure وفق المتطلبات التالية. ابدأ بتحليل المتطلبات وتحديد هيكل المشروع والتقنيات. لا تنفذ أي عمليات إنشاء أو تعديل بعد.";
+  assert.equal(detectAnalysisOnlyIntent(secure), true);
+  assert.equal(detectAnalysisOnlyIntent("Start by analyzing the requirements and defining the architecture. Do not create or modify anything yet."), true);
+  assert.equal(detectAnalysisOnlyIntent("حلل المشروع وحدد الأخطاء ثم أصلحها في الملفات"), false);
+  assert.equal(detectAnalysisOnlyIntent("Build a web application with login and reports"), false);
+  assert.equal(detectAnalysisOnlyIntent("راجع الكود واشرح الأخطاء دون تعديل الملفات"), true);
 });
