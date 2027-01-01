@@ -119,8 +119,9 @@ export default function LiveBuildStudio({client,token,workspaceId,projectId,task
   finally{setDownloadBusy(false);}
  }
  const running=task?.status==="running",awaitingApproval=["queued","awaiting_approval"].includes(task?.status||"")&&!!approvalId,done=task?.status==="completed",failed=["failed","escalated","cancelled"].includes(task?.status||"");
- return <div className="live-build-studio" dir="rtl">
+ return <div className="live-build-studio" dir="rtl" data-automated={activity.length>0?"true":"false"}>
   <div className="live-build-head"><div><small>SUMAF AI · TERMUX EXECUTION</small><h3><Activity size={17}/> مركز Termux Studio</h3><p>بناء المشاريع وتشغيل خادم التطوير ومراقبة أحداث Termux مباشرة من داخل SUMAF AI.</p></div><span className={running?"live-status running":done?"live-status success":failed?"live-status failed":"live-status idle"}>{running?"قيد التنفيذ":done?"اكتمل البناء":failed?"فشل التنفيذ":awaitingApproval?"بانتظار الموافقة":task?.status==="queued"?"في طابور Termux":task?.status==="awaiting_approval"?"مطلوب اعتماد":"جاهز"}</span></div>
+  {activity.length>0&&<div className="live-build-auto-banner"><Activity size={14}/> بناء تلقائي من المحادثة · تحليل، كتابة ملفات، تنفيذ فعلي على Termux ومعاينة حية</div>}
   <div className="live-build-controls"><label>أمر Termux الكامل<input value={command} onChange={e=>setCommand(e.target.value)} disabled={busy||running} placeholder="مثال: pnpm install && pnpm run build"/></label><button className="live-build-start" onClick={()=>void startBuild()} disabled={busy||running||!projectId||!command.trim()}><Play size={14}/>{busy?"جارٍ الإرسال…":"بدء البناء على Termux"}</button><button className="live-build-refresh" onClick={()=>void refresh()} disabled={!task||busy}><RefreshCw size={14}/></button></div>
   <div className="live-build-controls">
    <label>أمر تشغيل خادم التطوير<input value={previewCommand} onChange={e=>setPreviewCommand(e.target.value)} disabled={previewBusy||running} placeholder="pnpm run dev -- --host 127.0.0.1 --port 4173 --strictPort"/></label>
