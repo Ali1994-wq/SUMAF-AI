@@ -105,6 +105,8 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(source, /setStudioView\("build"\);setStudioBuildExpanded\(true\)/);
   assert.match(source, /taskId=\{buildTaskId\} activity=\{buildActivity\}/);
   assert.match(source, /build_and_preview=true/);
+  assert.match(source, /buildWorkflowPreferenceIntent/);
+  assert.match(gateway, /buildWorkflowPreferenceIntent/);
   assert.match(source, /queuedBuildTask/);
   assert.match(gateway, /build_and_preview:true/);
   assert.match(gateway, /resolvedTaskId/);
