@@ -116,7 +116,7 @@ export async function loadWorkspaces(client: any) {
   return (data || []) as Workspace[];
 }
 export async function loadProjects(client: any, workspaceId: string) {
-  const { data, error } = await client.schema("sumaf_ai").from("projects").select("id,workspace_id,name,project_type,repository_url,default_branch").eq("workspace_id", workspaceId).order("created_at", { ascending: true });
+  const { data, error } = await client.schema("sumaf_ai").from("projects").select("id,workspace_id,name,project_type,repository_url,default_branch").eq("workspace_id", workspaceId).is("deleted_at", null).order("created_at", { ascending: true });
   if (error) throw error;
   return (data || []) as Project[];
 }
