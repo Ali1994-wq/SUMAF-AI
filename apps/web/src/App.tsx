@@ -182,10 +182,26 @@ export default function App() {
   const [lastInference,setLastInference] = useState<InferenceResponse|null>(null); const defaultPreferences={theme:"dark",compactMode:false,enterToSend:true,saveHistory:true,notifications:false,reduceMotion:false,personality:{style:"ودود ومهني",warmth:"متوازن",enthusiasm:"متوازن",formatting:"منظم",emojiInstructions:"قليل جداً"},personalProfile:{displayName:"صاحب النظام",role:"مؤسس وصاحب فكرة SUMAF AI",context:""},memory:{enabled:true,longTermContext:""}}; const [preferences,setPreferences]=useState(defaultPreferences); const [preferencesBusy,setPreferencesBusy]=useState(false); const [settingsLoaded,setSettingsLoaded]=useState(false); const [settingsLoadError,setSettingsLoadError]=useState(""); const [authNotice,setAuthNotice]=useState(""); const settingsRequestRef=useRef(0); const [newPassword,setNewPassword]=useState(""); const [newEmail,setNewEmail]=useState(""); const [settingsMessage,setSettingsMessage]=useState("");
   const [studioView,setStudioView] = useState<"editor"|"preview"|"build">("editor");
   const [studioRequest,setStudioRequest]=useState(""); const [studioRequestBusy,setStudioRequestBusy]=useState(false);
-  const [terminalInput,setTerminalInput] = useState(""); const [terminalLines,setTerminalLines] = useState<string[]>(["SUMAF AI Terminal","المحرك: Termux Worker · مساحة عمل المشروع المعزولة","اكتب help لعرض الأوامر. كل أمر نظام يحتاج موافقة قبل التنفيذ."]); const [terminalBusy,setTerminalBusy] = useState(false); const [terminalTaskId,setTerminalTaskId]=useState<string|null>(null); const [terminalTaskStatus,setTerminalTaskStatus]=useState(""); const [terminalApprovalId,setTerminalApprovalId]=useState<string|null>(null); const [terminalApprovalBusy,setTerminalApprovalBusy]=useState(false);
+  const [terminalInput,setTerminalInput] = useState(""); const [terminalLines,setTerminalLines] = useState<string[]>(["SUMAF AI Terminal","المحرك: Termux Worker · مساحة عمل المشروع المعزولة","اكتب help لعرض الأوامر. كل أمر نظام يحتاج موافقة قبل التنفيذ."]); const [terminalBusy,setTerminalBusy] = useState(false); const [terminalTaskId,setTerminalTaskId]=useState<string|null>(null); const [terminalTaskStatus,setTerminalTaskStatus]=useState(""); const [terminalApprovalId,setTerminalApprovalId]=useState<string|null>(null); const [terminalApprovalBusy,setTerminalApprovalBusy]=useState(false); const [terminalWorkerStatus,setTerminalWorkerStatus]=useState<"online"|"offline"|"unknown">("unknown");
   const client=supabase; const token=session?.access_token as string|undefined; const userId=session?.user?.id as string|undefined;
   useEffect(()=>{
-    if(!client||!terminalTaskId)return;
+    if(!client||!workspaceId)return;
+    let active=true;
+    const check=async()=>{
+      try{
+        const {data,error}=await client.schema("sumaf_ai").from("runtime_services").select("status,last_health_check").eq("workspace_id",workspaceId).eq("service_key","task_worker").maybeSingle();
+        if(error)throw error;
+        if(!active)return;
+        const seen=data?.last_health_check?new Date(data.last_health_check).getTime():0;
+        setTerminalWorkerStatus(data?.status==="healthy"&&seen>0&&Date.now()-seen<90000?"online":"offline");
+      }catch{if(active)setTerminalWorkerStatus("unknown");}
+    };
+    void check();
+    const timer=window.setInterval(()=>void check(),10000);
+    return()=>{active=false;window.clearInterval(timer);};
+  },[client,workspaceId]);
+  useEffect(()=>{
+    if(!client||!terminalTaskId||["completed","failed","cancelled","escalated"].includes(terminalTaskStatus))return;
     let active=true;
     let cursor=0;
     const poll=async()=>{
@@ -991,7 +1007,7 @@ export default function App() {
           <div className="studio-status"><span>{selectedFile?"ملف المشروع · محفوظ عند الضغط على حفظ":"بانتظار اختيار ملف"}</span><span>{studioView==="preview"?"معاينة معزولة":"Monaco Editor"}</span></div>
         </section>
         <section className="terminal-pane">
-          <div className="terminal-toolbar"><div><TerminalSquare size={15}/><b>Terminal</b><span className="terminal-mode">Termux Worker</span></div><span className={terminalTaskStatus==="running"?"terminal-runtime-online":"terminal-runtime-offline"}><i/>{terminalTaskStatus==="running"?"ينفذ الآن":terminalTaskStatus==="queued"?"في طابور التنفيذ":terminalTaskStatus==="completed"?"اكتملت المهمة":terminalTaskStatus==="failed"?"فشل التنفيذ":"جاهز لإرسال المهام"}</span><button className="icon-button tiny" title="مسح الطرفية" onClick={()=>setTerminalLines([])}><Trash2 size={13}/></button></div>
+          <div className="terminal-toolbar"><div><TerminalSquare size={15}/><b>Terminal</b><span className="terminal-mode">Termux Worker</span></div><span className={terminalWorkerStatus==="online"?"terminal-runtime-online":"terminal-runtime-offline"}><i/>{terminalWorkerStatus==="online"?"Termux Worker متصل":terminalWorkerStatus==="offline"?"Termux Worker غير متصل": "حالة العامل غير مؤكدة"}{terminalTaskStatus==="running"?" · ينفذ الآن":terminalTaskStatus==="queued"?" · في الطابور":terminalTaskStatus==="completed"?" · اكتملت المهمة":terminalTaskStatus==="failed"?" · فشل التنفيذ":""}</span><button className="icon-button tiny" title="مسح الطرفية" onClick={()=>setTerminalLines([])}><Trash2 size={13}/></button></div>
           <div className="terminal-output" aria-live="polite">{terminalLines.map((line,index)=><pre key={index}>{line}</pre>)}{terminalBusy&&<pre>جارٍ إرسال الأمر إلى Termux Worker…</pre>}</div>
           {terminalApprovalId&&<div className="terminal-approval"><span>هذا الأمر يحتاج موافقتك قبل تشغيله على الهاتف.</span><button type="button" onClick={()=>void approveTerminalTask()} disabled={terminalApprovalBusy}><CheckCircle2 size={14}/>{terminalApprovalBusy?"جارٍ الاعتماد…":"اعتماد وتنفيذ على Termux"}</button></div>}
           <form className="terminal-input-row" onSubmit={runTerminalCommand}><span>›</span><input value={terminalInput} onChange={e=>setTerminalInput(e.target.value)} placeholder="أدخل أمر Termux داخل مجلد المشروع…" aria-label="أمر Termux" disabled={terminalBusy}/><button type="submit" disabled={terminalBusy||!terminalInput.trim()}><span>إرسال</span></button></form>
