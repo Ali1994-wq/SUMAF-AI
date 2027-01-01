@@ -173,5 +173,3 @@ def run_project_command(project_root: str, argv: list[str], *, cwd: str = ".",
         return {"ok": False, "exit_code": 124, "stdout": stdout[-MAX_OUTPUT_CHARS:],
                 "stderr": (stderr + "\nCOMMAND_TIMEOUT")[-MAX_OUTPUT_CHARS:],
                 "cwd": str(working.relative_to(root)), "timed_out": True}
-
-[executed on device: localhost (9f0651a8-bf22-4edd-afe1-b1367e17a4e1)]
