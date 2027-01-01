@@ -1,4 +1,4 @@
-""""Project-scoped Termux executor. This is a local runtime adapter, not a hostile-code sandbox."""
+"""Project-scoped Termux executor. This is a local runtime adapter, not a hostile-code sandbox."""
 from __future__ import annotations
 
 import os
@@ -25,7 +25,7 @@ class ExecutorError(ValueError):
 
 
 def _safe_relative_path(root: Path, raw: str, *, allow_root: bool = False) -> Path:
-    if not isinstance(raw, str) or not raw or "\\x00" in raw or "\\\\" in raw:
+    if not isinstance(raw, str) or not raw or "\x00" in raw or "\\" in raw:
         raise ExecutorError("INVALID_PROJECT_PATH")
     rel = Path(raw)
     if rel.is_absolute() or any(part in {"", ".", ".."} for part in raw.split("/")):
@@ -115,13 +115,13 @@ def run_project_command(project_root: str, argv: list[str], *, cwd: str = ".",
     root = Path(project_root).resolve(strict=True)
     if not root.is_dir() or not isinstance(argv, list) or not argv or len(argv) > 80:
         raise ExecutorError("INVALID_COMMAND_REQUEST")
-    if any(not isinstance(arg, str) or "\\x00" in arg or len(arg) > 4000 for arg in argv):
+    if any(not isinstance(arg, str) or "\x00" in arg or len(arg) > 4000 for arg in argv):
         raise ExecutorError("INVALID_COMMAND_ARGUMENT")
     executable = Path(argv[0]).name
     if argv[0] != executable or executable not in EXECUTABLES:
         raise ExecutorError("EXECUTABLE_NOT_ALLOWLISTED")
     for arg in argv[1:]:
-        if arg.startswith("/") or re.match(r"^[A-Za-z]:[\\\\/]", arg) or ".." in Path(arg).parts:
+        if arg.startswith("/") or re.match(r"^[A-Za-z]:[\\/]", arg) or ".." in Path(arg).parts:
             raise ExecutorError("COMMAND_ARGUMENT_OUTSIDE_PROJECT")
     working = root if cwd == "." else _safe_relative_path(root, cwd)
     if not working.exists() or not working.is_dir():
@@ -171,5 +171,7 @@ def run_project_command(project_root: str, argv: list[str], *, cwd: str = ".",
         stdout = exc.stdout.decode(errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
         stderr = exc.stderr.decode(errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
         return {"ok": False, "exit_code": 124, "stdout": stdout[-MAX_OUTPUT_CHARS:],
-                "stderr": (stderr + "\\nCOMMAND_TIMEOUT")[-MAX_OUTPUT_CHARS:],
+                "stderr": (stderr + "\nCOMMAND_TIMEOUT")[-MAX_OUTPUT_CHARS:],
                 "cwd": str(working.relative_to(root)), "timed_out": True}
+
+[executed on device: localhost (9f0651a8-bf22-4edd-afe1-b1367e17a4e1)]
