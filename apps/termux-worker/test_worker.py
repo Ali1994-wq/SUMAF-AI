@@ -175,7 +175,10 @@ class TermuxProjectBridgeTests(unittest.TestCase):
         self.assertTrue(result["ok"], result)
         self.assertEqual(result["build_status"], "completed")
         self.assertEqual(result["preview_status"], "ready")
-        self.assertTrue(any(change["path"] == "dist/index.html" for change in changes))
+        import io, zipfile
+        archive, _ = worker.create_build_archive(worker.project_workspace(self.PROJECT_ID))
+        with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+            self.assertIn("dist/index.html", bundle.namelist())
         with urllib.request.urlopen(result["preview_url"], timeout=3) as response:
             self.assertIn(b"SUMAF_BUILD_OK", response.read())
         stop_claim = {"execution_authorized": False, "files": [], "task": {
