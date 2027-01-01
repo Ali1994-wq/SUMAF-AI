@@ -10,7 +10,9 @@ export function isAnalysisOnlyRequest(input) {
   const explicitEdit = text.split(/[.!?؟؛;،,\\n]+/).some(clause =>
     /(?:fix|debug|refactor|edit|modify|change|remove|delete|insert|append|اصلح|عالج|عدل|تعديل|احذف|اضف|أصلح).{0,100}(?:code|file|button|bug|error|issue|الكود|ملف|الملفات|الزر|زر|الخطأ|الاخطاء|المشاكل|المشكلة)/iu.test(clause)
   );
-  return asksForAnalysis && forbidsExecution && !explicitEdit;
+  const inspectsExistingProject =
+    /(?:(?:حلل|راجع|افحص|فحص|تدقيق|analy[sz]e|review|inspect|audit).{0,100}(?:المشروع الحالي|مشروع قائم|الكود|ملفات المشروع|المستودع|repository|repo|codebase|source code|project files)|(?:الكود|ملفات المشروع|المستودع|repository|repo|codebase|source code|project files).{0,100}(?:حلل|راجع|افحص|فحص|تدقيق|analy[sz]e|review|inspect|audit))/iu.test(text);
+  return asksForAnalysis && forbidsExecution && !explicitEdit && !inspectsExistingProject;
 }
 
 export function classifyRequestIntent(input) {
