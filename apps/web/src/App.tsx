@@ -962,6 +962,9 @@ export default function App() {
       if(!inference.reply)throw new Error("EMPTY_MODEL_REPLY");
       assistantReply=inference.reply;
       const actions=inference.tool_invocations||[];
+      const queuedBuildTask=actions.find((action:any)=>typeof action.task_id==="string");
+      if(queuedBuildTask?.task_id){setBuildTaskId(queuedBuildTask.task_id);setBuildActivity(current=>[...current,{id:String(Date.now())+"-queued",label:"تم إنشاء مهمة البناء الفعلية على Termux",status:"running",detail:queuedBuildTask.task_id}].slice(-20));}
+      else{setBuildActivity(current=>[...current,{id:String(Date.now())+"-missing",label:"لم يؤكد Gateway إنشاء مهمة بناء على Termux",status:"failed"}].slice(-20));}
       assistantReply+="\n\n**سجل التنفيذ الفعلي**\n"+(actions.length
         ?actions.map((action,index)=>"- "+(index+1)+". "+action.tool_name+" — "+(action.status==="succeeded"?"نجح":action.status==="blocked"?"مقيّد/بانتظار الموافقة":"تعذّر")+(Number.isFinite(action.latency_ms)?" ("+action.latency_ms+" ms)":"")+(action.file_paths?.length?" — "+action.file_paths.join(", "):"")).join("\n")
         :"لم يستدعِ الوكيل أي أداة تنفيذ. لم يتم تأكيد إنشاء ملفات أو تعديل مشروع في هذه المحاولة.");
