@@ -87,7 +87,7 @@ export default function LiveBuildStudio({client,token,workspaceId,projectId,prev
   const command=shellQuote(previewCommand.trim());
   const script=[
    "set -eu",
-   "PREVIEW_DIR="+shellQuote(dir),
+   "PREVIEW_DIR="+dir,
    'mkdir -p "$PREVIEW_DIR"',
    'if ! command -v cloudflared >/dev/null 2>&1; then pkg install -y cloudflared; fi',
    'if [ ! -f "$PREVIEW_DIR/dev.pid" ] || ! kill -0 "$(cat "$PREVIEW_DIR/dev.pid")" 2>/dev/null; then',
@@ -105,7 +105,7 @@ export default function LiveBuildStudio({client,token,workspaceId,projectId,prev
   const dir="$HOME/.sumaf-preview/"+projectId;
   const script=[
    "set -eu",
-   "PREVIEW_DIR="+shellQuote(dir),
+   "PREVIEW_DIR="+dir,
    'for NAME in tunnel dev; do FILE="$PREVIEW_DIR/$NAME.pid"; if [ -f "$FILE" ]; then PID="$(cat "$FILE")"; kill "$PID" 2>/dev/null || true; rm -f "$FILE"; fi; done',
    'echo SUMAF_PREVIEW_STOPPED'
   ].join("\n");
