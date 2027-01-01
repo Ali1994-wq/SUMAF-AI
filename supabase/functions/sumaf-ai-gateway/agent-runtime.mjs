@@ -21,6 +21,17 @@ export function isProjectInspectionRequest(input) {
   return /(?:(?:حلل|راجع|افحص|فحص|تدقيق|analy[sz]e|review|inspect|audit).{0,100}(?:المشروع الحالي|مشروع قائم|المشروع|الكود|ملفات المشروع|المستودع|repository|repo|codebase|source code|project files)|(?:الكود|ملفات المشروع|المستودع|repository|repo|codebase|source code|project files).{0,100}(?:حلل|راجع|افحص|فحص|تدقيق|analy[sz]e|review|inspect|audit))/iu.test(text);
 }
 
+export function isProjectCreationRequest(input) {
+  const text = String(input ?? "").normalize("NFKC")
+    .replace(/[\\u064B-\\u065F\\u0670\\u0640]/g, "")
+    .replace(/[أإآ]/g, "ا")
+    .toLowerCase();
+  const explicitNewWorkspace = /(?:\\bnew\\s+(?:project|workspace|app|application|website|site)\\b|\\b(?:independent|separate|standalone)\\s+(?:project|workspace)\\b|مشروع\\s+(?:جديد|مستقل)|مساحة\\s*(?:عمل|مشروع)\\s*(?:جديدة|مستقلة)|مشروع\\s+باسم|مساحة\\s+مستقلة)/iu.test(text);
+  const action = /(?:\\b(?:create|build|develop|implement|generate|make|start|scaffold)\\b|انشئ|انشاء|أنشئ|إنشاء|ابني|ابن|بناء|برمج|طور|طوّر|اصنع|اعمل|جهز|جهّز|سوّي|سوي|صمم|تصميم)/iu;
+  const target = /(?:\\b(?:project|workspace|app|application|website|webpage|web\\s+page|site|system|tool|module|feature|game|screen)\\b|مشروع|مساحة|تطبيق|موقع|نظام|أداة|اداة|وحدة|ميزة|صفحة|لعبة)/iu;
+  return explicitNewWorkspace || (action.test(text) && target.test(text) && /(?:\\b(?:create|build|develop|implement|generate|make|start|scaffold)\\b|انشئ|انشاء|أنشئ|إنشاء|ابني|ابن|بناء|برمج|طور|طوّر|اصنع|اعمل|جهز|جهّز|سوّي|سوي|صمم|تصميم).{0,120}(?:\\b(?:project|workspace|app|application|website|webpage|web\\s+page|site|system|tool|module|feature|game|screen)\\b|مشروع|مساحة|تطبيق|موقع|نظام|أداة|اداة|وحدة|ميزة|صفحة|لعبة)|(?:\\b(?:project|workspace|app|application|website|webpage|web\\s+page|site|system|tool|module|feature|game|screen)\\b|مشروع|مساحة|تطبيق|موقع|نظام|أداة|اداة|وحدة|ميزة|صفحة|لعبة).{0,120}(?:\\b(?:create|build|develop|implement|generate|make|start|scaffold)\\b|انشئ|انشاء|أنشئ|إنشاء|ابني|ابن|بناء|برمج|طور|طوّر|اصنع|اعمل|جهز|جهّز|سوّي|سوي|صمم|تصميم)/iu.test(text));
+}
+
 export function isToolAllowedForRequest(name, options = {}) {
   const toolName = String(name ?? "");
   const analysisOnly = options?.analysisOnly === true;
@@ -58,8 +69,7 @@ export function classifyRequestIntent(input) {
   const explicitTestIntent =
     /\b(?:test|tests|testing)\b.{0,80}\b(?:code|project|app|application|build|suite|ci|unit|integration)\b|\b(?:build|run|execute)\b.{0,50}\b(?:unit|integration|component|acceptance)\s+tests?\b|\b(?:run|execute)\s+(?:the\s+)?tests?\s+(?:for|of)\b|(?:اختبر|اختبار).{0,28}(?:الكود|المشروع|التطبيق|الملفات|الاختبارات|ci|build)/iu.test(text);
   if (codeAuditIntent || explicitTestIntent || /(?:\b(?:debug|fix|refactor|edit|modify|insert|remove|delete|code|coding|patch)\b|إصلاح|تصحيح|تعديل|أضف|اضف|احذف|حذف|إدراج|أدرج|كود|عدّل|عدل)/iu.test(text)) return "code";
-  const explicitProjectIntent =
-    /\b(?:create|generate|build|develop|implement|make|start|design)\b.{0,80}\b(?:project|website|webpage|page|application|app|system|tool|feature|module|game|screen)\b|\b(?:project|website|webpage|page|application|app|system|tool|feature|module|game|screen)\b.{0,80}\b(?:create|generate|build|develop|implement|make|start|design)\b|(?:أنشئ|انشئ|إنشاء|اصنع|اعمل|جهز|جهّز|سوّي|سوي|تصميم|صمم|ابني|ابنِ|برمج|طوّر|طور|بناء).{0,80}(?:تطبيق|مشروع|موقع|نظام|أداة|ميزة|وحدة|صفحة|لعبة)/iu.test(text);
+  const explicitProjectIntent = isProjectCreationRequest(text);
   const buildWorkflowPreferenceIntent =
     /(?:عايز|أريد|اريد).{0,70}(?:من\s+SUMAF|SUMAF\s*AI|المساعد).{0,120}(?:لما|لمن|عندما|إذا|وقت|حين|when).{0,80}(?:اطلب|أطلب|طلب|ask|request).{0,80}(?:بناء|إنشاء|build|create)|\bI\s+want\s+SUMAF(?:\s+AI)?\s+to.{0,80}\b(?:build|create)\b.{0,80}\b(?:when|whenever)\s+I\s+(?:ask|request)\b|\b(?:configure|make|teach)\s+SUMAF.{0,80}\b(?:when|whenever)\s+I\s+(?:ask|request)\b.{0,60}\b(?:build|create)\b/iu.test(text);
   if (explicitProjectIntent && !buildWorkflowPreferenceIntent) return "project";
