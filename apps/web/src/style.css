@@ -458,6 +458,8 @@
     border:1px solid #536781;border-radius:13px;overflow:hidden;
     box-shadow:0 18px 70px #000c;background:#0b1422;
   }
+  .studio-pane.live-build-expanded .studio-filebar,
+  .studio-pane.live-build-expanded>form{display:none}
   .studio-pane.live-build-expanded .studio-content{flex:1;min-height:0;overflow:auto}
   .studio-pane.live-build-expanded .live-build-studio{min-height:100%;overflow:auto}
   .studio-collapse{display:inline-flex;align-items:center;justify-content:center;gap:4px;height:27px;padding:0 8px;border:1px solid #7c5c43;border-radius:6px;background:#30251f;color:#f1d0a6;font-size:9px;white-space:nowrap}
