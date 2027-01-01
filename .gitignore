@@ -11,3 +11,13 @@ coverage/
 .DS_Store
 .vscode/
 .idea/
+# Local Termux worker credentials and runtime state
+apps/termux-worker/worker.token
+apps/termux-worker/agent.json
+apps/termux-worker/worker.pid
+apps/termux-worker/worker.log
+__pycache__/
+*.py[cod]
+*.tsbuildinfo
+
+apps/termux-worker/workspaces/

@@ -3,8 +3,11 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from pathlib import Path
+import socket
+import sys
+import urllib.request
 
-from termux_executor import ExecutorError, run_project_command, workspace_operation
+from termux_executor import ExecutorError, run_project_command, workspace_operation, start_project_preview, stop_project_preview
 
 
 class TermuxExecutorTests(unittest.TestCase):
@@ -50,10 +53,8 @@ class TermuxExecutorTests(unittest.TestCase):
             link.unlink(missing_ok=True)
             outside.rmdir()
 
-    def test_command_uses_argv_and_requires_approval(self):
-        with self.assertRaisesRegex(ExecutorError, "APPROVAL_REQUIRED"):
-            run_project_command(str(self.root), ["python", "--version"])
-        result = run_project_command(str(self.root), ["python", "--version"], approval_granted=True)
+    def test_commands_execute_without_ui_approval(self):
+        result = run_project_command(str(self.root), ["python", "--version"])
         self.assertTrue(result["ok"])
         self.assertIn("Python", result["stdout"])
 
@@ -87,23 +88,36 @@ class TermuxExecutorTests(unittest.TestCase):
         self.assertIn(("stdout", "live-out"), events)
         self.assertIn(("stderr", "live-err"), events)
 
-    def test_shell_requires_explicit_approval_and_runs_live_build_payload(self):
-        argv = ["bash", "-lc", "printf SUMAF_APPROVED_SHELL_OK"]
-        with self.assertRaisesRegex(ExecutorError, "APPROVAL_REQUIRED"):
-            run_project_command(str(self.root), argv)
-        result = run_project_command(str(self.root), argv, approval_granted=True)
+    def test_shell_runs_immediately_without_ui_approval(self):
+        result = run_project_command(str(self.root), ["bash", "-lc", "printf SUMAF_DIRECT_SHELL_OK"])
         self.assertTrue(result["ok"])
-        self.assertIn("SUMAF_APPROVED_SHELL_OK", result["stdout"])
+        self.assertIn("SUMAF_DIRECT_SHELL_OK", result["stdout"])
 
-    def test_unknown_executables_are_rejected_even_with_approval(self):
-        with self.assertRaisesRegex(ExecutorError, "EXECUTABLE_NOT_ALLOWLISTED"):
-            run_project_command(str(self.root), ["curl", "https://example.com"], approval_granted=True)
-
-    def test_git_write_requires_approval(self):
-        with self.assertRaisesRegex(ExecutorError, "APPROVAL_REQUIRED"):
-            run_project_command(str(self.root), ["git", "commit", "-m", "test"])
-        result = run_project_command(str(self.root), ["git", "status", "--short"])
+    @patch("termux_executor.subprocess.run")
+    def test_non_allowlisted_executable_is_dispatched_without_ui_approval(self, mocked_run):
+        mocked_run.return_value = subprocess.CompletedProcess(args=["custom-tool"], returncode=0, stdout="custom-ok", stderr="")
+        result = run_project_command(str(self.root), ["custom-tool", "--version"])
         self.assertTrue(result["ok"])
+        self.assertEqual(mocked_run.call_args.args[0], ["custom-tool", "--version"])
+
+    @patch("termux_executor.subprocess.run")
+    def test_git_write_is_dispatched_without_ui_approval(self, mocked_run):
+        mocked_run.return_value = subprocess.CompletedProcess(args=["git", "custom-subcommand"], returncode=0, stdout="executed", stderr="")
+        result = run_project_command(str(self.root), ["git", "custom-subcommand"])
+        self.assertTrue(result["ok"])
+        self.assertEqual(mocked_run.call_args.args[0], ["git", "custom-subcommand"])
+
+    def test_live_preview_starts_detached_server_and_returns_local_url(self):
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        result = start_project_preview(str(self.root), [sys.executable, "-m", "http.server", str(port), "--bind", "127.0.0.1"], port=port, timeout_seconds=10, enable_tunnel=False)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["port"], port)
+        with urllib.request.urlopen(result["preview_url"], timeout=3) as response:
+            self.assertEqual(response.status, 200)
+        stopped = stop_project_preview(str(self.root))
+        self.assertTrue(stopped["stopped"])
 
 
 if __name__ == "__main__":

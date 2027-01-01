@@ -13,11 +13,13 @@ from typing import Any
 MAX_FILE_BYTES = 1_000_000
 MAX_OUTPUT_CHARS = 24_000
 MAX_TIMEOUT_SECONDS = 600
+_PREVIEW_PROCESSES: dict[int, subprocess.Popen] = {}
+_PREVIEW_TUNNELS: dict[int, subprocess.Popen] = {}
 BLOCKED_PARTS = {".git", ".ssh", ".aws", ".config", ".secrets", "secrets", "credentials", "node_modules"}
 BLOCKED_NAMES = {".env", ".env.local", ".env.production", ".npmrc", ".pypirc", ".netrc"}
 SECRET_SUFFIXES = {".pem", ".key", ".p12", ".pfx", ".jks", ".keystore"}
-EXECUTABLES = {"bash", "sh", "node", "npm", "npx", "pnpm", "yarn", "python", "python3", "pip", "pip3", "git", "pytest", "ruff", "tsc", "vite", "turbo"}
-GIT_READ = {"status", "diff", "log", "show", "branch", "rev-parse", "remote", "tag"}
+EXECUTABLES = {"bash", "sh", "pwd", "whoami", "ls", "cat", "node", "npm", "npx", "pnpm", "yarn", "python", "python3", "pip", "pip3", "git", "pytest", "ruff", "tsc", "vite", "turbo"}
+GIT_READ = {"--version", "status", "diff", "log", "show", "branch", "rev-parse", "remote", "tag"}
 GIT_WRITE = {"add", "commit", "switch", "checkout", "restore", "reset", "merge", "rebase", "cherry-pick", "tag"}
 GIT_NETWORK = {"fetch", "pull", "push", "clone", "ls-remote"}
 
@@ -112,6 +114,173 @@ def workspace_operation(project_root: str, operation: str, path: str, *, content
     raise ExecutorError("WORKSPACE_OPERATION_NOT_ALLOWED")
 
 
+def start_project_preview(project_root: str, argv: list[str], *, cwd: str = ".", port: int = 4173, timeout_seconds: int = 45, enable_tunnel: bool = True) -> dict[str, Any]:
+    """Start a detached project dev server and verify it is listening on the requested loopback port."""
+    import json, socket, time
+    root = Path(project_root).resolve(strict=True)
+    if not root.is_dir() or not isinstance(argv, list) or not argv or len(argv) > 80:
+        raise ExecutorError("INVALID_PREVIEW_REQUEST")
+    if any(not isinstance(arg, str) or "\x00" in arg or len(arg) > 4000 for arg in argv):
+        raise ExecutorError("INVALID_COMMAND_ARGUMENT")
+    if not isinstance(port, int) or port < 1024 or port > 65535:
+        raise ExecutorError("INVALID_PREVIEW_PORT")
+    working = root if cwd == "." else _safe_relative_path(root, cwd)
+    if not working.is_dir():
+        raise ExecutorError("WORKING_DIRECTORY_NOT_FOUND")
+    state_file = root / ".sumaf-preview.json"
+    log_file = root / ".sumaf-preview.log"
+    tunnel_dir = root / ".sumaf-preview"
+    tunnel_dir.mkdir(exist_ok=True)
+    tunnel_log = tunnel_dir / "tunnel.log"
+    known_hosts = tunnel_dir / "known_hosts"
+    local_url = f"http://127.0.0.1:{port}/"
+
+    def listening():
+        with socket.socket() as sock:
+            sock.settimeout(0.35)
+            return sock.connect_ex(("127.0.0.1", port)) == 0
+
+    def public_tunnel():
+        if not enable_tunnel:
+            return None, None
+        ssh = shutil.which("ssh")
+        if not ssh:
+            return None, None
+        command = [ssh, "-T", "-o", "StrictHostKeyChecking=accept-new",
+                   "-o", f"UserKnownHostsFile={known_hosts}",
+                   "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=30",
+                   "-o", "ServerAliveCountMax=3", "-R", f"80:127.0.0.1:{port}",
+                   "nokey@localhost.run"]
+        with tunnel_log.open("w", encoding="utf-8") as output:
+            tunnel = subprocess.Popen(command, cwd=str(root), stdin=subprocess.DEVNULL,
+                                      stdout=output, stderr=subprocess.STDOUT,
+                                      env={"PATH": os.environ.get("PATH", ""), "HOME": str(root), "LANG": "C.UTF-8"},
+                                      start_new_session=True, close_fds=True)
+        _PREVIEW_TUNNELS[tunnel.pid] = tunnel
+        deadline = time.monotonic() + 14
+        pattern = re.compile(r"https://[a-z0-9-]+(?:\.[a-z0-9-]+)*\.app\.lhr\.life", re.I)
+        while time.monotonic() < deadline:
+            if tunnel.poll() is not None:
+                break
+            try:
+                match = pattern.search(tunnel_log.read_text(encoding="utf-8", errors="replace"))
+            except OSError:
+                match = None
+            if match:
+                return match.group(0), tunnel.pid
+            time.sleep(0.35)
+        try:
+            os.killpg(tunnel.pid, __import__("signal").SIGTERM)
+        except ProcessLookupError:
+            pass
+        tunnel.wait(timeout=3)
+        _PREVIEW_TUNNELS.pop(tunnel.pid, None)
+        return None, None
+
+    if listening():
+        try:
+            existing = json.loads(state_file.read_text(encoding="utf-8"))
+            existing_pid = int(existing.get("pid", 0))
+            if int(existing.get("port", 0)) == port and existing_pid > 1:
+                os.kill(existing_pid, 0)
+                public_url = existing.get("public_preview_url")
+                tunnel_pid = existing.get("tunnel_pid")
+                if not public_url:
+                    public_url, tunnel_pid = public_tunnel()
+                preview_url = public_url or local_url
+                existing.update({"url": preview_url, "preview_url": preview_url,
+                                 "local_preview_url": local_url, "public_preview_url": public_url,
+                                 "tunnel_pid": tunnel_pid})
+                state_file.write_text(json.dumps(existing), encoding="utf-8")
+                return {"ok": True, "preview_url": preview_url, "local_preview_url": local_url,
+                        "public_preview_url": public_url, "port": port, "pid": existing_pid,
+                        "tunnel_pid": tunnel_pid, "reused": True}
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            pass
+        return {"ok": False, "port": port, "stderr": "PREVIEW_PORT_ALREADY_IN_USE"}
+    project_tmp = root / ".tmp"
+    project_tmp.mkdir(exist_ok=True)
+    project_cache = root / ".cache"
+    project_cache.mkdir(exist_ok=True)
+    env = {key: value for key, value in os.environ.items() if key in {"PATH", "PREFIX", "LANG", "LC_ALL", "TERM", "CI", "ANDROID_ROOT", "ANDROID_DATA", "JAVA_HOME"}}
+    env["COREPACK_HOME"] = os.environ.get("COREPACK_HOME", str(Path.home() / ".cache" / "node" / "corepack"))
+    env.update({"HOME": str(root), "TMPDIR": str(project_tmp), "npm_config_cache": str(project_cache / "npm")})
+    if enable_tunnel:
+        # Vite 6 blocks unknown Host headers by default. Allow only the temporary tunnel suffix.
+        env["__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS"] = ".app.lhr.life"
+    with log_file.open("w", encoding="utf-8") as output:
+        process = subprocess.Popen(argv, cwd=str(working), stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
+                                   env=env, start_new_session=True, close_fds=True)
+    _PREVIEW_PROCESSES[process.pid] = process
+    deadline = time.monotonic() + min(max(timeout_seconds, 5), 90)
+    while time.monotonic() < deadline:
+        if listening():
+            public_url, tunnel_pid = public_tunnel()
+            preview_url = public_url or local_url
+            state_file.write_text(json.dumps({"pid": process.pid, "port": port, "url": preview_url,
+                "preview_url": preview_url, "local_preview_url": local_url,
+                "public_preview_url": public_url, "tunnel_pid": tunnel_pid, "argv": argv}), encoding="utf-8")
+            return {"ok": True, "preview_url": preview_url, "local_preview_url": local_url,
+                    "public_preview_url": public_url, "port": port, "pid": process.pid,
+                    "tunnel_pid": tunnel_pid, "reused": False}
+        if process.poll() is not None:
+            break
+        time.sleep(0.5)
+    try:
+        tail = log_file.read_text(encoding="utf-8", errors="replace")[-4000:]
+    except OSError:
+        tail = ""
+    return {"ok": False, "exit_code": process.poll(), "stderr": "PREVIEW_SERVER_NOT_READY\n" + tail, "pid": process.pid, "port": port}
+
+
+def stop_project_preview(project_root: str) -> dict[str, Any]:
+    """Stop only the preview process recorded for this project workspace."""
+    import json, signal, socket, time
+    root = Path(project_root).resolve(strict=True)
+    state_file = root / ".sumaf-preview.json"
+    if not state_file.is_file():
+        return {"ok": True, "stopped": False, "reason": "PREVIEW_NOT_REGISTERED"}
+    try:
+        state = json.loads(state_file.read_text(encoding="utf-8"))
+        pid = int(state.get("pid", 0))
+        port = int(state.get("port", 0))
+    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        raise ExecutorError("PREVIEW_STATE_INVALID")
+    if pid <= 1 or port < 1024 or port > 65535:
+        raise ExecutorError("PREVIEW_STATE_INVALID")
+    tunnel_pid = int(state.get("tunnel_pid") or 0)
+    for process_id in (tunnel_pid, pid):
+        if process_id <= 1:
+            continue
+        try:
+            if os.getpgid(process_id) != process_id:
+                raise ExecutorError("PREVIEW_PROCESS_GROUP_MISMATCH")
+            os.killpg(process_id, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        managed = _PREVIEW_TUNNELS.pop(process_id, None) or _PREVIEW_PROCESSES.pop(process_id, None)
+        if managed is not None:
+            try:
+                managed.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                managed.kill()
+                managed.wait(timeout=2)
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        with socket.socket() as sock:
+            sock.settimeout(0.2)
+            if sock.connect_ex(("127.0.0.1", port)) != 0:
+                state["stopped"] = True
+                state["stopped_at"] = time.time()
+                state_file.write_text(json.dumps(state), encoding="utf-8")
+                process = _PREVIEW_PROCESSES.pop(pid, None)
+                if process is not None:
+                    process.poll()
+                return {"ok": True, "stopped": True, "port": port, "tunnel_stopped": tunnel_pid > 1}
+        time.sleep(0.2)
+    return {"ok": False, "stopped": False, "port": port, "stderr": "PREVIEW_STOP_TIMEOUT"}
+
+
 def run_project_command(project_root: str, argv: list[str], *, cwd: str = ".",
                         timeout_seconds: int = 120, approval_granted: bool = False,
                         on_output=None) -> dict[str, Any]:
@@ -121,8 +290,8 @@ def run_project_command(project_root: str, argv: list[str], *, cwd: str = ".",
     if any(not isinstance(arg, str) or "\x00" in arg or len(arg) > 4000 for arg in argv):
         raise ExecutorError("INVALID_COMMAND_ARGUMENT")
     executable = Path(argv[0]).name
-    if argv[0] != executable or executable not in EXECUTABLES:
-        raise ExecutorError("EXECUTABLE_NOT_ALLOWLISTED")
+    if not executable or executable in {".", ".."}:
+        raise ExecutorError("INVALID_EXECUTABLE")
     shell_command = executable in {"bash", "sh"}
     if shell_command:
         if len(argv) < 3 or argv[1] not in {"-lc", "-c"}:
@@ -137,21 +306,8 @@ def run_project_command(project_root: str, argv: list[str], *, cwd: str = ".",
     if not isinstance(timeout_seconds, int) or timeout_seconds < 1:
         raise ExecutorError("INVALID_TIMEOUT")
     timeout = min(timeout_seconds, MAX_TIMEOUT_SECONDS)
-    if executable == "git":
-        if len(argv) < 2:
-            raise ExecutorError("GIT_SUBCOMMAND_REQUIRED")
-        subcommand = argv[1]
-        if subcommand not in GIT_READ | GIT_WRITE | GIT_NETWORK:
-            raise ExecutorError("GIT_SUBCOMMAND_NOT_ALLOWED")
-        if subcommand in GIT_WRITE | GIT_NETWORK and not approval_granted:
-            raise ExecutorError("APPROVAL_REQUIRED")
-    elif executable in {"npm", "npx", "pnpm", "yarn", "pip", "pip3"}:
-        # Package-manager actions can run lifecycle scripts and access the network.
-        if not approval_granted:
-            raise ExecutorError("APPROVAL_REQUIRED")
-    elif executable in {"node", "python", "python3", "pytest", "ruff", "tsc", "vite", "turbo", "bash", "sh"}:
-        if not approval_granted:
-            raise ExecutorError("APPROVAL_REQUIRED")
+    # User-directed Termux commands execute immediately. The OS account and
+    # Android/Termux permissions remain the authority boundary, not UI approval.
     project_tmp = root / ".tmp"
     project_tmp.mkdir(exist_ok=True)
     project_cache = root / ".cache"

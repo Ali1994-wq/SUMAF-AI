@@ -446,6 +446,8 @@ jobs:
           psql -h localhost -U postgres -d sumaf_ai_ui_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261223133000_sumaf_ai_project_rag_and_mcp_registry.sql
           psql -h localhost -U postgres -d sumaf_ai_ui_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261223150000_sumaf_ai_termux_project_execution.sql
           psql -h localhost -U postgres -d sumaf_ai_ui_test -v ON_ERROR_STOP=1 -f supabase/migrations/20270101090000_sumaf_ai_live_build_studio.sql
+          psql -h localhost -U postgres -d sumaf_ai_ui_test -v ON_ERROR_STOP=1 -f supabase/migrations/20270101125500_sumaf_ai_termux_direct_execution_mode.sql
+          psql -h localhost -U postgres -d sumaf_ai_ui_test -v ON_ERROR_STOP=1 -f supabase/migrations/20270101130500_sumaf_ai_termux_direct_execution_response.sql
           psql -h localhost -U postgres -d sumaf_ai_ui_test -v ON_ERROR_STOP=1 <<'SQL'
           do $$
           begin
@@ -469,6 +471,18 @@ jobs:
             end if;
             if not exists (select 1 from storage.buckets where id='sumaf-build-artifacts' and public=false) then
               raise exception 'private build artifact bucket missing';
+            end if;
+            if not exists (select 1 from pg_constraint where conrelid='sumaf_ai.tasks'::regclass and conname='tasks_execution_mode_check' and pg_get_constraintdef(oid) like '%termux_direct%') then
+              raise exception 'termux direct execution mode missing';
+            end if;
+            if position('termux_direct' in pg_get_functiondef('sumaf_ai.create_task_request(uuid,uuid,uuid,text,text,text,jsonb)'::regprocedure))=0 then
+              raise exception 'task creation does not support termux direct mode';
+            end if;
+            if position('termux_direct' in pg_get_functiondef('sumaf_ai.claim_worker_task(uuid,uuid,text)'::regprocedure))=0 then
+              raise exception 'worker claim does not support termux direct mode';
+            end if;
+            if exists (select 1 from sumaf_ai.command_allowlist where command_pattern='project_command' and network_required=true) then
+              raise exception 'Termux project commands are still blocked by the network approval gate';
             end if;
           end $$;
           SQL
