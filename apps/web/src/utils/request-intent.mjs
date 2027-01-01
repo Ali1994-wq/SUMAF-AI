@@ -4,7 +4,7 @@ const ACTIONS = [
 ];
 const TARGETS = [
   "code","file","files","function","component","line","section","script","bug","button","element",
-  "الكود","ملف","ملفات","الملف","الدالة","المكون","السطر","الجزء","الخاصية","الزر","العنصر","الخطا","المشكلة"
+  "الكود","كود","ملف","ملفات","الملف","الدالة","المكون","السطر","الجزء","الخاصية","الزر","زر","العنصر","الخطا","المشكلة"
 ];
 const normalize = (value) => String(value ?? "")
   .normalize("NFKC")
