@@ -91,7 +91,7 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(gateway, /api\.openai\.com\/v1\/chat\/completions/);
   assert.match(gateway, /apiKeySource/);
   assert.match(source, /project_files/);
-  assert.match(source, /Project Terminal/);
+  assert.match(source, /Termux Studio/);
   assert.match(source, /terminalLines/);
   assert.match(source, /runTerminalCommand/);
   assert.match(source, /task_type:"project_command"/);
