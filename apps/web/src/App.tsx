@@ -917,7 +917,7 @@ export default function App() {
     }else if(implementationIntent){
       setChatProgress("جارٍ تحليل طلب البناء وتجهيز سياق المشروع");
       setStudioView("build");setStudioBuildExpanded(true);setBuildTaskId(null);setBuildPlanText("");
-      setBuildActivity([{id:String(Date.now()),label:"استلام طلب البناء وتحليل المتطلبات",status:"running"}]);
+      setBuildActivity([{id:String(Date.now()),label:"استلام طلب البناء وتحليل المتطلبات",status:"completed"}]);
       const targetProject=projects.find(item=>item.id===projectId);
       const htmlAttachment=pendingAttachments.find(file=>/\.html?$/i.test(file.name)||/text\/html/i.test(file.type));
       let implementationRequest=text;
@@ -949,7 +949,7 @@ export default function App() {
            const labels:Record<string,string>={search_project_context:"فحص ملفات المشروع الحالي",create_project:"إنشاء مساحة المشروع",write_project_files:"كتابة ملفات التطبيق داخل الاستديو",queue_task:"إرسال مهمة البناء إلى Termux"};
            const label=labels[String(event.tool_name)]||("تنفيذ "+String(event.tool_name));
            setChatProgress(label);
-           setBuildActivity(current=>[...current,{id:String(Date.now())+"-"+current.length,label,status:"running"}].slice(-20));
+           setBuildActivity(current=>[...current.map(item=>item.label==="اختيار الهيكل والتقنيات المناسبة"&&item.status==="running"?{...item,status:"completed" as const}:item),{id:String(Date.now())+"-"+current.length,label,status:"running"}].slice(-20));
          }else if(event.type==="tool_result"){
            const tool=String(event.tool_name||"");
            const labels:Record<string,string>={search_project_context:"فحص ملفات المشروع الحالي",create_project:"إنشاء مساحة المشروع",write_project_files:"كتابة ملفات التطبيق داخل الاستديو",queue_task:"إرسال مهمة البناء إلى Termux"};
