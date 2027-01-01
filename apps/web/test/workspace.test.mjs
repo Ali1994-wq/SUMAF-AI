@@ -108,6 +108,7 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(source, /buildWorkflowPreferenceIntent/);
   assert.match(gateway, /buildWorkflowPreferenceIntent/);
   assert.match(source, /queuedBuildTask/);
+  assert.match(source, /from\("conversations"\)\.update\(\{project_id:projectToOpen\.id/);
   assert.match(gateway, /build_and_preview:true/);
   assert.match(gateway, /resolvedTaskId/);
   assert.match(termuxWorker, /build_and_preview/);
