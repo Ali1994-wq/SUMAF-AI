@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert";
-import { classifyRequestIntent, isAnalysisOnlyRequest } from "./agent-runtime.mjs";
+import { classifyRequestIntent, isAnalysisOnlyRequest, isToolAllowedForRequest } from "./agent-runtime.mjs";
 
 Deno.test("analysis-only Secure request stays in conversation mode even with pasted Vercel logs", () => {
   const request = `أنشئ تطبيق Secure وفق المتطلبات التالية:
@@ -38,6 +38,19 @@ Deno.test("read-only inspection of an existing project keeps project scope", () 
   const request = "راجع الكود في المشروع الحالي دون تعديله";
   assertEquals(isAnalysisOnlyRequest(request), false);
   assertEquals(classifyRequestIntent(request), "code");
+});
+
+Deno.test("analysis-only requests cannot invoke project writes, MCP, or connected API tools", () => {
+  for (const name of ["create_project", "write_project_files", "queue_task", "mcp_list_tools", "mcp_call_tool", "integration_api_request"]) {
+    assertEquals(isToolAllowedForRequest(name, { analysisOnly: true, projectScoped: true }), false);
+  }
+  assertEquals(isToolAllowedForRequest("web_search", { analysisOnly: true }), true);
+});
+
+Deno.test("project tools require a selected project or explicit project creation", () => {
+  assertEquals(isToolAllowedForRequest("search_project_context", { projectScoped: false }), false);
+  assertEquals(isToolAllowedForRequest("search_project_context", { projectScoped: true }), true);
+  assertEquals(isToolAllowedForRequest("list_projects", { explicitProjectList: false }), false);
 });
 
 Deno.test("analysis-only guard does not suppress a requested fix after review", () => {
