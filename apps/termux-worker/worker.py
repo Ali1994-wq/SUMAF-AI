@@ -355,7 +355,7 @@ def process_task(claim):
             exit_code=int(result.get("exit_code",0 if status=="completed" else 1))
             tests={"project_snapshot":"loaded","file_sync":"pending","files_changed":len(file_changes)}
             metadata.update({"executor":"sumaf-termux-project-executor","project_id":task.get("project_id")})
-            if key == "project_command" and status == "completed":
+            if key == "project_command" and status == "completed" and not bool((task.get("input_context") or {}).get("preview_task")):
                 try:
                     root=project_workspace(task.get("project_id"))
                     artifact,artifact_files=create_build_archive(root)
