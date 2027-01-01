@@ -13,6 +13,7 @@ import LocalVideoStudio from "./components/LocalVideoStudio";
 import LiveBuildStudio from "./components/LiveBuildStudio";
 import ProjectFileBrowser from "./components/ProjectFileBrowser";
 
+type BuildActivityItem={id:string;label:string;status:"running"|"completed"|"failed"|"info";detail?:string};
 function attachmentKey(file:File){return file.name+":"+file.size+":"+file.lastModified;}
 function normalizeMessageText(value:string){return value.replace(/\r\n/g,"\n").replace(/\\n/g,"\n").replace(/\\t/g,"\t").replace(/(^|\s)\/n(?=\s|$)/g,"\n").replace(/(?:\/n)+$/g,"");}
 function renderInlineMarkdown(value:string):ReactNode[]{
@@ -182,7 +183,7 @@ export default function App() {
   const freshConversationRef=useRef(false); const conversationRestoreKeyRef=useRef(""); const voiceConversationIdRef=useRef<string|null>(null);
   const [lastInference,setLastInference] = useState<InferenceResponse|null>(null); const defaultPreferences={theme:"dark",compactMode:false,enterToSend:true,saveHistory:true,notifications:false,reduceMotion:false,personality:{style:"ودود ومهني",warmth:"متوازن",enthusiasm:"متوازن",formatting:"منظم",emojiInstructions:"قليل جداً"},personalProfile:{displayName:"صاحب النظام",role:"مؤسس وصاحب فكرة SUMAF AI",context:""},memory:{enabled:true,longTermContext:""}}; const [preferences,setPreferences]=useState(defaultPreferences); const [preferencesBusy,setPreferencesBusy]=useState(false); const [settingsLoaded,setSettingsLoaded]=useState(false); const [settingsLoadError,setSettingsLoadError]=useState(""); const [authNotice,setAuthNotice]=useState(""); const settingsRequestRef=useRef(0); const [newPassword,setNewPassword]=useState(""); const [newEmail,setNewEmail]=useState(""); const [settingsMessage,setSettingsMessage]=useState("");
   const [studioView,setStudioView] = useState<"editor"|"preview"|"build">("editor");
-  const [studioRequest,setStudioRequest]=useState(""); const [studioRequestBusy,setStudioRequestBusy]=useState(false);
+  const [studioRequest,setStudioRequest]=useState(""); const [studioRequestBusy,setStudioRequestBusy]=useState(false); const [studioBuildExpanded,setStudioBuildExpanded]=useState(false); const [buildTaskId,setBuildTaskId]=useState<string|null>(null); const [buildActivity,setBuildActivity]=useState<BuildActivityItem[]>([]);
   const [terminalInput,setTerminalInput] = useState(""); const [terminalLines,setTerminalLines] = useState<string[]>(["SUMAF AI · Termux Studio","المحرك: Termux Worker على الهاتف · مساحة عمل مستقلة لكل مشروع","اكتب help لعرض الأوامر. كل أمر نظام يحتاج موافقة قبل التنفيذ."]); const [terminalBusy,setTerminalBusy] = useState(false); const [terminalTaskId,setTerminalTaskId]=useState<string|null>(null); const [terminalTaskStatus,setTerminalTaskStatus]=useState(""); const [terminalApprovalId,setTerminalApprovalId]=useState<string|null>(null); const [terminalApprovalBusy,setTerminalApprovalBusy]=useState(false); const [terminalWorkerStatus,setTerminalWorkerStatus]=useState<"online"|"offline"|"unknown">("unknown");
   const client=supabase; const token=session?.access_token as string|undefined; const userId=session?.user?.id as string|undefined;
   useEffect(()=>{
