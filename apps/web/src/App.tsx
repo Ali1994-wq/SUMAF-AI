@@ -962,7 +962,7 @@ export default function App() {
              const activityItem:BuildActivityItem={id:String(Date.now())+"-"+current.length,label,status,...(detail?{detail}:{})};
              return [...current,activityItem].slice(-20);
            });
-           if(typeof event.task_id==="string"){setBuildTaskId(event.task_id);setBuildActivity(current=>[...current,{id:String(Date.now())+"-queued",label:"تم إنشاء مهمة البناء في طابور Termux",status:"info" as const,detail:event.task_id}].slice(-20));}
+           if(typeof event.task_id==="string"){setBuildTaskId(event.task_id);setBuildActivity(current=>[...current,{id:String(Date.now())+"-queued",label:"تم إنشاء مهمة البناء في طابور Termux",status:"info" as const,detail:String(event.task_id)}].slice(-20));}
            setChatProgress(label+(status==="failed"?" · فشل":" · اكتمل"));
          }else if(event.type==="done"){
            setChatProgress("اكتمل إعداد الطلب؛ متابعة تنفيذ Termux");
