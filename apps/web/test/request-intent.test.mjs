@@ -22,6 +22,12 @@ test("respects mixed positive and negative actions", () => {
   assert.equal(detectCodeEditIntent("لا تعدّل الكود، بل اشرح سبب الخطأ"), false);
 });
 
+test("Secure requirements plus pasted Vercel logs remain analysis-only and do not inspect the selected project", () => {
+  const request = "أنشئ تطبيق Secure وفق المتطلبات التالية. ابدأ بتحليل المتطلبات وتحديد هيكل المشروع والتقنيات. لا تنفذ أي عمليات إنشاء أو تعديل بعد. نتيجة اختبار اتصال Vercel: نجح التحقق من قراءة تفاصيل المشروع. سجل التنفيذ الفعلي: web_search، search_project_context، integration_api_request.";
+  assert.equal(detectAnalysisOnlyIntent(request), true);
+  assert.equal(detectProjectInspectionIntent(request), false);
+});
+
 test("analysis-only requests override create/build keywords", () => {
   const secure = "أنشئ تطبيق Secure وفق المتطلبات التالية. ابدأ بتحليل المتطلبات وتحديد هيكل المشروع والتقنيات. لا تنفذ أي عمليات إنشاء أو تعديل بعد.";
   assert.equal(detectAnalysisOnlyIntent(secure), true);
