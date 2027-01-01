@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import signal
 import subprocess
 import threading
 import queue
@@ -114,7 +115,7 @@ def workspace_operation(project_root: str, operation: str, path: str, *, content
     raise ExecutorError("WORKSPACE_OPERATION_NOT_ALLOWED")
 
 
-def start_project_preview(project_root: str, argv: list[str], *, cwd: str = ".", port: int = 4173, timeout_seconds: int = 45, enable_tunnel: bool = True) -> dict[str, Any]:
+def start_project_preview(project_root: str, argv: list[str], *, cwd: str = ".", port: int = 4173, timeout_seconds: int = 45, enable_tunnel: bool = False) -> dict[str, Any]:
     """Start a detached project dev server and verify it is listening on the requested loopback port."""
     import json, socket, time
     root = Path(project_root).resolve(strict=True)
@@ -139,6 +140,18 @@ def start_project_preview(project_root: str, argv: list[str], *, cwd: str = ".",
         with socket.socket() as sock:
             sock.settimeout(0.35)
             return sock.connect_ex(("127.0.0.1", port)) == 0
+
+    def stop_existing_tunnel(tunnel_pid):
+        try:
+            tunnel_pid = int(tunnel_pid or 0)
+            if tunnel_pid <= 1:
+                return
+            command_line = (Path("/proc") / str(tunnel_pid) / "cmdline").read_bytes()
+            if b"localhost.run" in command_line and b"-R" in command_line:
+                os.kill(tunnel_pid, signal.SIGTERM)
+                _PREVIEW_TUNNELS.pop(tunnel_pid, None)
+        except (OSError, ValueError, TypeError):
+            pass
 
     def public_tunnel():
         if not enable_tunnel:
@@ -183,9 +196,11 @@ def start_project_preview(project_root: str, argv: list[str], *, cwd: str = ".",
             existing_pid = int(existing.get("pid", 0))
             if int(existing.get("port", 0)) == port and existing_pid > 1:
                 os.kill(existing_pid, 0)
-                public_url = existing.get("public_preview_url")
-                tunnel_pid = existing.get("tunnel_pid")
-                if not public_url:
+                public_url = existing.get("public_preview_url") if enable_tunnel else None
+                tunnel_pid = existing.get("tunnel_pid") if enable_tunnel else None
+                if not enable_tunnel:
+                    stop_existing_tunnel(existing.get("tunnel_pid"))
+                elif not public_url:
                     public_url, tunnel_pid = public_tunnel()
                 preview_url = public_url or local_url
                 existing.update({"url": preview_url, "preview_url": preview_url,
@@ -386,3 +401,5 @@ def run_project_command(project_root: str, argv: list[str], *, cwd: str = ".",
         return {"ok": False, "exit_code": 124, "stdout": stdout[-MAX_OUTPUT_CHARS:],
                 "stderr": (stderr + "\nCOMMAND_TIMEOUT")[-MAX_OUTPUT_CHARS:],
                 "cwd": str(working.relative_to(root)), "timed_out": True}
+
+[executed on device: localhost (9f0651a8-bf22-4edd-afe1-b1367e17a4e1)]
