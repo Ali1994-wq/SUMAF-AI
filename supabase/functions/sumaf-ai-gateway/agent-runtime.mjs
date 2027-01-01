@@ -61,7 +61,7 @@ export function classifyRequestIntent(input) {
   const explicitProjectIntent =
     /\b(?:create|generate|build|develop|implement|make|start|design)\b.{0,80}\b(?:project|website|webpage|page|application|app|system|tool|feature|module|game|screen)\b|\b(?:project|website|webpage|page|application|app|system|tool|feature|module|game|screen)\b.{0,80}\b(?:create|generate|build|develop|implement|make|start|design)\b|(?:أنشئ|انشئ|إنشاء|اصنع|اعمل|جهز|جهّز|سوّي|سوي|تصميم|صمم|ابني|ابنِ|برمج|طوّر|طور|بناء).{0,80}(?:تطبيق|مشروع|موقع|نظام|أداة|ميزة|وحدة|صفحة|لعبة)/iu.test(text);
   const buildWorkflowPreferenceIntent =
-    /(?:عايز|أريد|اريد).{0,70}(?:من\s+SUMAF|SUMAF\s*AI|المساعد).{0,120}(?:لما|لمن|عندما|إذا|وقت|حين|when).{0,80}(?:اطلب|أطلب|طلب|ask|request).{0,80}(?:بناء|إنشاء|build|create)|\bI\s+want\s+SUMAF(?:\s+AI)?\s+to.{0,80}\b(?:when|whenever)\s+I\s+(?:ask|request)\b.{0,60}\b(?:build|create)\b|\b(?:configure|make|teach)\s+SUMAF.{0,80}\b(?:when|whenever)\s+I\s+(?:ask|request)\b.{0,60}\b(?:build|create)\b/iu.test(text);
+    /(?:عايز|أريد|اريد).{0,70}(?:من\s+SUMAF|SUMAF\s*AI|المساعد).{0,120}(?:لما|لمن|عندما|إذا|وقت|حين|when).{0,80}(?:اطلب|أطلب|طلب|ask|request).{0,80}(?:بناء|إنشاء|build|create)|\bI\s+want\s+SUMAF(?:\s+AI)?\s+to.{0,80}\b(?:build|create)\b.{0,80}\b(?:when|whenever)\s+I\s+(?:ask|request)\b|\b(?:configure|make|teach)\s+SUMAF.{0,80}\b(?:when|whenever)\s+I\s+(?:ask|request)\b.{0,60}\b(?:build|create)\b/iu.test(text);
   if (explicitProjectIntent && !buildWorkflowPreferenceIntent) return "project";
   return "conversation";
 }
