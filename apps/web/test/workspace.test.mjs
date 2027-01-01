@@ -301,7 +301,7 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(source, /bounded loaded-file snapshot/);
   assert.match(source, /Do not claim to have inspected code/);
   assert.match(source, /const implementationIntent=/);
-  assert.match(source, /professional software engineering agent/);
+  assert.match(source, /autonomous software-building agent/);
   assert.match(source, /search_project_context/);
   assert.match(source, /write_project_files/);
   assert.match(source, /سجل التنفيذ الفعلي/);
