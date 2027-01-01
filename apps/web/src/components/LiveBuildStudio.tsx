@@ -7,7 +7,7 @@ type BuildEvent = { id:number; sequence:number; channel:string; message:string; 
 type BuildActivityItem = { id:string; label:string; status:"running"|"completed"|"failed"|"info"; detail?:string };
 type Props = { client:any; token:string; workspaceId:string; projectId:string; taskId?:string|null; activity?:BuildActivityItem[] };
 const DEFAULT_COMMAND="pnpm run build";
-const STAGES=["استلام أمر البناء","تشغيل الأمر على Termux","فحص وتجميع الملفات","إنتاج حزمة التنزيل"];
+const STAGES=["استلام الطلب وتحليل المشروع","تثبيت الحزم وتنفيذ البناء على Termux","تشغيل خادم التطوير والتحقق من المعاينة","عرض المعاينة الحية وتجهيز الحزمة"];
 
 export default function LiveBuildStudio({client,token,workspaceId,projectId,taskId=null,activity=[]}:Props){
  const [command,setCommand]=useState(DEFAULT_COMMAND);
@@ -120,7 +120,7 @@ export default function LiveBuildStudio({client,token,workspaceId,projectId,task
  }
  const running=task?.status==="running",awaitingApproval=["queued","awaiting_approval"].includes(task?.status||"")&&!!approvalId,done=task?.status==="completed",failed=["failed","escalated","cancelled"].includes(task?.status||"");
  return <div className="live-build-studio" dir="rtl">
-  <div className="live-build-head"><div><small>SUMAF AI · TERMUX EXECUTION</small><h3><Activity size={17}/> مركز Termux Studio</h3><p>بناء المشاريع وتشغيل خادم التطوير ومراقبة أحداث Termux مباشرة من داخل SUMAF AI.</p></div><span className={running?"live-status running":done?"live-status success":failed?"live-status failed":"live-status idle"}>{running?"قيد التنفيذ":done?"اكتمل البناء":failed?"فشل التنفيذ":awaitingApproval?"بانتظار الموافقة":task?.status==="awaiting_approval"?"مطلوب اعتماد":"جاهز"}</span></div>
+  <div className="live-build-head"><div><small>SUMAF AI · TERMUX EXECUTION</small><h3><Activity size={17}/> مركز Termux Studio</h3><p>بناء المشاريع وتشغيل خادم التطوير ومراقبة أحداث Termux مباشرة من داخل SUMAF AI.</p></div><span className={running?"live-status running":done?"live-status success":failed?"live-status failed":"live-status idle"}>{running?"قيد التنفيذ":done?"اكتمل البناء":failed?"فشل التنفيذ":awaitingApproval?"بانتظار الموافقة":task?.status==="queued"?"في طابور Termux":task?.status==="awaiting_approval"?"مطلوب اعتماد":"جاهز"}</span></div>
   <div className="live-build-controls"><label>أمر Termux الكامل<input value={command} onChange={e=>setCommand(e.target.value)} disabled={busy||running} placeholder="مثال: pnpm install && pnpm run build"/></label><button className="live-build-start" onClick={()=>void startBuild()} disabled={busy||running||!projectId||!command.trim()}><Play size={14}/>{busy?"جارٍ الإرسال…":"بدء البناء على Termux"}</button><button className="live-build-refresh" onClick={()=>void refresh()} disabled={!task||busy}><RefreshCw size={14}/></button></div>
   <div className="live-build-controls">
    <label>أمر تشغيل خادم التطوير<input value={previewCommand} onChange={e=>setPreviewCommand(e.target.value)} disabled={previewBusy||running} placeholder="pnpm run dev -- --host 127.0.0.1 --port 4173 --strictPort"/></label>
