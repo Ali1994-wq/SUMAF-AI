@@ -941,15 +941,15 @@ export default function App() {
          if(event.type==="status"){
            const labels:Record<string,string>={request_received:"تم استلام الطلب",model_request:"تحليل المتطلبات وتجهيز خطوات البناء",model_response_received:"تم استلام خطة المرحلة التالية"};
            setChatProgress(labels[event.stage]||"جارٍ تجهيز البناء");
-           if(event.stage==="request_received")setBuildActivity(current=>[...current,{id:String(Date.now()),label:"بدء تحليل المتطلبات",status:"completed"}].slice(-20));
-           if(event.stage==="model_request")setBuildActivity(current=>[...current,{id:String(Date.now()),label:"اختيار الهيكل والتقنيات المناسبة",status:"running"}].slice(-20));
+           if(event.stage==="request_received")setBuildActivity(current=>[...current,{id:String(Date.now()),label:"بدء تحليل المتطلبات",status:"completed" as const}].slice(-20));
+           if(event.stage==="model_request")setBuildActivity(current=>[...current,{id:String(Date.now()),label:"اختيار الهيكل والتقنيات المناسبة",status:"running" as const}].slice(-20));
          }else if(event.type==="token"){
            setStreamingReply(current=>current+event.text);
          }else if(event.type==="tool_start"){
            const labels:Record<string,string>={search_project_context:"فحص ملفات المشروع الحالي",create_project:"إنشاء مساحة المشروع",write_project_files:"كتابة ملفات التطبيق داخل الاستديو",queue_task:"إرسال مهمة البناء إلى Termux"};
            const label=labels[String(event.tool_name)]||("تنفيذ "+String(event.tool_name));
            setChatProgress(label);
-           setBuildActivity(current=>[...current.map(item=>item.label==="اختيار الهيكل والتقنيات المناسبة"&&item.status==="running"?{...item,status:"completed" as const}:item),{id:String(Date.now())+"-"+current.length,label,status:"running"}].slice(-20));
+           setBuildActivity(current=>[...current.map(item=>item.label==="اختيار الهيكل والتقنيات المناسبة"&&item.status==="running"?{...item,status:"completed" as const}:item),{id:String(Date.now())+"-"+current.length,label,status:"running" as const}].slice(-20));
          }else if(event.type==="tool_result"){
            const tool=String(event.tool_name||"");
            const labels:Record<string,string>={search_project_context:"فحص ملفات المشروع الحالي",create_project:"إنشاء مساحة المشروع",write_project_files:"كتابة ملفات التطبيق داخل الاستديو",queue_task:"إرسال مهمة البناء إلى Termux"};
@@ -958,8 +958,8 @@ export default function App() {
            const detail=Array.isArray(event.file_paths)?event.file_paths.join(", "):typeof event.project_id==="string"?event.project_id:"";
            setBuildActivity(current=>{
              const pendingIndex=current.map((item,index)=>({item,index})).reverse().find(entry=>entry.item.label===label&&entry.item.status==="running")?.index;
-             if(pendingIndex!==undefined)return current.map((item,index)=>index===pendingIndex?{...item,status,detail}:item);
-             return [...current,{id:String(Date.now())+"-"+current.length,label,status,detail}].slice(-20);
+             if(pendingIndex!==undefined)return current.map((item,index)=>index===pendingIndex?{...item,status,...(detail?{detail}:{})}:item);
+             return [...current,{id:String(Date.now())+"-"+current.length,label,status,...(detail?{detail}:{})}].slice(-20);
            });
            if(typeof event.task_id==="string"){setBuildTaskId(event.task_id);setBuildActivity(current=>[...current,{id:String(Date.now())+"-queued",label:"تم إنشاء مهمة البناء في طابور Termux",status:"info",detail:event.task_id}].slice(-20));}
            setChatProgress(label+(status==="failed"?" · فشل":" · اكتمل"));
@@ -972,7 +972,7 @@ export default function App() {
       const actions=inference.tool_invocations||[];
       const queuedBuildTask=actions.find((action:any)=>typeof action.task_id==="string");
       if(queuedBuildTask?.task_id){setBuildTaskId(queuedBuildTask.task_id);}
-      else{setBuildActivity(current=>[...current,{id:String(Date.now())+"-missing",label:"لم يؤكد Gateway إنشاء مهمة بناء على Termux",status:"failed"}].slice(-20));}
+      else{setBuildActivity(current=>[...current,{id:String(Date.now())+"-missing",label:"لم يؤكد Gateway إنشاء مهمة بناء على Termux",status:"failed" as const}].slice(-20));}
       assistantReply+="\n\n**سجل التنفيذ الفعلي**\n"+(actions.length
         ?actions.map((action,index)=>"- "+(index+1)+". "+action.tool_name+" — "+(action.status==="succeeded"?"نجح":action.status==="blocked"?"مقيّد/بانتظار الموافقة":"تعذّر")+(Number.isFinite(action.latency_ms)?" ("+action.latency_ms+" ms)":"")+(action.file_paths?.length?" — "+action.file_paths.join(", "):"")).join("\n")
         :"لم يستدعِ الوكيل أي أداة تنفيذ. لم يتم تأكيد إنشاء ملفات أو تعديل مشروع في هذه المحاولة.");
