@@ -253,6 +253,25 @@ jobs:
           insert into auth.users(id) values ('00000000-0000-4000-8000-000000000001');
           insert into sumaf_ai.workspaces(id) values ('00000000-0000-4000-8000-000000000002');
           insert into sumaf_ai.projects(id) values ('00000000-0000-4000-8000-000000000003');
+          insert into vault.secrets(id) values ('00000000-0000-4000-8000-000000000005');
+          insert into sumaf_ai.integration_connections(workspace_id,user_id,provider,status,secret_id)
+          values ('00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000001','supabase','connected','00000000-0000-4000-8000-000000000005');
+          begin;
+          select set_config('request.jwt.claim.role','',true);
+          select set_config('request.jwt.claims','{"role":"service_role"}',true);
+          do $
+          declare v_secret text;
+          begin
+            v_secret := sumaf_ai.read_integration_secret(
+              '00000000-0000-4000-8000-000000000002',
+              '00000000-0000-4000-8000-000000000001',
+              'supabase'
+            );
+            if v_secret is distinct from 'test-only' then
+              raise exception 'Vault credential read failed through auth.jwt role fallback';
+            end if;
+          end $;
+          rollback;
           set role service_role;
           insert into sumaf_ai.android_build_jobs(
             id, workspace_id, project_id, requested_by, framework, status,
@@ -342,6 +361,8 @@ jobs:
           create table auth.users (id uuid primary key);
           create function auth.uid() returns uuid language sql stable
           as $function$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $function$;
+          create function auth.jwt() returns jsonb language sql stable
+          as $function$ select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $function$;
           create schema sumaf_ai;
           create table sumaf_ai.workspaces (id uuid primary key);
           create table sumaf_ai.projects (id uuid primary key);
@@ -448,6 +469,7 @@ jobs:
           psql -h localhost -U postgres -d sumaf_ai_ui_test -v ON_ERROR_STOP=1 -f supabase/migrations/20270101090000_sumaf_ai_live_build_studio.sql
           psql -h localhost -U postgres -d sumaf_ai_ui_test -v ON_ERROR_STOP=1 -f supabase/migrations/20270101125500_sumaf_ai_termux_direct_execution_mode.sql
           psql -h localhost -U postgres -d sumaf_ai_ui_test -v ON_ERROR_STOP=1 -f supabase/migrations/20270101130500_sumaf_ai_termux_direct_execution_response.sql
+          psql -h localhost -U postgres -d sumaf_ai_ui_test -v ON_ERROR_STOP=1 -f supabase/migrations/20270101163000_sumaf_ai_fix_integration_secret_role_claim.sql
           psql -h localhost -U postgres -d sumaf_ai_ui_test -v ON_ERROR_STOP=1 <<'SQL'
           do $$
           begin
