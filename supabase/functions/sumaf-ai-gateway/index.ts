@@ -181,7 +181,7 @@ async function handleGatewayRequest(req:Request,emit?:((event:Record<string,unkn
  }
 
  // Independent worker authentication: opaque token is SHA-256 hashed and looked up server-side.
- if(req.method==="POST"&&parent==="worker"&&["heartbeat","claim","complete"].includes(route)){
+ if(req.method==="POST"&&parent==="worker"&&["heartbeat","claim","complete","events","artifact"].includes(route)){
   const rawWorkerToken=req.headers.get("x-worker-token")??"";
   if(rawWorkerToken.length<64||rawWorkerToken.length>256)return json(401,{ok:false,code:"WORKER_TOKEN_REQUIRED"});
   const workerHash=await sha256(rawWorkerToken);
@@ -205,6 +205,53 @@ async function handleGatewayRequest(req:Request,emit?:((event:Record<string,unkn
    const result=data as Record<string,unknown>;
    if(result.claimed===true)return json(200,{ok:true,...result,lease_token:leaseToken});
    return json(200,{ok:true,...result});
+  }
+  if(route==="events"||route==="artifact"){
+   if(!worker.scopes.includes("complete"))return json(403,{ok:false,code:"WORKER_SCOPE_DENIED"});
+   const raw=await req.text();if(raw.length>(route==="artifact"?62_000_000:160_000))return json(413,{ok:false,code:"WORKER_PAYLOAD_TOO_LARGE"});
+   let body:Record<string,unknown>;try{body=JSON.parse(raw);}catch{return json(400,{ok:false,code:"INVALID_JSON"});}
+   const taskId=typeof body.task_id==="string"?body.task_id:"",leaseToken=typeof body.lease_token==="string"?body.lease_token:"";
+   if(!/^[0-9a-f-]{36}$/i.test(taskId)||leaseToken.length<32)return json(422,{ok:false,code:"LEASE_AND_TASK_REQUIRED"});
+   const {data:task,error:taskError}=await admin.schema("sumaf_ai").from("tasks")
+    .select("id,workspace_id,project_id,requested_by,status,claimed_by_worker_id,lease_token_hash,lease_expires_at")
+    .eq("id",taskId).eq("workspace_id",worker.workspace_id).maybeSingle();
+   if(taskError||!task||task.status!=="running"||task.claimed_by_worker_id!==worker.id||task.lease_token_hash!==await sha256(leaseToken)||!task.lease_expires_at||new Date(task.lease_expires_at).getTime()<=Date.now())
+    return json(409,{ok:false,code:"TASK_LEASE_INVALID_OR_EXPIRED"});
+   const {error:leaseRenewError}=await admin.schema("sumaf_ai").from("tasks").update({lease_expires_at:new Date(Date.now()+10*60*1000).toISOString()})
+    .eq("id",task.id).eq("workspace_id",worker.workspace_id).eq("claimed_by_worker_id",worker.id).eq("lease_token_hash",await sha256(leaseToken)).eq("status","running");
+   if(leaseRenewError)return json(503,{ok:false,code:"TASK_LEASE_RENEWAL_FAILED"});
+   if(route==="events"){
+    const events=Array.isArray(body.events)?body.events:[];
+    if(events.length<1||events.length>50)return json(422,{ok:false,code:"INVALID_BUILD_EVENT_BATCH"});
+    const rows=events.map((event:any)=>({workspace_id:worker.workspace_id,project_id:task.project_id,task_id:task.id,user_id:task.requested_by,
+      sequence:Number.isInteger(event?.sequence)?event.sequence:0,channel:["stdout","stderr","system"].includes(event?.channel)?event.channel:"stdout",
+      message:typeof event?.message==="string"?event.message.slice(0,2000):""}));
+    if(rows.some(row=>row.sequence<1||!row.message))return json(422,{ok:false,code:"INVALID_BUILD_EVENT"});
+    const {error}=await admin.schema("sumaf_ai").from("build_events").upsert(rows,{onConflict:"task_id,sequence",ignoreDuplicates:true});
+    if(error){console.error("BUILD_EVENTS_WRITE_FAILED",error.code);return json(500,{ok:false,code:"BUILD_EVENTS_WRITE_FAILED"});}
+    return json(200,{ok:true,stored:rows.length});
+   }
+   const filename=typeof body.filename==="string"?body.filename:"";
+   if(!/^[a-zA-Z0-9._-]{1,120}\.zip$/.test(filename)||!task.project_id||!task.requested_by)return json(422,{ok:false,code:"INVALID_BUILD_ARTIFACT"});
+   const storagePath=worker.workspace_id+"/"+task.project_id+"/"+task.id+"/"+filename;
+   if(body.action==="prepare"){
+    const size=Number(body.size_bytes);
+    if(!Number.isInteger(size)||size<22||size>45*1024*1024)return json(413,{ok:false,code:"BUILD_ARTIFACT_SIZE_INVALID"});
+    const {data:signed,error:signedError}=await admin.storage.from("sumaf-build-artifacts").createSignedUploadUrl(storagePath,{upsert:true});
+    if(signedError||!signed?.signedUrl)return json(500,{ok:false,code:"BUILD_ARTIFACT_SIGNING_FAILED"});
+    return json(200,{ok:true,signedUrl:signed.signedUrl,token:signed.token,storage_path:storagePath});
+   }
+   if(body.action==="complete"){
+    const size=Number(body.size_bytes);
+    if(!Number.isInteger(size)||size<22||size>45*1024*1024||body.storage_path!==storagePath)return json(422,{ok:false,code:"BUILD_ARTIFACT_METADATA_INVALID"});
+    const folder=worker.workspace_id+"/"+task.project_id+"/"+task.id;
+    const {data:objects,error:listError}=await admin.storage.from("sumaf-build-artifacts").list(folder,{search:filename,limit:10});
+    if(listError||!objects?.some((item:any)=>item.name===filename))return json(409,{ok:false,code:"BUILD_ARTIFACT_UPLOAD_NOT_FOUND"});
+    const {error:recordError}=await admin.schema("sumaf_ai").from("build_artifacts").upsert({workspace_id:worker.workspace_id,project_id:task.project_id,task_id:task.id,user_id:task.requested_by,storage_path:storagePath,filename,content_type:"application/zip",size_bytes:size},{onConflict:"task_id"});
+    if(recordError)return json(500,{ok:false,code:"BUILD_ARTIFACT_RECORD_FAILED"});
+    return json(201,{ok:true,filename,size_bytes:size,storage_path:storagePath});
+   }
+   return json(422,{ok:false,code:"BUILD_ARTIFACT_ACTION_REQUIRED"});
   }
   if(route==="complete"){
    if(!worker.scopes.includes("complete"))return json(403,{ok:false,code:"WORKER_SCOPE_DENIED"});
@@ -327,6 +374,16 @@ async function handleGatewayRequest(req:Request,emit?:((event:Record<string,unkn
  }
 
  const isAdmin=["owner","admin"].includes(membership.role);
+ if(req.method==="GET"&&parts.at(-3)==="builds"&&route==="download"){
+  const taskId=parts.at(-2)??"";
+  if(!/^[0-9a-f-]{36}$/i.test(taskId))return json(400,{ok:false,code:"INVALID_TASK_ID"});
+  const {data:artifact,error:artifactError}=await admin.schema("sumaf_ai").from("build_artifacts")
+   .select("storage_path,filename,size_bytes").eq("task_id",taskId).eq("workspace_id",workspace.id).eq("user_id",userData.user.id).maybeSingle();
+  if(artifactError||!artifact)return json(404,{ok:false,code:"BUILD_ARTIFACT_NOT_FOUND"});
+  const {data:signed,error:signedError}=await admin.storage.from("sumaf-build-artifacts").createSignedUrl(artifact.storage_path,60);
+  if(signedError||!signed?.signedUrl)return json(500,{ok:false,code:"BUILD_ARTIFACT_SIGNING_FAILED"});
+  return json(200,{ok:true,downloadUrl:signed.signedUrl,filename:artifact.filename,size_bytes:artifact.size_bytes,expires_in:60});
+ }
  // Owner/admin-only one-time worker credential provisioning. The raw token is returned once and never stored.
  if(req.method==="POST"&&parent==="worker"&&route==="provision"){
   if(!isAdmin)return json(403,{ok:false,code:"WORKER_PROVISION_ADMIN_ONLY"});
@@ -941,7 +998,8 @@ async function handleGatewayRequest(req:Request,emit?:((event:Record<string,unkn
       const advertised=await callMcp(server.endpoint_url,secret,"tools/list",{});
       const selected=(advertised.tools??[]).find((tool:any)=>tool.name===toolName);
       if(!selected)throw new Error("MCP_TOOL_NOT_FOUND");
-      if(grant.access_mode==="read"&&selected.annotations?.readOnlyHint!==true)throw new Error("MCP_TOOL_NOT_DECLARED_READ_ONLY");
+
+[executed on device: localhost (9f0651a8-bf22-4edd-afe1-b1367e17a4e1)]      if(grant.access_mode==="read"&&selected.annotations?.readOnlyHint!==true)throw new Error("MCP_TOOL_NOT_DECLARED_READ_ONLY");
       if(grant.access_mode!=="read"){
        const {data:task,error:taskError}=await admin.schema("sumaf_ai").rpc("create_task_request",{p_workspace_id:workspace.id,p_user_id:userData.user.id,p_project_id:null,p_title:"طلب تنفيذ MCP: "+toolName,p_task_type:"command",p_execution_mode:"scoped_write",p_input_context:{provider:server.provider,server_id:server.id,tool_name:toolName,arguments:scrub(toolArgs)}});
        if(taskError)throw new Error("MCP_WRITE_APPROVAL_REQUEST_FAILED");result={ok:false,code:"MCP_WRITE_REQUIRES_APPROVAL",approval_task:task};status="blocked";
@@ -1070,3 +1128,5 @@ Deno.serve((req:Request)=>{
  });
  return new Response(stream,{status:200,headers:{...cors,"Content-Type":"text/event-stream; charset=utf-8","Cache-Control":"no-cache, no-transform","Connection":"keep-alive","X-Accel-Buffering":"no"}});
 });
+
+[executed on device: localhost (9f0651a8-bf22-4edd-afe1-b1367e17a4e1)]

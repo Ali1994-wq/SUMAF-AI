@@ -77,6 +77,16 @@ class TermuxExecutorTests(unittest.TestCase):
         self.assertEqual(command_env["HOME"], str(self.root))
         self.assertTrue(result["ok"])
 
+    def test_project_command_streams_stdout_and_stderr(self):
+        events = []
+        result = run_project_command(
+            str(self.root), ["python3", "-c", "import sys; print('live-out'); print('live-err', file=sys.stderr)"],
+            approval_granted=True, on_output=lambda channel, line: events.append((channel, line)),
+        )
+        self.assertTrue(result["ok"])
+        self.assertIn(("stdout", "live-out"), events)
+        self.assertIn(("stderr", "live-err"), events)
+
     def test_shell_and_unknown_executables_are_rejected(self):
         for argv in (["bash", "-lc", "echo unsafe"], ["curl", "https://example.com"]):
             with self.subTest(argv=argv), self.assertRaises(ExecutorError):
@@ -91,3 +101,5 @@ class TermuxExecutorTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+[executed on device: localhost (9f0651a8-bf22-4edd-afe1-b1367e17a4e1)]

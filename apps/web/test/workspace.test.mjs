@@ -142,7 +142,7 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(gateway, /name==="sumaf_ai_device_registry"/);
   assert.match(gateway, /workers:workers\.data/);
   assert.match(termuxMigration, /v_task\.task_type='device_info'/);
-  assert.match(termuxWorker, /executor_version":"0\.4\.0"/);
+  assert.match(termuxWorker, /executor_version":"0\.5\.0"/);
   assert.match(termuxWorker, /subprocess\.run\(\[path\] \+ args/);
   assert.doesNotMatch(termuxWorker, /os\.system\(|subprocess\.Popen\(/);
   assert.match(source, /aria-live="polite"/);
@@ -449,3 +449,5 @@ test("gateway accepts text-only multipart content extracted from PDFs", () => {
   assert.match(gateway, /if\(!textChars\)return json\(422,\{ok:false,code:"MESSAGE_TEXT_REQUIRED"\}\)/);
   assert.doesNotMatch(gateway, /TEXT_AND_IMAGE_REQUIRED/);
 });
+
+[executed on device: localhost (9f0651a8-bf22-4edd-afe1-b1367e17a4e1)]

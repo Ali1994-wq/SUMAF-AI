@@ -5,6 +5,8 @@ import os
 import re
 import shutil
 import subprocess
+import threading
+import queue
 from pathlib import Path
 from typing import Any
 
@@ -111,7 +113,8 @@ def workspace_operation(project_root: str, operation: str, path: str, *, content
 
 
 def run_project_command(project_root: str, argv: list[str], *, cwd: str = ".",
-                        timeout_seconds: int = 120, approval_granted: bool = False) -> dict[str, Any]:
+                        timeout_seconds: int = 120, approval_granted: bool = False,
+                        on_output=None) -> dict[str, Any]:
     root = Path(project_root).resolve(strict=True)
     if not root.is_dir() or not isinstance(argv, list) or not argv or len(argv) > 80:
         raise ExecutorError("INVALID_COMMAND_REQUEST")
@@ -159,17 +162,68 @@ def run_project_command(project_root: str, argv: list[str], *, cwd: str = ".",
     safe_env.update({"HOME": str(root), "TMPDIR": str(project_tmp),
                      "npm_config_cache": str(project_cache / "npm")})
     try:
-        completed = subprocess.run(argv, cwd=str(working), stdin=subprocess.DEVNULL,
+        if on_output is None:
+            completed = subprocess.run(argv, cwd=str(working), stdin=subprocess.DEVNULL,
+                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                       text=True, encoding="utf-8", errors="replace",
+                                       timeout=timeout, check=False, env=safe_env)
+            return {"ok": completed.returncode == 0, "exit_code": completed.returncode,
+                    "stdout": completed.stdout[-MAX_OUTPUT_CHARS:],
+                    "stderr": completed.stderr[-MAX_OUTPUT_CHARS:],
+                    "cwd": str(working.relative_to(root)), "timed_out": False}
+
+        process = subprocess.Popen(argv, cwd=str(working), stdin=subprocess.DEVNULL,
                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                    text=True, encoding="utf-8", errors="replace",
-                                   timeout=timeout, check=False, env=safe_env)
-        return {"ok": completed.returncode == 0, "exit_code": completed.returncode,
-                "stdout": completed.stdout[-MAX_OUTPUT_CHARS:],
-                "stderr": completed.stderr[-MAX_OUTPUT_CHARS:],
-                "cwd": str(working.relative_to(root)), "timed_out": False}
+                                   bufsize=1, env=safe_env)
+        output_queue = queue.Queue()
+        def read_pipe(pipe, channel):
+            try:
+                for line in iter(pipe.readline, ""):
+                    output_queue.put((channel, line.rstrip("\r\n")))
+            finally:
+                pipe.close()
+                output_queue.put((channel, None))
+        readers = [threading.Thread(target=read_pipe, args=(process.stdout, "stdout"), daemon=True),
+                   threading.Thread(target=read_pipe, args=(process.stderr, "stderr"), daemon=True)]
+        for reader in readers:
+            reader.start()
+        collected = {"stdout": [], "stderr": []}
+        closed = set()
+        import time
+        deadline = time.monotonic() + timeout
+        timed_out = False
+        while len(closed) < 2 or process.poll() is None:
+            if process.poll() is None and time.monotonic() >= deadline:
+                timed_out = True
+                process.kill()
+            try:
+                channel, line = output_queue.get(timeout=0.15)
+                if line is None:
+                    closed.add(channel)
+                else:
+                    collected[channel].append(line)
+                    if sum(map(len, collected.values())) > MAX_OUTPUT_CHARS * 2:
+                        collected[channel] = collected[channel][-MAX_OUTPUT_CHARS // 2:]
+                    on_output(channel, line)
+            except queue.Empty:
+                if process.poll() is not None and len(closed) == 2:
+                    break
+        exit_code = process.wait()
+        for reader in readers:
+            reader.join(timeout=1)
+        stdout = "\n".join(collected["stdout"])[-MAX_OUTPUT_CHARS:]
+        stderr = "\n".join(collected["stderr"])[-MAX_OUTPUT_CHARS:]
+        if timed_out:
+            stderr = (stderr + "\nCOMMAND_TIMEOUT")[-MAX_OUTPUT_CHARS:]
+        return {"ok": exit_code == 0 and not timed_out, "exit_code": 124 if timed_out else exit_code,
+                "stdout": stdout, "stderr": stderr,
+                "cwd": str(working.relative_to(root)), "timed_out": timed_out}
     except subprocess.TimeoutExpired as exc:
         stdout = exc.stdout.decode(errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
         stderr = exc.stderr.decode(errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
         return {"ok": False, "exit_code": 124, "stdout": stdout[-MAX_OUTPUT_CHARS:],
                 "stderr": (stderr + "\nCOMMAND_TIMEOUT")[-MAX_OUTPUT_CHARS:],
                 "cwd": str(working.relative_to(root)), "timed_out": True}
+
+[executed on device: localhost (9f0651a8-bf22-4edd-afe1-b1367e17a4e1)]
