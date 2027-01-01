@@ -14,6 +14,7 @@ test("does not route analysis and review requests to the editor", () => {
   assert.equal(detectCodeEditIntent("حلل المشروع ولا تعدّل أي شيء"), false);
   assert.equal(detectCodeEditIntent("Review the source code without modifying files"), false);
   assert.equal(detectCodeEditIntent("Do not edit or delete any files; only explain the design"), false);
+  assert.equal(detectCodeEditIntent("راجع تحليلك السابق، ولا تنشئ ملفات أو مشاريع، ولا تعدّل أي شيء"), false);
 });
 
 test("respects mixed positive and negative actions", () => {
