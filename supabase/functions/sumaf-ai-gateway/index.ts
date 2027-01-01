@@ -555,7 +555,7 @@ async function handleGatewayRequest(req:Request,emit?:((event:Record<string,unkn
    if(!Array.isArray(argv)||argv.length<1||argv.length>80||!argv.every((arg:unknown)=>typeof arg==="string"&&arg.length<=4000)||
       ((context as any).cwd!==undefined&&typeof (context as any).cwd!=="string")||
       ((context as any).timeout_seconds!==undefined&&(!Number.isInteger((context as any).timeout_seconds)||(context as any).timeout_seconds<1||(context as any).timeout_seconds>600)))return json(422,{ok:false,code:"INVALID_PROJECT_COMMAND"});
-   taskContext={argv:argv.map((arg:string)=>arg),cwd:taskText((context as any).cwd??".",240),timeout_seconds:Number((context as any).timeout_seconds)||120};
+   taskContext={argv:argv.map((arg:string)=>arg),cwd:taskText((context as any).cwd??".",240),timeout_seconds:Number((context as any).timeout_seconds)||120,...((context as any).preview_task===true?{preview_task:true}:{})};
   }
   let assignedAgentId:string|null=null;
   if(body.agent_id!==undefined&&body.agent_id!==null){
