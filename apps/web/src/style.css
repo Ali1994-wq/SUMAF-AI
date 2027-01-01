@@ -479,3 +479,6 @@
 .build-activity-live>div span{color:#7f94b1}
 .build-activity-live>div.stderr{color:#ff9baa}
 @media(min-width:761px) and (pointer:fine){.studio-collapse{display:none}}
+
+.live-build-studio[data-automated="true"]>.live-build-controls{display:none}
+.live-build-auto-banner{display:flex;align-items:center;gap:8px;margin:0 0 10px;padding:9px 11px;border:1px solid #35634f;border-radius:8px;background:#10291f;color:#a6e2c2;font-size:9px;line-height:1.6}
