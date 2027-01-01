@@ -96,7 +96,8 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(source, /runTerminalCommand/);
   assert.match(source, /task_type:"project_command"/);
   assert.match(source, /argv:\["bash","-lc",raw\]/);
-  assert.match(source, /approveTerminalTask/);
+  assert.match(source, /دون موافقة إضافية من SUMAF AI/);
+  assert.doesNotMatch(source, /approveTerminalTask|terminalApprovalId/);
   assert.match(source, /className="studio-pane"/);
   assert.match(source, /className="terminal-pane"/);
   assert.match(source, /className="workspace-right"/);
@@ -449,4 +450,10 @@ test("gateway accepts text-only multipart content extracted from PDFs", () => {
   assert.match(gateway, /m\.content\.length<1\|\|m\.content\.length>5/);
   assert.match(gateway, /if\(!textChars\)return json\(422,\{ok:false,code:"MESSAGE_TEXT_REQUIRED"\}\)/);
   assert.doesNotMatch(gateway, /TEXT_AND_IMAGE_REQUIRED/);
+});
+
+test("Termux project commands use the dedicated direct execution mode", () => {
+  const gateway = readFileSync(new URL("../../../supabase/functions/sumaf-ai-gateway/index.ts", import.meta.url), "utf8");
+  assert.match(gateway, /project_command:\"termux_direct\"/);
+  assert.match(gateway, /preview_task===true/);
 });

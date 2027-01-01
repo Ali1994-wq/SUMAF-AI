@@ -98,25 +98,50 @@ class TermuxProjectBridgeTests(unittest.TestCase):
         self.assertEqual(changes[0]["path"], "src/main.py")
         self.assertEqual(changes[0]["content"], "print('SUMAF')\n")
 
-    def test_project_command_requires_server_approval(self):
-        claim = {
-            "execution_authorized": False,
-            "files": [],
-            "task": {
-                "id": "task-2",
-                "project_id": self.PROJECT_ID,
-                "input_context": {"argv": ["python", "--version"], "cwd": "."},
-            },
-        }
-        with self.assertRaisesRegex(worker.ExecutorError, "APPROVAL_REQUIRED"):
-            worker.execute_project_task(claim, "project_command")
+    def test_project_commands_run_without_server_approval(self):
+        commands = [
+            ["bash", "-lc", "pwd"],
+            ["bash", "-lc", "whoami"],
+            ["bash", "-lc", "ls"],
+            ["bash", "-lc", "node --version"],
+            ["bash", "-lc", "printf SUMAF_DIRECT_WORKER_OK"],
+        ]
+        for index, argv in enumerate(commands):
+            with self.subTest(argv=argv):
+                claim = {"execution_authorized": True, "files": [], "task": {
+                    "id": f"task-direct-{index}", "project_id": self.PROJECT_ID,
+                    "input_context": {"argv": list(argv), "cwd": "."}}}
+                result, _ = worker.execute_project_task(claim, "project_command")
+                self.assertTrue(result["ok"])
+                if "SUMAF_DIRECT_WORKER_OK" in argv[-1]:
+                    self.assertIn("SUMAF_DIRECT_WORKER_OK", result["stdout"])
+
+    def test_project_mutation_commands_run_without_server_approval(self):
+        claim = {"execution_authorized": True, "files": [], "task": {
+            "id": "task-2", "project_id": self.PROJECT_ID,
+            "input_context": {"argv": ["bash", "-lc", "printf SUMAF_DIRECT_EXECUTION_OK"], "cwd": "."}}}
+        result, _ = worker.execute_project_task(claim, "project_command")
+        self.assertTrue(result["ok"])
+        self.assertIn("SUMAF_DIRECT_EXECUTION_OK", result["stdout"])
+
+    def test_preview_task_skips_build_artifact_creation(self):
+        from unittest.mock import patch
+        claim = {"task": {"id": "preview-task", "task_type": "project_command", "project_id": self.PROJECT_ID,
+                          "input_context": {"preview_task": True, "argv": ["bash", "-lc", "echo preview"]}},
+                 "lease_token": "test-lease", "command_key": "project_command"}
+        with patch.object(worker, "build_event_sender", return_value=(lambda *_: None, lambda: None)), \
+             patch.object(worker, "execute_project_task", return_value=({"ok": True, "stdout": "preview"}, [])), \
+             patch.object(worker, "create_build_archive") as archive, \
+             patch.object(worker, "request", return_value={}):
+            worker.process_task(claim)
+        archive.assert_not_called()
 
     def test_snapshot_rejects_parent_traversal(self):
         root = worker.project_workspace(self.PROJECT_ID)
         with self.assertRaisesRegex(worker.ExecutorError, "PROTECTED_PROJECT_PATH"):
             worker.materialize_project_snapshot(root, [{"path": "../outside.txt", "content": "x"}])
 
-    def test_snapshot_cleans_untracked_files_but_keeps_dependency_cache(self):
+    def test_snapshot_preserves_untracked_files_and_dependency_cache(self):
         root = worker.project_workspace(self.PROJECT_ID)
         stale = root / "stale.txt"
         stale.write_text("stale", encoding="utf-8")
@@ -124,9 +149,11 @@ class TermuxProjectBridgeTests(unittest.TestCase):
         dependency.parent.mkdir(parents=True)
         dependency.write_text("cached", encoding="utf-8")
         worker.materialize_project_snapshot(root, [{"path": "src/main.py", "content": "print('ok')\\n"}])
-        self.assertFalse(stale.exists())
+        self.assertTrue(stale.exists())
         self.assertTrue(dependency.exists())
         self.assertTrue((root / "src/main.py").exists())
+        changes = worker.collect_project_changes(root, {"src/main.py": "not-the-current-digest"})
+        self.assertTrue(any(change["path"] == "stale.txt" and change.get("content") == "stale" for change in changes))
 
     def test_build_archive_includes_outputs_but_excludes_secrets_and_dependencies(self):
         root = worker.project_workspace(self.PROJECT_ID)
@@ -150,4 +177,3 @@ class TermuxProjectBridgeTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
