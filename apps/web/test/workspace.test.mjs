@@ -91,12 +91,12 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(gateway, /api\.openai\.com\/v1\/chat\/completions/);
   assert.match(gateway, /apiKeySource/);
   assert.match(source, /project_files/);
-  assert.match(source, /Termux Studio/);
+  assert.match(source, /Project Terminal/);
   assert.match(source, /terminalLines/);
   assert.match(source, /runTerminalCommand/);
+  assert.match(source, /const argv=\["bash","-lc",raw\]/);
   assert.match(source, /task_type:"project_command"/);
-  assert.match(source, /argv:\["bash","-lc",raw\]/);
-  assert.match(source, /approveTerminalTask/);
+  assert.doesNotMatch(source, /command==="(?:ls|touch)"/);
   assert.match(source, /className="studio-pane"/);
   assert.match(source, /className="terminal-pane"/);
   assert.match(source, /className="workspace-right"/);

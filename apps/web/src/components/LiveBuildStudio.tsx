@@ -1,21 +1,22 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Activity, AlertTriangle, ArrowDownToLine, CheckCircle2, Clock3, Code2, Download, FileArchive, Loader2, MonitorSmartphone, Play, RefreshCw, TerminalSquare, XCircle } from "lucide-react";
+import { Activity, AlertTriangle, ArrowDownToLine, CheckCircle2, Clock3, Code2, FileArchive, Loader2, MonitorSmartphone, Play, RefreshCw, TerminalSquare, XCircle, Radio } from "lucide-react";
 import { gateway } from "../lib/api";
 
 type BuildTask = { id:string; title:string; status:string; result:any; escalation_reason?:string|null; created_at:string; updated_at:string };
 type BuildEvent = { id:number; sequence:number; channel:string; message:string; created_at:string };
-type Props = { client:any; token:string; workspaceId:string; projectId:string };
-const DEFAULT_COMMAND="pnpm run build";
-function shellQuote(value:string){return "'"+value.replace(/'/g,"'\\''")+"'";}
+type Props = { client:any; token:string; workspaceId:string; projectId:string; previewDocument:string };
+const COMMANDS:Record<string,string[]>={"pnpm install":["pnpm","install"],"npm install":["npm","install"],"pnpm run build":["pnpm","run","build"],"npm run build":["npm","run","build"],"pnpm test":["pnpm","test"],"npm test":["npm","test"]};
 const STAGES=["استلام أمر البناء","تشغيل الأمر على Termux","فحص وتجميع الملفات","إنتاج حزمة التنزيل"];
 
-export default function LiveBuildStudio({client,token,workspaceId,projectId}:Props){
- const [command,setCommand]=useState(DEFAULT_COMMAND);
- const [previewCommand,setPreviewCommand]=useState("pnpm run dev -- --host 127.0.0.1 --port 4173 --strictPort");
- const [previewBusy,setPreviewBusy]=useState(false);
+export default function LiveBuildStudio({client,token,workspaceId,projectId,previewDocument}:Props){
+ const [command,setCommand]=useState("pnpm run build");
+ const [previewCommand,setPreviewCommand]=useState("npm run dev -- --host 127.0.0.1 --port 4173 --strictPort");
+ const [previewPort,setPreviewPort]=useState("4173");
  const [task,setTask]=useState<BuildTask|null>(null);
  const [events,setEvents]=useState<BuildEvent[]>([]);
  const [busy,setBusy]=useState(false);
+ const [previewBusy,setPreviewBusy]=useState(false);
+ const [previewUrl,setPreviewUrl]=useState("");
  const [notice,setNotice]=useState("");
  const [downloadBusy,setDownloadBusy]=useState(false);
  const [view,setView]=useState<"device"|"logs">("device");
@@ -24,14 +25,24 @@ export default function LiveBuildStudio({client,token,workspaceId,projectId}:Pro
  const [approvalBusy,setApprovalBusy]=useState(false);
  const [startedAt,setStartedAt]=useState<number|null>(null);
  const terminalText=useMemo(()=>events.map(e=>`[${e.channel.toUpperCase()}] ${e.message}`).join("\n"),[events]);
- const previewUrl=useMemo(()=>{for(const event of [...events].reverse()){const match=event.message.match(/SUMAF_PREVIEW_URL=(https:\/\/[a-z0-9-]+\.trycloudflare\.com)/i);if(match?.[1])return match[1];}return "";},[events]);
+ const readPreviewUrl=(value:any):string=>{
+  let current=value;
+  for(let i=0;i<3;i++){
+   if(!current||typeof current!=="object")break;
+   if(typeof current.preview_url==="string"&&/^http:\/\/127\.0\.0\.1:\d{2,5}\//.test(current.preview_url))return current.preview_url;
+   if(typeof current.stdout==="string"){try{current=JSON.parse(current.stdout);continue;}catch{break;}}
+   if(current.result){current=current.result;continue;}
+   break;
+  }
+  return "";
+ };
  useEffect(()=>{
   let cancelled=false;
   if(!projectId||!client)return;
   void (async()=>{
    const {data,error}=await client.schema("sumaf_ai").from("tasks").select("id,title,status,result,escalation_reason,created_at,updated_at")
     .eq("project_id",projectId).eq("task_type","project_command").order("created_at",{ascending:false}).limit(1).maybeSingle();
-   if(!cancelled&&!error&&data){setTask(data as BuildTask);setStartedAt(new Date(data.created_at).getTime());if(["queued","awaiting_approval"].includes(data.status)){const approval=await client.schema("sumaf_ai").from("approvals").select("id").eq("task_id",data.id).eq("decision","pending").maybeSingle();if(!cancelled&&approval.data?.id)setApprovalId(approval.data.id);}}
+   if(!cancelled&&!error&&data){setTask(data as BuildTask);setPreviewUrl(readPreviewUrl(data.result));setStartedAt(new Date(data.created_at).getTime());if(["queued","awaiting_approval"].includes(data.status)){const approval=await client.schema("sumaf_ai").from("approvals").select("id").eq("task_id",data.id).eq("decision","pending").maybeSingle();if(!cancelled&&approval.data?.id)setApprovalId(approval.data.id);}}
   })();
   return()=>{cancelled=true;};
  },[client,projectId]);
@@ -43,7 +54,7 @@ export default function LiveBuildStudio({client,token,workspaceId,projectId}:Pro
    client.schema("sumaf_ai").from("build_artifacts").select("filename,size_bytes").eq("task_id",task.id).maybeSingle()
   ]);
   if(taskResult.error)throw taskResult.error;
-  if(taskResult.data)setTask(taskResult.data as BuildTask);
+  if(taskResult.data){setTask(taskResult.data as BuildTask);const url=readPreviewUrl(taskResult.data.result);if(url)setPreviewUrl(url);}
   if(!eventResult.error)setEvents((eventResult.data||[]) as BuildEvent[]);
   if(!artifactResult.error&&artifactResult.data)setArtifact(artifactResult.data);
  },[client,task?.id]);
@@ -52,7 +63,7 @@ export default function LiveBuildStudio({client,token,workspaceId,projectId}:Pro
   if(!token||!workspaceId||!projectId){setNotice("اختر مشروعاً وسجّل الدخول أولاً.");return;}
   setBusy(true);setNotice("");setEvents([]);setArtifact(null);setTask(null);setApprovalId(null);setStartedAt(Date.now());
   try{
-   const created=await gateway<any>("/tasks",token,{method:"POST",body:JSON.stringify({title:"بناء المشروع عبر Termux: "+command,task_type:"project_command",project_id:projectId,input_context:{argv:["bash","-lc",command.trim()],cwd:".",timeout_seconds:540}})});
+   const created=await gateway<any>("/tasks",token,{method:"POST",body:JSON.stringify({title:"بناء المشروع عبر Termux: "+command,task_type:"project_command",project_id:projectId,input_context:{argv:COMMANDS[command],cwd:".",timeout_seconds:540}})});
    const next=(created.task||created) as BuildTask;
    if(!next?.id)throw new Error("لم يرجع الخادم رقم مهمة البناء.");
    let pendingApprovalId=typeof created.approval?.id==="string"?created.approval.id:null;
@@ -62,54 +73,39 @@ export default function LiveBuildStudio({client,token,workspaceId,projectId}:Pro
   }catch(e:any){setNotice(e.message||"تعذر إرسال أمر البناء إلى Termux.");}
   finally{setBusy(false);}
  }
+
+ async function startPreview(){
+  if(!token||!workspaceId||!projectId){setNotice("اختر مشروعاً وسجّل الدخول أولاً.");return;}
+  const port=Number(previewPort);
+  if(!previewCommand.trim()||!Number.isInteger(port)||port<1024||port>65535){setNotice("أدخل أمر تشغيل صالحاً ومنفذاً بين 1024 و65535.");return;}
+  setPreviewBusy(true);setNotice("جارٍ تشغيل خادم التطوير داخل Termux…");setPreviewUrl("");setEvents([]);setArtifact(null);setApprovalId(null);setStartedAt(Date.now());
+  try{
+   const created=await gateway<any>("/tasks",token,{method:"POST",body:JSON.stringify({title:"تشغيل Live Preview عبر Termux",task_type:"project_command",project_id:projectId,input_context:{argv:["bash","-lc",previewCommand.trim()],cwd:".",timeout_seconds:45,preview:true,port}})});
+   const next=(created.task||created) as BuildTask;
+   if(!next?.id)throw new Error("لم يرجع Gateway رقم مهمة المعاينة.");
+   setTask(next);setNotice("تم إرسال تشغيل خادم التطوير. يجري فحص المنفذ 4173 على الهاتف.");
+   window.setTimeout(()=>void refresh(),350);
+  }catch(e:any){setNotice(e.message||"تعذر تشغيل خادم المعاينة على Termux.");}
+  finally{setPreviewBusy(false);}
+ }
+
+ async function stopPreview(){
+  if(!token||!workspaceId||!projectId)return;
+  setPreviewBusy(true);setNotice("جارٍ إيقاف خادم المعاينة على Termux…");
+  try{
+   const created=await gateway<any>("/tasks",token,{method:"POST",body:JSON.stringify({title:"إيقاف Live Preview عبر Termux",task_type:"project_command",project_id:projectId,input_context:{argv:["bash","-lc","true"],cwd:".",timeout_seconds:10,preview_action:"stop"}})});
+   const next=(created.task||created) as BuildTask;
+   if(!next?.id)throw new Error("لم يرجع Gateway رقم مهمة الإيقاف.");
+   setTask(next);setPreviewUrl("");setNotice("تم إرسال طلب إيقاف المعاينة.");
+   window.setTimeout(()=>void refresh(),300);
+  }catch(e:any){setNotice(e.message||"تعذر إيقاف خادم المعاينة.");}
+  finally{setPreviewBusy(false);}
+ }
  async function approveBuild(){
   if(!approvalId||!token)return;setApprovalBusy(true);setNotice("");
   try{await gateway(`/approvals/${encodeURIComponent(approvalId)}/decision`,token,{method:"POST",body:JSON.stringify({decision:"approved"})});setApprovalId(null);setNotice("تم اعتماد أمر البناء. ينتظر الآن استلام Termux للمهمة.");await refresh();}
   catch(e:any){setNotice(e.message||"تعذر اعتماد أمر البناء.");}
   finally{setApprovalBusy(false);}
- }
- async function submitPreviewTask(title:string,script:string){
-  if(!token||!workspaceId||!projectId){setNotice("اختر مشروعاً وسجّل الدخول أولاً.");return;}
-  setPreviewBusy(true);setNotice("");setEvents([]);setArtifact(null);setTask(null);setApprovalId(null);
-  try{
-   const created=await gateway<any>("/tasks",token,{method:"POST",body:JSON.stringify({title,task_type:"project_command",project_id:projectId,input_context:{argv:["bash","-lc",script],cwd:".",timeout_seconds:240,preview_task:true}})});
-   const next=(created.task||created) as BuildTask;
-   if(!next?.id)throw new Error("لم يرجع الخادم رقم مهمة المعاينة.");
-   let pendingApprovalId=typeof created.approval?.id==="string"?created.approval.id:null;
-   if(!pendingApprovalId){const pending=await client.schema("sumaf_ai").from("approvals").select("id").eq("task_id",next.id).eq("decision","pending").maybeSingle();pendingApprovalId=pending.data?.id||null;}
-   setTask(next);setApprovalId(pendingApprovalId);
-   setNotice(pendingApprovalId?"تم إرسال طلب تشغيل المعاينة. يلزم اعتماد أمر Termux أولاً.":"تم إرسال طلب المعاينة إلى Termux.");
-  }catch(e:any){setNotice(e.message||"تعذر إرسال مهمة المعاينة إلى Termux.");}
-  finally{setPreviewBusy(false);}
- }
- async function startPreview(){
-  const dir='"$HOME/.sumaf-preview/'+projectId+'"';
-  const command=shellQuote(previewCommand.trim());
-  const script=[
-   "set -eu",
-   "PREVIEW_DIR="+dir,
-   'mkdir -p "$PREVIEW_DIR"',
-   'if ! command -v cloudflared >/dev/null 2>&1; then pkg install -y cloudflared; fi',
-   'if [ ! -f "$PREVIEW_DIR/dev.pid" ] || ! kill -0 "$(cat "$PREVIEW_DIR/dev.pid")" 2>/dev/null; then',
-   '  nohup bash -lc '+command+' >"$PREVIEW_DIR/dev.log" 2>&1 < /dev/null & echo $! >"$PREVIEW_DIR/dev.pid"',
-   "fi",
-   'for i in $(seq 1 60); do if python -c \'import urllib.request; urllib.request.urlopen("http://127.0.0.1:4173", timeout=1)\' >/dev/null 2>&1; then break; fi; sleep 1; done',
-   'if ! python -c \'import urllib.request; urllib.request.urlopen("http://127.0.0.1:4173", timeout=2)\' >/dev/null 2>&1; then tail -n 40 "$PREVIEW_DIR/dev.log"; exit 1; fi',
-   'if [ ! -f "$PREVIEW_DIR/tunnel.pid" ] || ! kill -0 "$(cat "$PREVIEW_DIR/tunnel.pid")" 2>/dev/null; then nohup cloudflared tunnel --url http://127.0.0.1:4173 --http-host-header localhost:4173 --no-autoupdate >"$PREVIEW_DIR/tunnel.log" 2>&1 < /dev/null & echo $! >"$PREVIEW_DIR/tunnel.pid"; fi',
-   'for i in $(seq 1 60); do URL="$(grep -Eo \'https://[a-z0-9-]+\\.trycloudflare\\.com\' "$PREVIEW_DIR/tunnel.log" 2>/dev/null | tail -n 1 || true)"; if [ -n "$URL" ]; then echo "SUMAF_PREVIEW_URL=$URL"; exit 0; fi; sleep 1; done',
-   'tail -n 60 "$PREVIEW_DIR/tunnel.log" 2>/dev/null || true; exit 1'
-  ].join("\n");
-  await submitPreviewTask("تشغيل المعاينة الحية عبر Termux",script);
- }
- async function stopPreview(){
-  const dir="$HOME/.sumaf-preview/"+projectId;
-  const script=[
-   "set -eu",
-   "PREVIEW_DIR="+dir,
-   'for NAME in tunnel dev; do FILE="$PREVIEW_DIR/$NAME.pid"; if [ -f "$FILE" ]; then PID="$(cat "$FILE")"; kill "$PID" 2>/dev/null || true; rm -f "$FILE"; fi; done',
-   'echo SUMAF_PREVIEW_STOPPED'
-  ].join("\n");
-  await submitPreviewTask("إيقاف المعاينة الحية عبر Termux",script);
  }
  async function downloadArtifact(){
   if(!task?.id)return;setDownloadBusy(true);setNotice("");
@@ -123,15 +119,10 @@ export default function LiveBuildStudio({client,token,workspaceId,projectId}:Pro
  }
  const running=task?.status==="running",awaitingApproval=["queued","awaiting_approval"].includes(task?.status||"")&&!!approvalId,done=task?.status==="completed",failed=["failed","escalated","cancelled"].includes(task?.status||"");
  return <div className="live-build-studio" dir="rtl">
-  <div className="live-build-head"><div><small>SUMAF AI · TERMUX EXECUTION</small><h3><Activity size={17}/> مركز Termux Studio</h3><p>بناء المشاريع وتشغيل خادم التطوير ومراقبة أحداث Termux مباشرة من داخل SUMAF AI.</p></div><span className={running?"live-status running":done?"live-status success":failed?"live-status failed":"live-status idle"}>{running?"قيد التنفيذ":done?"اكتمل البناء":failed?"فشل التنفيذ":awaitingApproval?"بانتظار الموافقة":task?.status==="awaiting_approval"?"مطلوب اعتماد":"جاهز"}</span></div>
-  <div className="live-build-controls"><label>أمر Termux الكامل<input value={command} onChange={e=>setCommand(e.target.value)} disabled={busy||running} placeholder="مثال: pnpm install && pnpm run build"/></label><button className="live-build-start" onClick={()=>void startBuild()} disabled={busy||running||!projectId||!command.trim()}><Play size={14}/>{busy?"جارٍ الإرسال…":"بدء البناء على Termux"}</button><button className="live-build-refresh" onClick={()=>void refresh()} disabled={!task||busy}><RefreshCw size={14}/></button></div>
-  <div className="live-build-controls">
-   <label>أمر تشغيل خادم التطوير<input value={previewCommand} onChange={e=>setPreviewCommand(e.target.value)} disabled={previewBusy||running} placeholder="pnpm run dev -- --host 127.0.0.1 --port 4173 --strictPort"/></label>
-   <button className="live-build-start" onClick={()=>void startPreview()} disabled={previewBusy||!projectId||!previewCommand.trim()}><Play size={14}/>{previewBusy?"جارٍ إرسال المهمة…":"تشغيل المعاينة الحية"}</button>
-   <button className="live-build-refresh" onClick={()=>void stopPreview()} disabled={previewBusy||!projectId}><XCircle size={14}/>إيقاف المعاينة</button>
-  </div>
+  <div className="live-build-head"><div><small>SUMAF AI · TERMUX EXECUTION</small><h3><Activity size={17}/> مراقبة البناء المباشر</h3><p>تنفيذ حقيقي على الهاتف مع سجل الأحداث وملف قابل للتنزيل.</p></div><span className={running?"live-status running":done?"live-status success":failed?"live-status failed":"live-status idle"}>{previewUrl?"المعاينة تعمل":running?"قيد التنفيذ":done?"اكتمل التنفيذ":failed?"فشل التنفيذ":awaitingApproval?"بانتظار الموافقة":task?.status==="awaiting_approval"?"مطلوب اعتماد":"جاهز"}</span></div>
+  <div className="live-build-controls"><label>أمر خادم المعاينة<input value={previewCommand} onChange={e=>setPreviewCommand(e.target.value)} disabled={busy||previewBusy||running}/></label><label className="live-preview-port">المنفذ<input type="number" min="1024" max="65535" value={previewPort} onChange={e=>setPreviewPort(e.target.value)} disabled={busy||previewBusy||running}/></label><label>أمر البناء<select value={command} onChange={e=>setCommand(e.target.value)} disabled={busy||running}>{Object.keys(COMMANDS).map(value=><option key={value}>{value}</option>)}</select></label><button className="live-build-start" onClick={()=>void startBuild()} disabled={busy||previewBusy||running||!projectId}><Play size={14}/>{busy?"جارٍ الإرسال…":"بدء البناء على Termux"}</button><button className="live-build-start" onClick={()=>void startPreview()} disabled={busy||previewBusy||running||!projectId}><Radio size={14}/>{previewBusy?"جارٍ تشغيل المعاينة…":"تشغيل Live Preview"}</button>{previewUrl&&<button className="live-build-refresh" onClick={()=>void stopPreview()} disabled={previewBusy||running}><XCircle size={14}/> إيقاف المعاينة</button>}<button className="live-build-refresh" onClick={()=>void refresh()} disabled={!task||busy}><RefreshCw size={14}/></button></div>
   <div className="live-build-grid">
-   <section className="live-device-card"><div className="live-card-title"><MonitorSmartphone size={15}/> شاشة الجهاز اللوحي <span>Responsive Preview</span></div><div className="live-tablet-frame"><div className="live-tablet-camera"/><div className="live-tablet-screen"><div className="live-tablet-top"><span>SUMAF BUILD DEVICE</span><span>{running?"LIVE":done?"READY":"PREVIEW"}</span></div>{previewUrl?<iframe title="معاينة حية من خادم Termux" src={previewUrl} sandbox="allow-scripts allow-same-origin allow-forms"/>:<div className="live-preview-empty">لا توجد معاينة حية حالياً. شغّل خادم التطوير من Termux وانتظر ظهور رابط النفق هنا.</div>}<div className="live-tablet-bottom"><i/><span>معاينة المشروع</span><i/></div></div></div><div className="live-device-caption">{previewUrl?<>معاينة حية من خادم Termux. الرابط مؤقت ومتاح لأي شخص يمتلكه حتى إيقاف المعاينة. <a href={previewUrl} target="_blank" rel="noreferrer">فتح المعاينة في نافذة جديدة</a></>:"المعاينة الحالية تعرض مستند المشروع. شغّل خادم التطوير من Termux لعرض التطبيق الحي."}</div></section>
+   <section className="live-device-card"><div className="live-card-title"><MonitorSmartphone size={15}/> شاشة الجهاز اللوحي <span>Responsive Preview</span></div><div className="live-tablet-frame"><div className="live-tablet-camera"/><div className="live-tablet-screen"><div className="live-tablet-top"><span>SUMAF BUILD DEVICE</span><span>{running?"LIVE":done?"READY":"PREVIEW"}</span></div><iframe title="معاينة شاشة الجهاز اللوحي" src={previewUrl||undefined} srcDoc={previewUrl?undefined:previewDocument} sandbox="allow-scripts allow-same-origin allow-forms allow-popups"/><div className="live-tablet-bottom"><i/><span>معاينة المشروع</span><i/></div></div></div><div className="live-device-caption">{previewUrl?<>خادم التطوير يعمل على الهاتف: <a href={previewUrl} target="_blank" rel="noreferrer">{previewUrl}</a></>:"المعاينة الثابتة ظاهرة الآن. اضغط تشغيل Live Preview لبدء خادم التطوير الفعلي داخل Termux."}</div></section>
    <section className="live-progress-card"><div className="live-card-title"><Activity size={15}/> مراحل التنفيذ</div>{STAGES.map((stage,index)=>{const complete=index===0?!!task:index===1?!!(running||done):index===2?done&&Number.isFinite(Number(task?.result?.synced_file_changes)):!!artifact;const active=index===1&&running||index===3&&done&&!artifact;const label=complete?"اكتملت":active?"تعمل الآن":index===3&&done?"لم تتوفر حزمة": "بانتظار المرحلة";return <div className="live-stage" key={stage}><span className={complete?"stage-icon complete":active?"stage-icon active":"stage-icon"}>{complete?<CheckCircle2 size={15}/>:active?<Loader2 size={15} className="spin"/>:<Clock3 size={15}/>}</span><div><b>{stage}</b><small>{label}</small></div></div>;})}<div className="live-metrics"><div><small>الأحداث</small><b>{events.length}</b></div><div><small>التحذيرات</small><b>{events.filter(e=>e.channel==="stderr").length}</b></div><div><small>الملفات المتزامنة</small><b>{Number(task?.result?.synced_file_changes||0)}</b></div></div>{startedAt&&<small className="live-duration">بدأت: {new Date(startedAt).toLocaleTimeString("ar")}</small>}</section>
   </div>
   <div className="live-build-tabs"><button className={view==="device"?"selected":""} onClick={()=>setView("device")}><MonitorSmartphone size={14}/> الجهاز</button><button className={view==="logs"?"selected":""} onClick={()=>setView("logs")}><TerminalSquare size={14}/> السجل المباشر ({events.length})</button>{artifact&&<button className="live-download" onClick={()=>void downloadArtifact()} disabled={downloadBusy}><ArrowDownToLine size={15}/>{downloadBusy?"جارٍ التنزيل…":"تنزيل"}</button>}</div>

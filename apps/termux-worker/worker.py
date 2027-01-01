@@ -14,9 +14,9 @@ for _candidate in _EXECUTOR_CANDIDATES:
         sys.path.insert(0, str(_candidate))
         break
 try:
-    from termux_executor import workspace_operation, run_project_command, ExecutorError
+    from termux_executor import workspace_operation, run_project_command, start_project_preview, stop_project_preview, ExecutorError
 except ImportError:
-    workspace_operation = run_project_command = None
+    workspace_operation = run_project_command = start_project_preview = stop_project_preview = None
     class ExecutorError(ValueError):
         pass
 
@@ -173,26 +173,6 @@ def _safe_sync_path(path):
     return path
 
 
-def clean_untracked_project_files(root, tracked_paths):
-    for current, dirs, filenames in os.walk(root, topdown=True, followlinks=False):
-        dirs[:] = [d for d in dirs if d.lower() not in IGNORED_SYNC_DIRS
-                   and not os.path.islink(os.path.join(current, d))]
-        for filename in filenames:
-            full = os.path.join(current, filename)
-            if os.path.islink(full) or filename.lower() in IGNORED_SYNC_NAMES:
-                continue
-            path = os.path.relpath(full, root).replace(os.sep, "/")
-            try:
-                _safe_sync_path(path)
-            except ExecutorError:
-                continue
-            if path not in tracked_paths:
-                try:
-                    os.remove(full)
-                except OSError:
-                    raise ExecutorError("UNTRACKED_PROJECT_FILE_CLEANUP_FAILED")
-
-
 def materialize_project_snapshot(root, files):
     if not isinstance(files, list) or len(files) > MAX_SYNC_FILES:
         raise ExecutorError("PROJECT_SNAPSHOT_LIMIT_EXCEEDED")
@@ -210,7 +190,6 @@ def materialize_project_snapshot(root, files):
         if size > 1_000_000 or total > MAX_SYNC_BYTES:
             raise ExecutorError("PROJECT_SNAPSHOT_LIMIT_EXCEEDED")
         validated.append((path, content))
-    clean_untracked_project_files(root, {path for path, _ in validated})
     snapshot = {}
     for path, content in validated:
         workspace_operation(str(root), "write", path, content=content)
@@ -227,7 +206,7 @@ def collect_project_changes(root, snapshot):
                    and not os.path.islink(os.path.join(current, d))]
         for filename in filenames:
             full = os.path.join(current, filename)
-            if os.path.islink(full) or filename.lower() in IGNORED_SYNC_NAMES:
+            if os.path.islink(full) or filename.lower() in IGNORED_SYNC_NAMES or filename in {".sumaf-preview.json", ".sumaf-preview.log"}:
                 continue
             path = os.path.relpath(full, root).replace(os.sep, "/")
             try:
@@ -273,12 +252,24 @@ def execute_project_task(claim, key, on_output=None):
             approval_granted=approved
         )
     elif key == "project_command":
-        result = run_project_command(
-            str(root), context.get("argv"),
-            cwd=context.get("cwd", "."),
-            timeout_seconds=context.get("timeout_seconds", 120),
-            approval_granted=approved, on_output=on_output
-        )
+        if context.get("preview_action") == "stop":
+            result = stop_project_preview(str(root))
+            if on_output:
+                on_output("system" if result.get("ok") else "stderr", "Live Preview stopped" if result.get("ok") else str(result.get("stderr") or "preview stop failed"))
+        elif context.get("preview") is True:
+            result = start_project_preview(
+                str(root), context.get("argv"), cwd=context.get("cwd", "."),
+                port=int(context.get("port", 4173)), timeout_seconds=int(context.get("timeout_seconds", 45))
+            )
+            if on_output:
+                on_output("system" if result.get("ok") else "stderr", "Live Preview: " + str(result.get("preview_url") or result.get("stderr") or "server did not start"))
+        else:
+            result = run_project_command(
+                str(root), context.get("argv"),
+                cwd=context.get("cwd", "."),
+                timeout_seconds=context.get("timeout_seconds", 120),
+                approval_granted=approved, on_output=on_output
+            )
     else:
         raise ExecutorError("EXECUTOR_KEY_NOT_ALLOWED")
     changes = collect_project_changes(root, snapshot)
@@ -312,7 +303,7 @@ def build_event_sender(task, lease):
 
 def create_build_archive(root):
     excluded = {".git", ".ssh", ".aws", ".config", ".secrets", "secrets", "credentials", "node_modules", ".cache", ".tmp", "__pycache__", ".venv", "venv", ".next", ".turbo", "coverage"}
-    excluded_files = {".env", ".env.local", ".env.production", ".npmrc", ".pypirc", ".netrc", "worker.token", "agent.json", "credentials.json", "service-account.json", "id_rsa", "id_ed25519"}
+    excluded_files = {".env", ".env.local", ".env.production", ".npmrc", ".pypirc", ".netrc", "worker.token", "agent.json", "credentials.json", "service-account.json", "id_rsa", "id_ed25519", ".sumaf-preview.json", ".sumaf-preview.log"}
     buffer = io.BytesIO()
     count = 0
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
@@ -355,7 +346,7 @@ def process_task(claim):
             exit_code=int(result.get("exit_code",0 if status=="completed" else 1))
             tests={"project_snapshot":"loaded","file_sync":"pending","files_changed":len(file_changes)}
             metadata.update({"executor":"sumaf-termux-project-executor","project_id":task.get("project_id")})
-            if key == "project_command" and status == "completed" and not bool((task.get("input_context") or {}).get("preview_task")):
+            if key == "project_command" and status == "completed" and not (task.get("input_context") or {}).get("preview") and (task.get("input_context") or {}).get("preview_action") != "stop":
                 try:
                     root=project_workspace(task.get("project_id"))
                     artifact,artifact_files=create_build_archive(root)
@@ -407,35 +398,24 @@ def process_task(claim):
 def main():
     if not os.path.isfile(TOKEN_PATH): raise SystemExit("worker.token is missing")
     last_heartbeat=0
-    last_idle_log=0
-    phase="startup"
     log("worker_start id="+WORKER_ID+" mode=project_scoped_termux_execution")
     while True:
         try:
             now=time.time()
             if now-last_heartbeat>25:
-                phase="heartbeat"
                 hb=request("/worker/heartbeat",{})
                 last_heartbeat=now
                 log("heartbeat_ok worker="+str(hb.get("worker_id")))
-            phase="claim"
             claim=request("/worker/claim",{})
             if claim.get("claimed"):
-                task=claim.get("task") or {}
-                log("task_claimed task="+str(task.get("id","unknown"))+" type="+str(task.get("task_type","unknown")))
-                phase="execute"
                 process_task(claim)
-                phase="claim"
             else:
-                if now-last_idle_log>=30:
-                    log("claim_idle worker="+WORKER_ID)
-                    last_idle_log=now
                 time.sleep(POLL_SECONDS)
         except urllib.error.HTTPError as e:
-            log("http_error phase="+phase+" status="+str(e.code)+" body="+e.read(500).decode(errors="replace"))
+            log("http_error status="+str(e.code)+" body="+e.read(500).decode(errors="replace"))
             time.sleep(10)
         except Exception as e:
-            log("loop_error phase="+phase+" "+repr(e))
+            log("loop_error "+repr(e))
             time.sleep(10)
 
 if __name__=="__main__": main()
