@@ -26,7 +26,9 @@ export function isProjectCreationRequest(input) {
     .replace(/\p{M}/gu, "")
     .replace(/[أإآ]/g, "ا")
     .toLowerCase();
-  return /(?:\b(?:new|standalone|independent|separate)\s+(?:project|workspace|app|application|website|site)\b|\b(?:create|build|develop|implement|generate|make|start|scaffold)\b.{0,120}\b(?:project|workspace|app|application|website|webpage|web\s+page|site|system|tool|module|feature|game|screen)\b|\b(?:project|workspace|app|application|website|webpage|web\s+page|site|system|tool|module|feature|game|screen)\b.{0,120}\b(?:create|build|develop|implement|generate|make|start|scaffold)\b|(?:مشروع\s+(?:جديد|مستقل)|مساحة\s*(?:عمل|مشروع)\s*(?:جديدة|مستقلة)|مشروع\s+باسم|مساحة\s+مستقلة|(?:انشئ|انشاء|ابني|ابن|بناء|برمج|طور|اصنع|اعمل|جهز|سوي|صمم|تصميم).{0,120}(?:مشروع|مساحة|تطبيق|موقع|نظام|اداة|وحدة|ميزة|صفحة|لعبة))/iu.test(text);
+  const english = /(?:\b(?:new|standalone|independent|separate)\s+(?:project|workspace|app|application|website|site)\b|\b(?:create|build|develop|implement|generate|make|start|scaffold)\b.{0,120}\b(?:project|workspace|app|application|website|webpage|web\s+page|site|system|tool|module|feature|game|screen)\b|\b(?:project|workspace|app|application|website|webpage|web\s+page|site|system|tool|module|feature|game|screen)\b.{0,120}\b(?:create|build|develop|implement|generate|make|start|scaffold)\b)/iu;
+  const arabic = /(?:مشروع\s+(?:جديد|مستقل)|مساحة\s*(?:عمل|مشروع)\s*(?:جديدة|مستقلة)|مشروع\s+باسم|مساحة\s+مستقلة|(?:انشئ|انشاء|ابني|ابن|بناء|برمج|طور|اصنع|اعمل|جهز|سوي|صمم|تصميم).{0,120}(?:مشروع|مساحة|تطبيق|موقع|نظام|اداة|وحدة|ميزة|صفحة|لعبة))/iu;
+  return english.test(text) || arabic.test(text);
 }
 
 export function isToolAllowedForRequest(name, options = {}) {
