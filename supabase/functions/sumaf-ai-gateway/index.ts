@@ -691,7 +691,7 @@ async function handleGatewayRequest(req:Request,emit?:((event:Record<string,unkn
    const m=item as Record<string,unknown>;
    if(!["user","assistant"].includes(String(m.role)))return json(422,{ok:false,code:"MESSAGE_ROLE_OR_CONTENT_INVALID"});
    if(typeof m.content==="string"&&m.content.trim()&&m.content.length<=12000){messages.push({role:String(m.role),content:m.content});continue;}
-   if(m.role!=="user"||!Array.isArray(m.content)||m.content.length<2||m.content.length>5)return json(422,{ok:false,code:"MESSAGE_CONTENT_INVALID"});
+   if(m.role!=="user"||!Array.isArray(m.content)||m.content.length<1||m.content.length>5)return json(422,{ok:false,code:"MESSAGE_CONTENT_INVALID"});
    const parts:Array<Record<string,unknown>>=[];let textChars=0,imageCount=0;
    for(const part of m.content as unknown[]){
     if(!part||typeof part!=="object"||Array.isArray(part))return json(422,{ok:false,code:"INVALID_CONTENT_PART"});
@@ -710,7 +710,7 @@ async function handleGatewayRequest(req:Request,emit?:((event:Record<string,unkn
     }
     return json(422,{ok:false,code:"UNSUPPORTED_CONTENT_PART"});
    }
-   if(!textChars||!imageCount)return json(422,{ok:false,code:"TEXT_AND_IMAGE_REQUIRED"});
+   if(!textChars)return json(422,{ok:false,code:"MESSAGE_TEXT_REQUIRED"});
    messages.push({role:"user",content:parts});
   }
   const requestedProjectId=typeof body.project_id==="string"?body.project_id:"";
