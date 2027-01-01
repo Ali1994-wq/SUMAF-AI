@@ -426,3 +426,11 @@
 .trash-toolbar .secondary{flex:none;padding:8px 10px;font-size:10px}
 .trash-count{display:block;color:var(--muted,#91a0b5);font-size:10px;padding:0 2px 3px}
 .trash-entry .secondary:disabled{opacity:.55}
+
+/* Termux-backed Studio terminal */
+.terminal-runtime-online{margin-right:auto;display:flex;align-items:center;gap:5px;color:#8fd8a6;font-size:8px}
+.terminal-runtime-online i{width:6px;height:6px;border-radius:50%;background:#52c98a;box-shadow:0 0 7px #52c98a66}
+.terminal-approval{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border-top:1px solid #6b512b;background:#241d12;color:#e5c98d;font-size:10px}
+.terminal-approval button{display:flex;align-items:center;gap:6px;border:0;border-radius:5px;padding:7px 10px;background:#c9a45f;color:#172033;font-size:10px;font-weight:700}
+.terminal-approval button:disabled{opacity:.6}
+.live-preview-empty{display:grid;place-items:center;min-height:180px;padding:20px;text-align:center;color:#8ea3bd;background:#0a1422;font-size:11px;line-height:1.8}
