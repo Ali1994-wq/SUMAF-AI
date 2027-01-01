@@ -7,7 +7,7 @@ This worker runs on Android inside Termux and polls the SUMAF AI gateway over ou
 - Every local project task carries a server-validated `project_id`; the model never supplies an absolute filesystem root.
 - The worker materializes the project file snapshot into its fixed local directory: `workspaces/<project_id>/`.
 - Project file operations use relative paths only. Reads, lists, writes and directory creation use the non-approval `plan_diff` path. Delete and move are approval-gated.
-- Project commands use argv arrays, an executable allowlist, bounded output and timeouts. They never invoke a shell string. Every code/test/build/package command requires a server-side approved task lease.
+- Project commands use argv arrays, bounded output and timeouts. An explicitly approved `bash -lc` or `sh -lc` command can invoke the full command set installed in Termux. Every shell, code, test, build and package command requires a server-side approved task lease.
 - Changed files are returned with the completion payload and persisted to `sumaf_ai.project_files`; the database trigger refreshes the project file index.
 - The worker accepts the approval flag only from the Gateway claim response, which derives it from the database approval record. It ignores any approval value inside task input.
 
@@ -17,7 +17,7 @@ The executor rejects traversal, symlink escapes, credential/config paths, `.env`
 
 ## Security boundary
 
-This is a project-scoped workspace adapter, **not a hostile-code sandbox**. The worker process still runs as the Termux app user. Setting the command working directory, HOME and TMPDIR to the project workspace reduces accidental access, but a permitted program or project script can still access other files available to that Android app user. Code execution is approval-gated. Do not run untrusted project code unless you accept that boundary; strict isolation requires a separate OS user, container or VM with only the project directory mounted.
+This is a Termux execution adapter, **not a sandbox**. Approved shell commands run with the permissions of the Termux app user, use the normal Termux HOME and can access files available to that user, including shared storage when Android permissions allow it. The working directory starts in the project workspace, but shell commands can leave it. Every execution requires an explicit server-side approval. Do not approve untrusted commands. No Linux VM or separate sandbox is used.
 
 ## Local setup
 
