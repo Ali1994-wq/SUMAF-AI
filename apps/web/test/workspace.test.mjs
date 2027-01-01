@@ -112,6 +112,7 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(termuxWorker, /تثبيت الحزم/);
   assert.match(liveBuildStudio, /taskId\?:string\|null/);
   assert.match(liveBuildStudio, /build-activity-list/);
+  assert.match(liveBuildStudio, /live-build-auto-banner/);
   assert.match(styles, /studio-pane\.live-build-expanded/);
   assert.match(source, /importProjectFiles/);
   assert.ok(source.includes('jpg:"image/jpeg",jpeg:"image/jpeg",png:"image/png"'));
