@@ -1,0 +1,38 @@
+import { assertEquals } from "jsr:@std/assert";
+import { classifyRequestIntent, isAnalysisOnlyRequest } from "./agent-runtime.mjs";
+
+Deno.test("analysis-only Secure request stays in conversation mode even with pasted Vercel logs", () => {
+  const request = `أنشئ تطبيق Secure وفق المتطلبات التالية:
+1. خزنة معلومات مشفرة.
+2. تشفير AES-256-GCM.
+3. إدارة المستخدمين وتسجيل الدخول.
+4. مراسلات مشفرة بين المستخدمين.
+5. نظام بلاغات آمن.
+6. واجهة عربية RTL.
+
+ابدأ بتحليل المتطلبات وتحديد هيكل المشروع والتقنيات.
+لا تنفذ أي عمليات إنشاء أو تعديل بعد.
+
+نتيجة اختبار اتصال Vercel: نجح التحقق من قراءة تفاصيل المشروع.
+سجل التنفيذ الفعلي: web_search، search_project_context، integration_api_request.`;
+  assertEquals(isAnalysisOnlyRequest(request), true);
+  assertEquals(classifyRequestIntent(request), "conversation");
+});
+
+Deno.test("a verification report does not become a web research request", () => {
+  assertEquals(classifyRequestIntent("نتيجة اختبار اتصال Vercel: نجح التحقق من قراءة تفاصيل المشروع. web_search search_project_context GET /v9/projects"), "conversation");
+});
+
+Deno.test("explicit research commands still route to research", () => {
+  assertEquals(classifyRequestIntent("ابحث عن أحدث توصيات OWASP لتخزين كلمات المرور"), "research");
+  assertEquals(classifyRequestIntent("Search for current Argon2id guidance"), "research");
+});
+
+Deno.test("Arabic code review and remediation routes to engineering", () => {
+  assertEquals(classifyRequestIntent("قم بالفحص و عالج جميع المشاكل والأخطاء في الكود"), "code");
+  assertEquals(classifyRequestIntent("Review the project code and fix all errors"), "code");
+});
+
+Deno.test("analysis-only guard does not suppress a requested fix after review", () => {
+  assertEquals(isAnalysisOnlyRequest("راجع الكود دون تعديله، ثم أصلح زر تسجيل الدخول"), false);
+});
