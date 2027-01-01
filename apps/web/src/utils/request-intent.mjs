@@ -13,12 +13,12 @@ const normalize = (value) => String(value ?? "")
   .toLocaleLowerCase();
 
 const clauseSplit = /[.!?؟؛;،,\n]+|\b(?:but|however)\b|(?:لكن|بل)/i;
-const negationAtEnd = /(?:^|\s)(?:ولا|لا|لم|لن|دون|بدون|ممنوع|عدم|not|never|without|don't|dont|do\s+not)(?:\s+(?:اريد|تريد|تقوم\s+ب|ان))?\s*$/i;
+const negationAtEnd = /(?:^|\s)(?:ولا|لا|لم|لن|دون|بدون|ممنوع|عدم|not|never|without|don't|dont|do\s+not)(?:\s+(?:اريد|تريد|تقوم\s+ب|ان))?\s*(?:[تني]\s*)?$/i;
 
 function isNegatedBefore(text, actionIndex) {
   const prefix = text.slice(0, actionIndex);
   const recent = prefix.slice(Math.max(0, prefix.length - 48));
-  const coordinatedNegation = /(?:^|\\s)(?:do\\s+not|dont|don't|never|without|not)(?:\\s|$)/i.test(prefix);
+  const coordinatedNegation = /(?:^|\s)(?:do\s+not|dont|don't|never|without|not)(?:\s|$)/i.test(prefix);
   return negationAtEnd.test(recent) || coordinatedNegation;
 }
 
