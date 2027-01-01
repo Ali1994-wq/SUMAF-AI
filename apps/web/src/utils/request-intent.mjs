@@ -18,7 +18,8 @@ const negationAtEnd = /(?:^|\s)(?:ولا|لا|لم|لن|دون|بدون|ممنو
 function isNegatedBefore(text, actionIndex) {
   const prefix = text.slice(0, actionIndex);
   const recent = prefix.slice(Math.max(0, prefix.length - 48));
-  return negationAtEnd.test(recent);
+  const coordinatedNegation = /(?:^|\\s)(?:do\\s+not|dont|don't|never|without|not)(?:\\s|$)/i.test(prefix);
+  return negationAtEnd.test(recent) || coordinatedNegation;
 }
 
 export function detectCodeEditIntent(input) {
