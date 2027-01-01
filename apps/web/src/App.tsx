@@ -568,7 +568,7 @@ export default function App() {
       setTrashItems(items=>items.filter(x=>x.id!==item.id));
       if(item.kind==="project"){
         const latest=await loadProjects(client,workspaceId);setProjects(latest);
-        if(!projectId&&latest.length)setProjectId(latest[0].id);
+        if(!projectId&&latest[0]?.id)setProjectId(latest[0].id);
       }else{
         const restored=await client.schema("sumaf_ai").from("conversations").select("id,title,updated_at,is_pinned,is_locked,project_id").eq("id",item.id).eq("user_id",userId).single();
         if(restored.error)throw restored.error;
