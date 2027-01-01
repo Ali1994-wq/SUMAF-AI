@@ -51,7 +51,7 @@ export type InferenceStreamEvent =
   | { type: "status"; stage: string; phase?: string; message?: string }
   | { type: "token"; text: string }
   | { type: "tool_start"; tool_name: string; round: number }
-  | { type: "tool_result"; tool_name: string; status: string; latency_ms: number; round: number }
+  | { type: "tool_result"; tool_name: string; status: string; latency_ms: number; round: number; task_id?: string; project_id?: string; file_paths?: string[] }
   | { type: "done"; data: Partial<InferenceResponse>; reply: string }
   | { type: "error"; status?: number; error: any };
 
