@@ -26,6 +26,7 @@ Deno.test("a verification report does not become a web research request", () => 
 Deno.test("explicit research commands still route to research", () => {
   assertEquals(classifyRequestIntent("ابحث عن أحدث توصيات OWASP لتخزين كلمات المرور"), "research");
   assertEquals(classifyRequestIntent("Search for current Argon2id guidance"), "research");
+  assertEquals(classifyRequestIntent("Build a web application with login and reports"), "project");
 });
 
 Deno.test("Arabic code review and remediation routes to engineering", () => {
