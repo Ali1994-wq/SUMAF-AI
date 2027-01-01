@@ -16,7 +16,7 @@ MAX_TIMEOUT_SECONDS = 600
 BLOCKED_PARTS = {".git", ".ssh", ".aws", ".config", ".secrets", "secrets", "credentials", "node_modules"}
 BLOCKED_NAMES = {".env", ".env.local", ".env.production", ".npmrc", ".pypirc", ".netrc"}
 SECRET_SUFFIXES = {".pem", ".key", ".p12", ".pfx", ".jks", ".keystore"}
-EXECUTABLES = {"bash", "sh", "node", "npm", "npx", "pnpm", "yarn", "python", "python3", "pip", "pip3", "git", "pytest", "ruff", "tsc", "vite", "turbo"}
+EXECUTABLES = {"node", "npm", "npx", "pnpm", "yarn", "python", "python3", "pip", "pip3", "git", "pytest", "ruff", "tsc", "vite", "turbo"}
 GIT_READ = {"status", "diff", "log", "show", "branch", "rev-parse", "remote", "tag"}
 GIT_WRITE = {"add", "commit", "switch", "checkout", "restore", "reset", "merge", "rebase", "cherry-pick", "tag"}
 GIT_NETWORK = {"fetch", "pull", "push", "clone", "ls-remote"}
@@ -123,16 +123,9 @@ def run_project_command(project_root: str, argv: list[str], *, cwd: str = ".",
     executable = Path(argv[0]).name
     if argv[0] != executable or executable not in EXECUTABLES:
         raise ExecutorError("EXECUTABLE_NOT_ALLOWLISTED")
-    # Approved shell commands intentionally run with the Termux app user's full permissions.
-    # This is not a sandbox and can access files outside the project workspace.
-    shell_command = executable in {"bash", "sh"}
-    if shell_command:
-        if len(argv) < 3 or argv[1] not in {"-lc", "-c"}:
-            raise ExecutorError("SHELL_COMMAND_FORMAT_INVALID")
-    else:
-        for arg in argv[1:]:
-            if arg.startswith("/") or re.match(r"^[A-Za-z]:[\\/]", arg) or ".." in Path(arg).parts:
-                raise ExecutorError("COMMAND_ARGUMENT_OUTSIDE_PROJECT")
+    for arg in argv[1:]:
+        if arg.startswith("/") or re.match(r"^[A-Za-z]:[\\/]", arg) or ".." in Path(arg).parts:
+            raise ExecutorError("COMMAND_ARGUMENT_OUTSIDE_PROJECT")
     working = root if cwd == "." else _safe_relative_path(root, cwd)
     if not working.exists() or not working.is_dir():
         raise ExecutorError("WORKING_DIRECTORY_NOT_FOUND")
@@ -151,7 +144,7 @@ def run_project_command(project_root: str, argv: list[str], *, cwd: str = ".",
         # Package-manager actions can run lifecycle scripts and access the network.
         if not approval_granted:
             raise ExecutorError("APPROVAL_REQUIRED")
-    elif executable in {"node", "python", "python3", "pytest", "ruff", "tsc", "vite", "turbo", "bash", "sh"}:
+    elif executable in {"node", "python", "python3", "pytest", "ruff", "tsc", "vite", "turbo"}:
         if not approval_granted:
             raise ExecutorError("APPROVAL_REQUIRED")
     project_tmp = root / ".tmp"
@@ -166,7 +159,7 @@ def run_project_command(project_root: str, argv: list[str], *, cwd: str = ".",
     safe_env["COREPACK_HOME"] = os.environ.get(
         "COREPACK_HOME", str(Path.home() / ".cache" / "node" / "corepack")
     )
-    safe_env.update({"HOME": os.path.expanduser("~"), "TMPDIR": str(project_tmp),
+    safe_env.update({"HOME": str(root), "TMPDIR": str(project_tmp),
                      "npm_config_cache": str(project_cache / "npm")})
     try:
         if on_output is None:
