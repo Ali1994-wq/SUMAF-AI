@@ -29,6 +29,13 @@ Deno.test("explicit research commands still route to research", () => {
   assertEquals(classifyRequestIntent("Build a web application with login and reports"), "project");
 });
 
+Deno.test("Arabic and English application and web-page build requests route to the project agent", () => {
+  assertEquals(classifyRequestIntent("اعمل نظام لإدارة المستخدمين"), "project");
+  assertEquals(classifyRequestIntent("أنشئ صفحة ويب عربية"), "project");
+  assertEquals(classifyRequestIntent("Create a web page with a dashboard"), "project");
+  assertEquals(classifyRequestIntent("Build a mobile app"), "project");
+});
+
 Deno.test("Arabic code review and remediation routes to engineering", () => {
   assertEquals(classifyRequestIntent("قم بالفحص و عالج جميع المشاكل والأخطاء في الكود"), "code");
   assertEquals(classifyRequestIntent("Review the project code and fix all errors"), "code");
