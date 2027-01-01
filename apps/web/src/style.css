@@ -448,3 +448,32 @@
 .live-preview-empty{display:grid;place-items:center;min-height:180px;padding:20px;text-align:center;color:#8ea3bd;background:#0a1422;font-size:11px;line-height:1.8}
 
 .terminal-approval{flex:0 0 auto}
+
+
+/* Mobile build monitor: expand the existing Studio into a full-screen live workbench. */
+@media(max-width:760px){
+  .studio-pane.live-build-expanded{
+    position:fixed;inset:calc(env(safe-area-inset-top) + 7px) 7px calc(env(safe-area-inset-bottom) + 7px);
+    z-index:1200;min-height:0!important;display:flex;flex-direction:column;
+    border:1px solid #536781;border-radius:13px;overflow:hidden;
+    box-shadow:0 18px 70px #000c;background:#0b1422;
+  }
+  .studio-pane.live-build-expanded .studio-content{flex:1;min-height:0;overflow:auto}
+  .studio-pane.live-build-expanded .live-build-studio{min-height:100%;overflow:auto}
+  .studio-collapse{display:inline-flex;align-items:center;justify-content:center;gap:4px;height:27px;padding:0 8px;border:1px solid #7c5c43;border-radius:6px;background:#30251f;color:#f1d0a6;font-size:9px;white-space:nowrap}
+}
+.build-activity-list{display:grid;gap:5px;max-height:175px;overflow:auto;margin:0 0 10px;padding:7px;border:1px solid #263b55;border-radius:8px;background:#0b1727}
+.build-activity-item{display:flex;align-items:flex-start;gap:7px;padding:5px 2px;color:#8da2bd;font-size:9px;line-height:1.5}
+.build-activity-item>span{width:15px;flex:0 0 15px;text-align:center;color:#8da2bd}
+.build-activity-item.running>span{color:#7dd3fc}
+.build-activity-item.completed>span{color:#65dba5}
+.build-activity-item.failed>span{color:#ff8797}
+.build-activity-item>div{min-width:0;flex:1}
+.build-activity-item b{display:block;color:#d4dfed;font-size:9px;font-weight:650}
+.build-activity-item small{display:block;margin-top:2px;color:#7f93ae;font:8px 'DM Mono',monospace;overflow-wrap:anywhere}
+.build-activity-live{margin:0 0 10px;padding:8px;border:1px solid #2c415b;border-radius:8px;background:#0a1422;color:#b9cbe0;font:8px/1.6 'DM Mono',monospace;direction:ltr;text-align:left;overflow-wrap:anywhere}
+.build-activity-live>small{display:block;margin-bottom:5px;color:#d8b979;font:9px system-ui,sans-serif;direction:rtl;text-align:right}
+.build-activity-live>div{white-space:pre-wrap;overflow-wrap:anywhere}
+.build-activity-live>div span{color:#7f94b1}
+.build-activity-live>div.stderr{color:#ff9baa}
+@media(min-width:761px){.studio-collapse{display:none}}
