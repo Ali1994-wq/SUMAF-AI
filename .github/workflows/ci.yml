@@ -452,6 +452,57 @@ jobs:
           psql -h localhost -U postgres -d sumaf_ai_ui_test -v ON_ERROR_STOP=1 -f supabase/migrations/20270101130500_sumaf_ai_termux_direct_execution_response.sql
           psql -h localhost -U postgres -d sumaf_ai_ui_test -v ON_ERROR_STOP=1 -f supabase/migrations/20270101163000_sumaf_ai_fix_integration_secret_role_claim.sql
           psql -h localhost -U postgres -d sumaf_ai_ui_test -v ON_ERROR_STOP=1 <<'SQL'
+          do $$
+          begin
+            if not exists (select 1 from information_schema.columns where table_schema='sumaf_ai' and table_name='conversations' and column_name='is_pinned') then
+              raise exception 'conversation pin migration missing';
+            end if;
+            if not exists (select 1 from information_schema.columns where table_schema='sumaf_ai' and table_name='conversations' and column_name='is_locked') then
+              raise exception 'conversation lock migration missing';
+            end if;
+            if not exists (select 1 from information_schema.tables where table_schema='sumaf_ai' and table_name='user_preferences') then
+              raise exception 'user preferences migration missing';
+            end if;
+            if not exists (select 1 from information_schema.tables where table_schema='sumaf_ai' and table_name='integration_connections') then
+              raise exception 'integration connections migration missing';
+            end if;
+            if not exists (select 1 from information_schema.tables where table_schema='sumaf_ai' and table_name='build_events') then
+              raise exception 'live build events migration missing';
+            end if;
+            if not exists (select 1 from information_schema.tables where table_schema='sumaf_ai' and table_name='build_artifacts') then
+              raise exception 'live build artifacts migration missing';
+            end if;
+            if not exists (select 1 from storage.buckets where id='sumaf-build-artifacts' and public=false) then
+              raise exception 'private build artifact bucket missing';
+            end if;
+            if not exists (select 1 from pg_constraint where conrelid='sumaf_ai.tasks'::regclass and conname='tasks_execution_mode_check' and pg_get_constraintdef(oid) like '%termux_direct%') then
+              raise exception 'termux direct execution mode missing';
+            end if;
+            if position('termux_direct' in pg_get_functiondef('sumaf_ai.create_task_request(uuid,uuid,uuid,text,text,text,jsonb)'::regprocedure))=0 then
+              raise exception 'task creation does not support termux direct mode';
+            end if;
+            if position('termux_direct' in pg_get_functiondef('sumaf_ai.claim_worker_task(uuid,uuid,text)'::regprocedure))=0 then
+              raise exception 'worker claim does not support termux direct mode';
+            end if;
+            if exists (select 1 from sumaf_ai.command_allowlist where command_pattern='project_command' and network_required=true) then
+              raise exception 'Termux project commands are still blocked by the network approval gate';
+            end if;
+          end $$;
+          SQL
+      - name: Exercise project RAG indexing and MCP permission defaults
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d sumaf_ai_ui_test -v ON_ERROR_STOP=1 <<'SQL'
+          insert into auth.users(id) values ('00000000-0000-4000-8000-000000000001');
+          insert into sumaf_ai.workspaces(id) values ('00000000-0000-4000-8000-000000000002');
+          insert into sumaf_ai.projects(id) values ('00000000-0000-4000-8000-000000000003');
+          insert into vault.secrets(id) values ('00000000-0000-4000-8000-000000000005');
+          insert into sumaf_ai.integration_connections(workspace_id,user_id,provider,status,secret_id)
+          values ('00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000001','supabase','connected','00000000-0000-4000-8000-000000000005');
+          begin;
+          select set_config('request.jwt.claim.role','',true);
+          select set_config('request.jwt.claims','{"role":"service_role"}',true);
           select 1 / (sumaf_ai.read_integration_secret(
             '00000000-0000-4000-8000-000000000002',
             '00000000-0000-4000-8000-000000000001',
