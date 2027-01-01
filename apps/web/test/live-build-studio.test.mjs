@@ -29,3 +29,29 @@ test('private build artifact schema scopes event and artifact reads to the owner
   assert.match(migration, /create policy build_artifacts_read_own[\s\S]*user_id = \(select auth\.uid\(\)\)/);
   assert.match(migration, /values \('sumaf-build-artifacts','sumaf-build-artifacts',false/);
 });
+test('Studio Terminal dispatches real project commands to the Termux worker with approval', async () => {
+  const app = await read('../src/App.tsx');
+  assert.match(app, /gateway<any>\("\/tasks"/);
+  assert.match(app, /task_type:"project_command"/);
+  assert.match(app, /argv:\["bash","-lc",raw\]/);
+  assert.match(app, /approveTerminalTask/);
+  assert.match(app, /from\("build_events"\)/);
+  assert.doesNotMatch(app, /Linux Sandbox غير متصل/);
+  assert.match(app, /Termux Worker/);
+});
+
+test('Live preview uses only the running Termux server URL, never saved srcDoc fallback', async () => {
+  const component = await read('../src/components/LiveBuildStudio.tsx');
+  const gateway = await read('../../../supabase/functions/sumaf-ai-gateway/index.ts');
+  assert.match(component, /src=\{previewUrl\}/);
+  assert.doesNotMatch(component, /srcDoc=\{previewUrl/);
+  assert.match(gateway, /preview_task===true\?\{preview_task:true\}/);
+});
+
+test('Termux worker logs idle claims and identifies the failing request phase', async () => {
+  const worker = await read('../../../apps/termux-worker/worker.py');
+  assert.match(worker, /claim_idle worker=/);
+  assert.match(worker, /task_claimed task=/);
+  assert.match(worker, /loop_error phase=/);
+  assert.match(worker, /http_error phase=/);
+});
