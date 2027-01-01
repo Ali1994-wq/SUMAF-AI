@@ -5,11 +5,11 @@ import { gateway } from "../lib/api";
 type BuildTask = { id:string; title:string; status:string; result:any; escalation_reason?:string|null; created_at:string; updated_at:string };
 type BuildEvent = { id:number; sequence:number; channel:string; message:string; created_at:string };
 type Props = { client:any; token:string; workspaceId:string; projectId:string; previewDocument:string };
-const COMMANDS:Record<string,string[]>={"pnpm install":["pnpm","install"],"npm install":["npm","install"],"pnpm run build":["pnpm","run","build"],"npm run build":["npm","run","build"],"pnpm test":["pnpm","test"],"npm test":["npm","test"]};
+const DEFAULT_COMMAND="pnpm run build";
 const STAGES=["استلام أمر البناء","تشغيل الأمر على Termux","فحص وتجميع الملفات","إنتاج حزمة التنزيل"];
 
 export default function LiveBuildStudio({client,token,workspaceId,projectId,previewDocument}:Props){
- const [command,setCommand]=useState("pnpm run build");
+ const [command,setCommand]=useState(DEFAULT_COMMAND);
  const [task,setTask]=useState<BuildTask|null>(null);
  const [events,setEvents]=useState<BuildEvent[]>([]);
  const [busy,setBusy]=useState(false);
@@ -48,7 +48,7 @@ export default function LiveBuildStudio({client,token,workspaceId,projectId,prev
   if(!token||!workspaceId||!projectId){setNotice("اختر مشروعاً وسجّل الدخول أولاً.");return;}
   setBusy(true);setNotice("");setEvents([]);setArtifact(null);setTask(null);setApprovalId(null);setStartedAt(Date.now());
   try{
-   const created=await gateway<any>("/tasks",token,{method:"POST",body:JSON.stringify({title:"بناء المشروع عبر Termux: "+command,task_type:"project_command",project_id:projectId,input_context:{argv:COMMANDS[command],cwd:".",timeout_seconds:540}})});
+   const created=await gateway<any>("/tasks",token,{method:"POST",body:JSON.stringify({title:"بناء المشروع عبر Termux: "+command,task_type:"project_command",project_id:projectId,input_context:{argv:["bash","-lc",command.trim()],cwd:".",timeout_seconds:540}})});
    const next=(created.task||created) as BuildTask;
    if(!next?.id)throw new Error("لم يرجع الخادم رقم مهمة البناء.");
    let pendingApprovalId=typeof created.approval?.id==="string"?created.approval.id:null;
@@ -77,7 +77,7 @@ export default function LiveBuildStudio({client,token,workspaceId,projectId,prev
  const running=task?.status==="running",awaitingApproval=["queued","awaiting_approval"].includes(task?.status||"")&&!!approvalId,done=task?.status==="completed",failed=["failed","escalated","cancelled"].includes(task?.status||"");
  return <div className="live-build-studio" dir="rtl">
   <div className="live-build-head"><div><small>SUMAF AI · TERMUX EXECUTION</small><h3><Activity size={17}/> مراقبة البناء المباشر</h3><p>تنفيذ حقيقي على الهاتف مع سجل الأحداث وملف قابل للتنزيل.</p></div><span className={running?"live-status running":done?"live-status success":failed?"live-status failed":"live-status idle"}>{running?"قيد التنفيذ":done?"اكتمل البناء":failed?"فشل التنفيذ":awaitingApproval?"بانتظار الموافقة":task?.status==="awaiting_approval"?"مطلوب اعتماد":"جاهز"}</span></div>
-  <div className="live-build-controls"><label>أمر البناء<select value={command} onChange={e=>setCommand(e.target.value)} disabled={busy||running}>{Object.keys(COMMANDS).map(value=><option key={value}>{value}</option>)}</select></label><button className="live-build-start" onClick={()=>void startBuild()} disabled={busy||running||!projectId}><Play size={14}/>{busy?"جارٍ الإرسال…":"بدء البناء على Termux"}</button><button className="live-build-refresh" onClick={()=>void refresh()} disabled={!task||busy}><RefreshCw size={14}/></button></div>
+  <div className="live-build-controls"><label>أمر Termux الكامل<input value={command} onChange={e=>setCommand(e.target.value)} disabled={busy||running} placeholder="مثال: pnpm install && pnpm run build"/></label><button className="live-build-start" onClick={()=>void startBuild()} disabled={busy||running||!projectId||!command.trim()}><Play size={14}/>{busy?"جارٍ الإرسال…":"بدء البناء على Termux"}</button><button className="live-build-refresh" onClick={()=>void refresh()} disabled={!task||busy}><RefreshCw size={14}/></button></div>
   <div className="live-build-grid">
    <section className="live-device-card"><div className="live-card-title"><MonitorSmartphone size={15}/> شاشة الجهاز اللوحي <span>Responsive Preview</span></div><div className="live-tablet-frame"><div className="live-tablet-camera"/><div className="live-tablet-screen"><div className="live-tablet-top"><span>SUMAF BUILD DEVICE</span><span>{running?"LIVE":done?"READY":"PREVIEW"}</span></div><iframe title="معاينة شاشة الجهاز اللوحي" srcDoc={previewDocument} sandbox="allow-scripts"/><div className="live-tablet-bottom"><i/><span>معاينة المشروع</span><i/></div></div></div><div className="live-device-caption">المعاينة تعرض محتوى المشروع الحالي. بث التطبيق المبني كخادم حي يتطلب تشغيل خادم تطوير مستقل.</div></section>
    <section className="live-progress-card"><div className="live-card-title"><Activity size={15}/> مراحل التنفيذ</div>{STAGES.map((stage,index)=>{const complete=index===0?!!task:index===1?!!(running||done):index===2?done&&Number.isFinite(Number(task?.result?.synced_file_changes)):!!artifact;const active=index===1&&running||index===3&&done&&!artifact;const label=complete?"اكتملت":active?"تعمل الآن":index===3&&done?"لم تتوفر حزمة": "بانتظار المرحلة";return <div className="live-stage" key={stage}><span className={complete?"stage-icon complete":active?"stage-icon active":"stage-icon"}>{complete?<CheckCircle2 size={15}/>:active?<Loader2 size={15} className="spin"/>:<Clock3 size={15}/>}</span><div><b>{stage}</b><small>{label}</small></div></div>;})}<div className="live-metrics"><div><small>الأحداث</small><b>{events.length}</b></div><div><small>التحذيرات</small><b>{events.filter(e=>e.channel==="stderr").length}</b></div><div><small>الملفات المتزامنة</small><b>{Number(task?.result?.synced_file_changes||0)}</b></div></div>{startedAt&&<small className="live-duration">بدأت: {new Date(startedAt).toLocaleTimeString("ar")}</small>}</section>
