@@ -448,3 +448,5 @@
 .live-preview-empty{display:grid;place-items:center;min-height:180px;padding:20px;text-align:center;color:#8ea3bd;background:#0a1422;font-size:11px;line-height:1.8}
 
 .terminal-approval{flex:0 0 auto}
+
+.live-build-controls .live-preview-port{flex:0 0 100px}

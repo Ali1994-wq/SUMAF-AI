@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 
 const read = (path) => readFile(new URL(path, import.meta.url), 'utf8');
 
-test('Live Build Studio queues approved project commands and renders persisted events', async () => {
+test('Live Build Studio queues direct Termux project commands and renders persisted events', async () => {
   const [component, app, gateway] = await Promise.all([
     read('../src/components/LiveBuildStudio.tsx'),
     read('../src/App.tsx'),
@@ -14,7 +14,8 @@ test('Live Build Studio queues approved project commands and renders persisted e
   assert.match(component, /task_type:"project_command"/);
   assert.match(component, /from\("build_events"\)/);
   assert.match(component, /setInterval\(\(\)=>void tick\(\),1200\)/);
-  assert.match(component, /موافقة وبدء البناء/);
+  assert.match(component, /دون موافقة إضافية من SUMAF AI/);
+  assert.doesNotMatch(component, /approveBuild|approvalId/);
   assert.match(component, /ArrowDownToLine/);
   assert.match(gateway, /route==="events"\|\|route==="artifact"/);
   assert.match(gateway, /TASK_LEASE_INVALID_OR_EXPIRED/);
@@ -29,12 +30,13 @@ test('private build artifact schema scopes event and artifact reads to the owner
   assert.match(migration, /create policy build_artifacts_read_own[\s\S]*user_id = \(select auth\.uid\(\)\)/);
   assert.match(migration, /values \('sumaf-build-artifacts','sumaf-build-artifacts',false/);
 });
-test('Studio Terminal dispatches real project commands to the Termux worker with approval', async () => {
+test('Studio Terminal dispatches real project commands directly to the Termux worker', async () => {
   const app = await read('../src/App.tsx');
   assert.match(app, /gateway<any>\("\/tasks"/);
   assert.match(app, /task_type:"project_command"/);
   assert.match(app, /argv:\["bash","-lc",raw\]/);
-  assert.match(app, /approveTerminalTask/);
+  assert.match(app, /دون موافقة إضافية من SUMAF/);
+  assert.doesNotMatch(app, /const pendingApproval=await client\.schema/);
   assert.match(app, /from\("build_events"\)/);
   assert.doesNotMatch(app, /Linux Sandbox غير متصل/);
   assert.match(app, /Termux Worker/);
@@ -68,4 +70,16 @@ test('Termux Studio explains missing auth, workspace and project context separat
   assert.match(app, /<b>Termux Studio<\/b>/);
   assert.match(app, /project_id:activeProjectId/);
   assert.match(app, /activeProjectId=projects\.find/);
+});
+
+
+test('Live Preview uses the configured port and authenticated direct Termux tunnel', async () => {
+  const component = await read('../src/components/LiveBuildStudio.tsx');
+  const gateway = await read('../../../supabase/functions/sumaf-ai-gateway/index.ts');
+  assert.match(component, /previewPort/);
+  assert.match(component, /localhost\.run/);
+  assert.match(component, /SUMAF_PREVIEW_URL/);
+  assert.match(component, /kill -TERM --/);
+  assert.match(gateway, /project_command:\"termux_direct\"/);
+  assert.match(gateway, /preview_task===true/);
 });

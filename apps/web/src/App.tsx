@@ -182,7 +182,7 @@ export default function App() {
   const [lastInference,setLastInference] = useState<InferenceResponse|null>(null); const defaultPreferences={theme:"dark",compactMode:false,enterToSend:true,saveHistory:true,notifications:false,reduceMotion:false,personality:{style:"ودود ومهني",warmth:"متوازن",enthusiasm:"متوازن",formatting:"منظم",emojiInstructions:"قليل جداً"},personalProfile:{displayName:"صاحب النظام",role:"مؤسس وصاحب فكرة SUMAF AI",context:""},memory:{enabled:true,longTermContext:""}}; const [preferences,setPreferences]=useState(defaultPreferences); const [preferencesBusy,setPreferencesBusy]=useState(false); const [settingsLoaded,setSettingsLoaded]=useState(false); const [settingsLoadError,setSettingsLoadError]=useState(""); const [authNotice,setAuthNotice]=useState(""); const settingsRequestRef=useRef(0); const [newPassword,setNewPassword]=useState(""); const [newEmail,setNewEmail]=useState(""); const [settingsMessage,setSettingsMessage]=useState("");
   const [studioView,setStudioView] = useState<"editor"|"preview"|"build">("editor");
   const [studioRequest,setStudioRequest]=useState(""); const [studioRequestBusy,setStudioRequestBusy]=useState(false);
-  const [terminalInput,setTerminalInput] = useState(""); const [terminalLines,setTerminalLines] = useState<string[]>(["SUMAF AI · Termux Studio","المحرك: Termux Worker على الهاتف · مساحة عمل مستقلة لكل مشروع","اكتب help لعرض الأوامر. كل أمر نظام يحتاج موافقة قبل التنفيذ."]); const [terminalBusy,setTerminalBusy] = useState(false); const [terminalTaskId,setTerminalTaskId]=useState<string|null>(null); const [terminalTaskStatus,setTerminalTaskStatus]=useState(""); const [terminalApprovalId,setTerminalApprovalId]=useState<string|null>(null); const [terminalApprovalBusy,setTerminalApprovalBusy]=useState(false); const [terminalWorkerStatus,setTerminalWorkerStatus]=useState<"online"|"offline"|"unknown">("unknown");
+  const [terminalInput,setTerminalInput] = useState(""); const [terminalLines,setTerminalLines] = useState<string[]>(["SUMAF AI · Termux Studio","المحرك: Termux Worker على الهاتف · مساحة عمل مستقلة لكل مشروع","اكتب help لعرض الأوامر. أوامر Termux تُنفذ مباشرة دون موافقة إضافية من SUMAF AI."]); const [terminalBusy,setTerminalBusy] = useState(false); const [terminalTaskId,setTerminalTaskId]=useState<string|null>(null); const [terminalTaskStatus,setTerminalTaskStatus]=useState(""); const [terminalWorkerStatus,setTerminalWorkerStatus]=useState<"online"|"offline"|"unknown">("unknown");
   const client=supabase; const token=session?.access_token as string|undefined; const userId=session?.user?.id as string|undefined;
   useEffect(()=>{
     if(!client||!workspaceId)return;
@@ -306,10 +306,10 @@ export default function App() {
     const raw=terminalInput.trim();
     if(!raw||terminalBusy)return;
     setTerminalInput("");
-    const append=(line:string)=>setTerminalLines(current=>[...current,"$ "+raw,line].slice(-300));
+    const append=(line:string)=>setTerminalLines(current=>[...current,line].slice(-300));
     if(raw==="clear"){setTerminalLines([]);return;}
     if(raw==="help"){
-      append("أوامر Termux متاحة داخل مجلد المشروع: pwd, ls, cat, mkdir, touch, git, node, npm, pnpm, python وغيرها.\nكل أمر يرسل إلى Termux Worker ويتطلب موافقة صريحة قبل التنفيذ. استخدم Ctrl+C من جلسة Termux لإيقاف عملية طويلة.");
+      append("أوامر Termux وShell كاملة: الملفات، Git، Node، Python، تثبيت الحزم، البناء، الشبكة والتشغيل. تُرسل مباشرة إلى Termux دون موافقة إضافية من SUMAF AI.");
       return;
     }
     const activeWorkspaceId=workspaceId||workspaces[0]?.id||"";
@@ -320,48 +320,20 @@ export default function App() {
     if(!workspaceId)setWorkspaceId(activeWorkspaceId);
     if(!projectId)setProjectId(activeProjectId);
     if(raw.length>4000){append("الأمر أطول من الحد المسموح (4000 حرف).");return;}
-    setTerminalBusy(true);
-    setTerminalApprovalId(null);
-    setTerminalTaskId(null);
-    setTerminalTaskStatus("submitting");
-    append("إرسال الأمر إلى طابور Termux Worker…");
+    setTerminalBusy(true);setTerminalTaskId(null);setTerminalTaskStatus("submitting");
+    append("$ "+raw);append("إرسال الأمر مباشرة إلى Termux Worker…");
     try{
       const created=await gateway<any>("/tasks",token,{method:"POST",body:JSON.stringify({
-        title:"Terminal · "+raw.slice(0,160),
-        task_type:"project_command",
-        project_id:activeProjectId,
+        title:"Termux · "+raw.slice(0,160),task_type:"project_command",project_id:activeProjectId,
         input_context:{argv:["bash","-lc",raw],cwd:".",timeout_seconds:600}
       })});
       const next=(created.task||created) as {id?:string;status?:string};
       if(!next?.id)throw new Error("لم يرجع Gateway رقم المهمة.");
-      let pendingApprovalId=typeof created.approval?.id==="string"?created.approval.id:null;
-      if(!pendingApprovalId){
-        const pending=await client.schema("sumaf_ai").from("approvals").select("id").eq("task_id",next.id).eq("decision","pending").maybeSingle();
-        if(pending.error)throw pending.error;
-        pendingApprovalId=pending.data?.id||null;
-      }
-      setTerminalTaskId(next.id);
-      setTerminalTaskStatus(next.status||"queued");
-      setTerminalApprovalId(pendingApprovalId);
-      append(pendingApprovalId?"تم إنشاء المهمة. اعتمد الأمر لبدء تنفيذه على Termux.":"تم إدراج المهمة في الطابور؛ ينتظر العامل استلامها.");
-    }catch(error:any){
-      setTerminalTaskStatus("failed");
-      append("تعذر إرسال الأمر: "+(error.message||"خطأ غير معروف"));
-    }finally{setTerminalBusy(false);}
+      setTerminalTaskId(next.id);setTerminalTaskStatus(next.status||"queued");
+      append("تم إدراج المهمة للتنفيذ المباشر على Termux. لا يلزم اعتماد إضافي.");
+    }catch(error:any){setTerminalTaskStatus("failed");append("تعذر إرسال الأمر: "+(error.message||"خطأ غير معروف"));}
+    finally{setTerminalBusy(false);}
   }
-  async function approveTerminalTask(){
-    if(!terminalApprovalId||!token||terminalApprovalBusy)return;
-    setTerminalApprovalBusy(true);
-    try{
-      await gateway("/approvals/"+encodeURIComponent(terminalApprovalId)+"/decision",token,{method:"POST",body:JSON.stringify({decision:"approved"})});
-      setTerminalApprovalId(null);
-      setTerminalTaskStatus("queued");
-      setTerminalLines(current=>[...current,"تم اعتماد الأمر. ينتظر الآن Termux Worker استلام المهمة."]);
-    }catch(error:any){
-      setTerminalLines(current=>[...current,"تعذر اعتماد المهمة: "+(error.message||"خطأ غير معروف")]);
-    }finally{setTerminalApprovalBusy(false);}
-  }
-
   async function selectChatAttachments(e:ChangeEvent<HTMLInputElement>){
     const picked=Array.from(e.target.files||[]);e.target.value="";if(!picked.length)return;setMediaPickerOpen(false);
     if(pendingAttachments.length+picked.length>10){setError("يمكن إرفاق 10 ملفات كحد أقصى في الرسالة الواحدة.");return;}
@@ -1041,7 +1013,6 @@ export default function App() {
           <div className="terminal-toolbar"><div><TerminalSquare size={15}/><b>Termux Studio</b><span className="terminal-mode">Android Runtime</span><select aria-label="مشروع Termux Studio" value={projectId} onChange={e=>setProjectId(e.target.value)} disabled={!projects.length||workspacesLoading}><option value="">{workspacesLoading?"جارٍ تحميل المشاريع":"اختر المشروع"}</option>{projects.filter(project=>project.workspace_id===workspaceId).map(project=><option key={project.id} value={project.id}>{project.name}</option>)}</select></div><span className={terminalWorkerStatus==="online"?"terminal-runtime-online":"terminal-runtime-offline"}><i/>{terminalWorkerStatus==="online"?"Worker متصل":terminalWorkerStatus==="offline"?"Worker غير متصل":"حالة العامل غير مؤكدة"}{terminalTaskStatus==="running"?" · ينفذ الآن":terminalTaskStatus==="queued"?" · في الطابور":terminalTaskStatus==="completed"?" · اكتملت المهمة":terminalTaskStatus==="failed"?" · فشل التنفيذ":""}</span><button className="icon-button tiny" title="مسح السجل الظاهر" onClick={()=>setTerminalLines([])}><Trash2 size={13}/></button></div>
           <div className="termux-studio-summary" aria-label="حالة بيئة Termux"><span><i className={terminalWorkerStatus==="online"?"is-online":terminalWorkerStatus==="offline"?"is-offline":"is-unknown"}/><b>اتصال الهاتف</b>{terminalWorkerStatus==="online"?"نشط":terminalWorkerStatus==="offline"?"منقطع":"غير مؤكد"}</span><span><Activity size={13}/><b>المهمة</b>{terminalTaskStatus||"لا توجد مهمة"}</span><span><Folder size={13}/><b>المشروع</b>{projects.find(project=>project.id===projectId)?.name||"لم يُحدد مشروع"}</span><small>راقب السجلات هنا دون فتح تطبيق Termux. يجب أن تبقى خدمة العامل فعالة على الهاتف.</small></div>
           <div className="terminal-output" aria-live="polite">{terminalLines.map((line,index)=><pre key={index}>{line}</pre>)}{terminalBusy&&<pre>جارٍ إرسال الأمر إلى Termux Worker…</pre>}</div>
-          {terminalApprovalId&&<div className="terminal-approval"><span>هذا الأمر يحتاج موافقتك قبل تشغيله على الهاتف.</span><button type="button" onClick={()=>void approveTerminalTask()} disabled={terminalApprovalBusy}><CheckCircle2 size={14}/>{terminalApprovalBusy?"جارٍ الاعتماد…":"اعتماد وتنفيذ على Termux"}</button></div>}
           <form className="terminal-input-row" onSubmit={runTerminalCommand}><span>›</span><input value={terminalInput} onChange={e=>setTerminalInput(e.target.value)} placeholder="أدخل أمر Termux داخل مجلد المشروع…" aria-label="أمر Termux" disabled={terminalBusy}/><button type="submit" disabled={terminalBusy||!terminalInput.trim()}><span>إرسال</span></button></form>
         </section>
       </div>
@@ -1063,4 +1034,3 @@ export default function App() {
     <LocalVideoStudio open={videoOpen} onClose={()=>setVideoOpen(false)} token={session?.access_token||""} workspaceId={workspaceId}/>
     {megaMessage&&<div className="mega-status-banner"><CloudUpload size={15}/><span>{megaMessage}</span><button onClick={()=>setMegaMessage("")}>×</button></div>}
   </main>;
-}

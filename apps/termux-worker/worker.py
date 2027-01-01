@@ -173,26 +173,6 @@ def _safe_sync_path(path):
     return path
 
 
-def clean_untracked_project_files(root, tracked_paths):
-    for current, dirs, filenames in os.walk(root, topdown=True, followlinks=False):
-        dirs[:] = [d for d in dirs if d.lower() not in IGNORED_SYNC_DIRS
-                   and not os.path.islink(os.path.join(current, d))]
-        for filename in filenames:
-            full = os.path.join(current, filename)
-            if os.path.islink(full) or filename.lower() in IGNORED_SYNC_NAMES:
-                continue
-            path = os.path.relpath(full, root).replace(os.sep, "/")
-            try:
-                _safe_sync_path(path)
-            except ExecutorError:
-                continue
-            if path not in tracked_paths:
-                try:
-                    os.remove(full)
-                except OSError:
-                    raise ExecutorError("UNTRACKED_PROJECT_FILE_CLEANUP_FAILED")
-
-
 def materialize_project_snapshot(root, files):
     if not isinstance(files, list) or len(files) > MAX_SYNC_FILES:
         raise ExecutorError("PROJECT_SNAPSHOT_LIMIT_EXCEEDED")
@@ -210,7 +190,6 @@ def materialize_project_snapshot(root, files):
         if size > 1_000_000 or total > MAX_SYNC_BYTES:
             raise ExecutorError("PROJECT_SNAPSHOT_LIMIT_EXCEEDED")
         validated.append((path, content))
-    clean_untracked_project_files(root, {path for path, _ in validated})
     snapshot = {}
     for path, content in validated:
         workspace_operation(str(root), "write", path, content=content)
@@ -355,7 +334,7 @@ def process_task(claim):
             exit_code=int(result.get("exit_code",0 if status=="completed" else 1))
             tests={"project_snapshot":"loaded","file_sync":"pending","files_changed":len(file_changes)}
             metadata.update({"executor":"sumaf-termux-project-executor","project_id":task.get("project_id")})
-            if key == "project_command" and status == "completed" and not bool((task.get("input_context") or {}).get("preview_task")):
+            if key == "project_command" and status == "completed" and not bool((task.get("input_context") or {}).get("preview_task")) and not bool((task.get("input_context") or {}).get("preview")) and (task.get("input_context") or {}).get("preview_action") != "stop":
                 try:
                     root=project_workspace(task.get("project_id"))
                     artifact,artifact_files=create_build_archive(root)
@@ -438,4 +417,3 @@ def main():
             log("loop_error phase="+phase+" "+repr(e))
             time.sleep(10)
 
-if __name__=="__main__": main()
