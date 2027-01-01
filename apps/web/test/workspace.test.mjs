@@ -441,3 +441,11 @@ test("provider wallet reports only verified OpenRouter credit data and never ret
   assert.match(source, /محفظة المزوّدين/);
   assert.match(source, /لا تُعرض مفاتيح API بعد حفظها/);
 });
+
+
+test("gateway accepts text-only multipart content extracted from PDFs", () => {
+  const gateway = readFileSync(new URL("../../../supabase/functions/sumaf-ai-gateway/index.ts", import.meta.url), "utf8");
+  assert.match(gateway, /m\.content\.length<1\|\|m\.content\.length>5/);
+  assert.match(gateway, /if\(!textChars\)return json\(422,\{ok:false,code:"MESSAGE_TEXT_REQUIRED"\}\)/);
+  assert.doesNotMatch(gateway, /TEXT_AND_IMAGE_REQUIRED/);
+});
