@@ -958,10 +958,11 @@ export default function App() {
            const detail=Array.isArray(event.file_paths)?event.file_paths.join(", "):typeof event.project_id==="string"?event.project_id:"";
            setBuildActivity(current=>{
              const pendingIndex=current.map((item,index)=>({item,index})).reverse().find(entry=>entry.item.label===label&&entry.item.status==="running")?.index;
-             if(pendingIndex!==undefined)return current.map((item,index)=>index===pendingIndex?{...item,status,...(detail?{detail}:{})}:item);
-             return [...current,{id:String(Date.now())+"-"+current.length,label,status,...(detail?{detail}:{})}].slice(-20);
+             if(pendingIndex!==undefined)return current.map((item,index)=>index===pendingIndex?({...item,status,...(detail?{detail}:{})} satisfies BuildActivityItem):item);
+             const activityItem:BuildActivityItem={id:String(Date.now())+"-"+current.length,label,status,...(detail?{detail}:{})};
+             return [...current,activityItem].slice(-20);
            });
-           if(typeof event.task_id==="string"){setBuildTaskId(event.task_id);setBuildActivity(current=>[...current,{id:String(Date.now())+"-queued",label:"تم إنشاء مهمة البناء في طابور Termux",status:"info",detail:event.task_id}].slice(-20));}
+           if(typeof event.task_id==="string"){setBuildTaskId(event.task_id);setBuildActivity(current=>[...current,{id:String(Date.now())+"-queued",label:"تم إنشاء مهمة البناء في طابور Termux",status:"info" as const,detail:event.task_id}].slice(-20));}
            setChatProgress(label+(status==="failed"?" · فشل":" · اكتمل"));
          }else if(event.type==="done"){
            setChatProgress("اكتمل إعداد الطلب؛ متابعة تنفيذ Termux");
