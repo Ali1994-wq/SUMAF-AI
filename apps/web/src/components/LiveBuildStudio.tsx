@@ -4,12 +4,12 @@ import { gateway } from "../lib/api";
 
 type BuildTask = { id:string; title:string; status:string; result:any; escalation_reason?:string|null; created_at:string; updated_at:string };
 type BuildEvent = { id:number; sequence:number; channel:string; message:string; created_at:string };
-type Props = { client:any; token:string; workspaceId:string; projectId:string; previewDocument:string };
+type Props = { client:any; token:string; workspaceId:string; projectId:string };
 const DEFAULT_COMMAND="pnpm run build";
 function shellQuote(value:string){return "'"+value.replace(/'/g,"'\\''")+"'";}
 const STAGES=["استلام أمر البناء","تشغيل الأمر على Termux","فحص وتجميع الملفات","إنتاج حزمة التنزيل"];
 
-export default function LiveBuildStudio({client,token,workspaceId,projectId,previewDocument}:Props){
+export default function LiveBuildStudio({client,token,workspaceId,projectId}:Props){
  const [command,setCommand]=useState(DEFAULT_COMMAND);
  const [previewCommand,setPreviewCommand]=useState("pnpm run dev -- --host 127.0.0.1 --port 4173 --strictPort");
  const [previewBusy,setPreviewBusy]=useState(false);
