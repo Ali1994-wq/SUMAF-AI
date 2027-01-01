@@ -161,7 +161,7 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(gateway, /name==="sumaf_ai_device_registry"/);
   assert.match(gateway, /workers:workers\.data/);
   assert.match(termuxMigration, /v_task\.task_type='device_info'/);
-  assert.match(termuxWorker, /executor_version":"0\.5\.0"/);
+  assert.match(termuxWorker, /executor_version":"0\.6\.0"/);
   assert.match(termuxWorker, /subprocess\.run\(\[path\] \+ args/);
   assert.doesNotMatch(termuxWorker, /os\.system\(|subprocess\.Popen\(/);
   assert.match(source, /aria-live="polite"/);
