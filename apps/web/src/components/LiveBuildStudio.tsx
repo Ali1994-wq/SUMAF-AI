@@ -43,7 +43,7 @@ export default function LiveBuildStudio({client,token,workspaceId,projectId,task
  useEffect(()=>{
   let cancelled=false;
   if(!projectId||!client)return;
-  setEvents([]);setArtifact(null);setApprovalId(null);
+  setTask(null);setEvents([]);setArtifact(null);setApprovalId(null);setStartedAt(null);
   void (async()=>{
    let query=client.schema("sumaf_ai").from("tasks").select("id,title,status,result,escalation_reason,created_at,updated_at").eq("task_type","project_command");
    query=taskId?query.eq("id",taskId):query.eq("project_id",projectId).order("created_at",{ascending:false}).limit(1);
