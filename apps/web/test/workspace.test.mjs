@@ -289,6 +289,8 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(source, /سجل التنفيذ الفعلي/);
   assert.match(source, /verifiedProjectId=actions\.find/);
   assert.match(source, /conversationScopeChanged/);
+  assert.match(source, /else if\(projectAnalysisIntent&&requestedProjectScope&&existingConversation\.project_id!==requestedProjectScope\)/);
+  assert.doesNotMatch(source, /if\(!existingConversation\|\|\(\(existingConversation\.project_id\|\|null\)!==requestedProjectScope\)\)/);
   assert.match(source, /async function createNewChat/);
   assert.match(source, /freshConversationRef\.current=true/);
   assert.match(source, /project_id:null/);
