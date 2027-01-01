@@ -351,3 +351,22 @@
 .video-search-group article{padding:7px 0;border-bottom:1px solid #26384e}
 .video-search-group p{margin:4px 0 0;color:#a9b8cb;font-size:9px;line-height:1.6}
 @media(max-width:620px){.video-model-heading{align-items:flex-start;flex-direction:column}.video-price-grid,.video-local-grid{grid-template-columns:1fr}}
+
+
+/* Keep formatted assistant text readable inside white message bubbles in light mode. */
+:root[data-theme="light"] .message-markdown strong{color:#17243a}
+:root[data-theme="light"] .message-markdown h1,
+:root[data-theme="light"] .message-markdown h2,
+:root[data-theme="light"] .message-markdown h3,
+:root[data-theme="light"] .message-markdown h4,
+:root[data-theme="light"] .message-markdown h5,
+:root[data-theme="light"] .message-markdown h6{color:#76551f}
+:root[data-theme="light"] .message-markdown a{color:#175b9b}
+:root[data-theme="light"] .message-markdown code{background:#e8eef6;color:#754b0b}
+:root[data-theme="light"] .message-markdown .md-code{background:#e9eef5;border-color:#cbd7e5;color:#1f2937}
+:root[data-theme="light"] .message-markdown .md-code code{background:transparent;color:#1f2937}
+:root[data-theme="light"] .message-markdown .md-table-wrap{border-color:#cbd7e5}
+:root[data-theme="light"] .message-markdown .md-table th{background:#e3eaf3;color:#26364b}
+:root[data-theme="light"] .message-markdown .md-table th,
+:root[data-theme="light"] .message-markdown .md-table td{border-bottom-color:#d5deea}
+:root[data-theme="light"] .message-markdown hr{border-top-color:#cbd7e5}
