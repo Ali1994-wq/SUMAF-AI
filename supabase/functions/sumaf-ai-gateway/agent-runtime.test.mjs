@@ -9,6 +9,7 @@ import {
 test("recognizes Arabic requests to create a new independent project", () => {
   const request = "أنشئ مشروعاً مستقلاً باسم SUMAF Studio Smoke Test";
   assert.equal(isProjectCreationRequest(request), true);
+  assert.equal(classifyRequestIntent(request), "project");
   assert.equal(isToolAllowedForRequest("create_project", { projectScoped: true }), true);
   assert.equal(isToolAllowedForRequest("write_project_files", { projectScoped: true }), true);
   assert.equal(isToolAllowedForRequest("queue_task", { projectScoped: true }), true);
