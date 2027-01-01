@@ -151,6 +151,11 @@ def run_project_command(project_root: str, argv: list[str], *, cwd: str = ".",
     safe_env = {key: value for key, value in os.environ.items()
                 if key in {"PATH", "PREFIX", "LANG", "LC_ALL", "TERM",
                            "CI", "ANDROID_ROOT", "ANDROID_DATA", "JAVA_HOME"}}
+    # Keep Corepack's shared Termux cache while isolating the command HOME to
+    # the project. Otherwise every project build redownloads its pinned pnpm.
+    safe_env["COREPACK_HOME"] = os.environ.get(
+        "COREPACK_HOME", str(Path.home() / ".cache" / "node" / "corepack")
+    )
     safe_env.update({"HOME": str(root), "TMPDIR": str(project_tmp),
                      "npm_config_cache": str(project_cache / "npm")})
     try:

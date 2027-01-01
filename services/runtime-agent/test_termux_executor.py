@@ -1,6 +1,7 @@
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from termux_executor import ExecutorError, run_project_command, workspace_operation
@@ -55,6 +56,26 @@ class TermuxExecutorTests(unittest.TestCase):
         result = run_project_command(str(self.root), ["python", "--version"], approval_granted=True)
         self.assertTrue(result["ok"])
         self.assertIn("Python", result["stdout"])
+
+    @patch("termux_executor.subprocess.run")
+    def test_project_commands_reuse_the_shared_corepack_cache(self, mocked_run):
+        mocked_run.return_value = subprocess.CompletedProcess(
+            args=["pnpm", "--version"], returncode=0, stdout="9.15.0\n", stderr=""
+        )
+        with patch.dict("os.environ", {
+            "HOME": "/data/data/com.termux/files/home",
+            "PATH": "/data/data/com.termux/files/usr/bin",
+        }, clear=True):
+            result = run_project_command(
+                str(self.root), ["pnpm", "--version"], approval_granted=True
+            )
+        command_env = mocked_run.call_args.kwargs["env"]
+        self.assertEqual(
+            command_env["COREPACK_HOME"],
+            "/data/data/com.termux/files/home/.cache/node/corepack",
+        )
+        self.assertEqual(command_env["HOME"], str(self.root))
+        self.assertTrue(result["ok"])
 
     def test_shell_and_unknown_executables_are_rejected(self):
         for argv in (["bash", "-lc", "echo unsafe"], ["curl", "https://example.com"]):
