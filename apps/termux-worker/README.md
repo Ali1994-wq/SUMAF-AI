@@ -19,6 +19,10 @@ The executor rejects traversal, symlink escapes, credential/config paths, `.env`
 
 This is a Termux execution adapter, **not a sandbox**. Approved shell commands run with the permissions of the Termux app user, use the normal Termux HOME and can access files available to that user, including shared storage when Android permissions allow it. The working directory starts in the project workspace, but shell commands can leave it. Every execution requires an explicit server-side approval. Do not approve untrusted commands. No Linux VM or separate sandbox is used.
 
+## Live development preview
+
+The web Live Build Studio can start a user-selected development command on port 4173 and expose it through a Cloudflare Quick Tunnel. If `cloudflared` is missing, the approved preview task installs it through Termux `pkg`. The resulting `trycloudflare.com` URL is temporary and public to anyone who has the link; it stops working when the tunnel process stops. Use this only for development previews, never production secrets or private admin interfaces. Cloudflare Quick Tunnels do not support Server-Sent Events (SSE).
+
 ## Local setup
 
 Keep a non-empty `worker.token` in this directory, outside source control, with permissions 0600. The worker uses the configured project gateway URL and a scoped opaque token. The database stores only the token hash.
