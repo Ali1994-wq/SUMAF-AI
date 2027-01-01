@@ -128,6 +128,21 @@ class TermuxProjectBridgeTests(unittest.TestCase):
         self.assertTrue(dependency.exists())
         self.assertTrue((root / "src/main.py").exists())
 
+    def test_build_archive_includes_outputs_but_excludes_secrets_and_dependencies(self):
+        root = worker.project_workspace(self.PROJECT_ID)
+        (root / "dist").mkdir()
+        (root / "dist" / "index.html").write_text("<h1>built</h1>", encoding="utf-8")
+        (root / ".env").write_text("SECRET=never", encoding="utf-8")
+        (root / "node_modules" / "pkg").mkdir(parents=True)
+        (root / "node_modules" / "pkg" / "index.js").write_text("dependency", encoding="utf-8")
+        archive, count = worker.create_build_archive(root)
+        import io, zipfile
+        with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+            names = bundle.namelist()
+        self.assertIn("dist/index.html", names)
+        self.assertFalse(any(name.endswith(".env") or name.startswith("node_modules/") for name in names))
+        self.assertGreaterEqual(count, 1)
+
     def test_unapproved_delete_is_rejected(self):
         root = worker.project_workspace(self.PROJECT_ID)
         with self.assertRaisesRegex(worker.ExecutorError, "APPROVAL_REQUIRED"):

@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-import csv, io, json, os, re, sys, time, urllib.request, urllib.error, hashlib, subprocess
+import csv, io, json, os, re, sys, time, urllib.request, urllib.error, hashlib, subprocess, zipfile
 from pathlib import Path
 from datetime import datetime, timezone
 
@@ -257,7 +257,7 @@ def collect_project_changes(root, snapshot):
     return changes
 
 
-def execute_project_task(claim, key):
+def execute_project_task(claim, key, on_output=None):
     if workspace_operation is None or run_project_command is None:
         raise ExecutorError("TERMUX_EXECUTOR_MODULE_UNAVAILABLE")
     task = claim.get("task") or {}
@@ -277,7 +277,7 @@ def execute_project_task(claim, key):
             str(root), context.get("argv"),
             cwd=context.get("cwd", "."),
             timeout_seconds=context.get("timeout_seconds", 120),
-            approval_granted=approved
+            approval_granted=approved, on_output=on_output
         )
     else:
         raise ExecutorError("EXECUTOR_KEY_NOT_ALLOWED")
@@ -285,17 +285,95 @@ def execute_project_task(claim, key):
     return result, changes
 
 
+def build_event_sender(task, lease):
+    sequence = 0
+    batch = []
+    last_send = time.monotonic()
+    def flush():
+        nonlocal batch, last_send
+        if not batch:
+            return
+        try:
+            request("/worker/events", {"task_id": task["id"], "lease_token": lease, "events": batch})
+        except Exception as exc:
+            log("build_event_delivery_failed task="+task.get("id","?")+" err="+str(exc)[:160])
+        batch = []
+        last_send = time.monotonic()
+    def emit(channel, message):
+        nonlocal sequence, batch
+        sequence += 1
+        batch.append({"sequence": sequence, "channel": channel, "message": (str(message)[:2000] or " ")})
+        if len(batch) >= 12 or time.monotonic() - last_send >= 0.6:
+            flush()
+    emit("system", "بدأ تنفيذ أمر البناء على Termux")
+    flush()
+    return emit, flush
+
+
+def create_build_archive(root):
+    excluded = {".git", ".ssh", ".aws", ".config", ".secrets", "secrets", "credentials", "node_modules", ".cache", ".tmp", "__pycache__", ".venv", "venv", ".next", ".turbo", "coverage"}
+    excluded_files = {".env", ".env.local", ".env.production", ".npmrc", ".pypirc", ".netrc", "worker.token", "agent.json", "credentials.json", "service-account.json", "id_rsa", "id_ed25519"}
+    buffer = io.BytesIO()
+    count = 0
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+        for current, dirs, filenames in os.walk(root, topdown=True, followlinks=False):
+            dirs[:] = [d for d in dirs if d not in excluded and not os.path.islink(os.path.join(current, d))]
+            for filename in filenames:
+                full = os.path.join(current, filename)
+                if filename.lower() in excluded_files or filename.lower().startswith(".env") or Path(filename).suffix.lower() in {".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".secret", ".token"} or os.path.islink(full):
+                    continue
+                relative = os.path.relpath(full, root).replace(os.sep, "/")
+                try:
+                    if relative.startswith("/") or ".." in Path(relative).parts or any(part.lower() in {"secrets", "credentials"} for part in Path(relative).parts):
+                        continue
+                    if os.path.getsize(full) > 20_000_000:
+                        continue
+                    archive.write(full, relative)
+                    count += 1
+                    if count > 1500 or buffer.tell() > 45 * 1024 * 1024:
+                        raise ExecutorError("BUILD_ARTIFACT_TOO_LARGE")
+                except ExecutorError:
+                    raise
+                except OSError:
+                    continue
+    payload = buffer.getvalue()
+    if not payload or len(payload) > 45 * 1024 * 1024:
+        raise ExecutorError("BUILD_ARTIFACT_TOO_LARGE")
+    return payload, count
+
+
 def process_task(claim):
     task=claim["task"]; key=claim.get("command_key","")
     lease=claim.get("lease_token","")
+    emit,flush_events=build_event_sender(task, lease)
+    metadata={"executor":"sumaf-termux-worker","executor_version":"0.5.0","command_key":key}
     try:
         file_changes=[]
         if key in PROJECT_TASK_KEYS:
-            result,file_changes=execute_project_task(claim,key)
+            result,file_changes=execute_project_task(claim,key,emit if key=="project_command" else None)
             status="completed" if result.get("ok",True) else "failed"
             exit_code=int(result.get("exit_code",0 if status=="completed" else 1))
             tests={"project_snapshot":"loaded","file_sync":"pending","files_changed":len(file_changes)}
-            executor_name="sumaf-termux-project-executor"
+            metadata.update({"executor":"sumaf-termux-project-executor","project_id":task.get("project_id")})
+            if key == "project_command" and status == "completed":
+                try:
+                    root=project_workspace(task.get("project_id"))
+                    artifact,artifact_files=create_build_archive(root)
+                    filename="sumaf-build-"+task["id"][:8]+".zip"
+                    signed=request("/worker/artifact",{"task_id":task["id"],"lease_token":lease,"action":"prepare","filename":filename,"size_bytes":len(artifact)})
+                    signed_url=signed["signedUrl"]
+                    if signed_url.startswith("/"):
+                        signed_url=BASE.split("/functions/",1)[0]+"/storage/v1"+signed_url
+                    upload_request=urllib.request.Request(signed_url,data=artifact,method="PUT",headers={"Content-Type":"application/zip"})
+                    with urllib.request.urlopen(upload_request,timeout=180) as upload_response:
+                        if upload_response.status not in (200,201):
+                            raise ExecutorError("BUILD_ARTIFACT_UPLOAD_HTTP_"+str(upload_response.status))
+                    stored=request("/worker/artifact",{"task_id":task["id"],"lease_token":lease,"action":"complete","filename":filename,"size_bytes":len(artifact),"storage_path":signed.get("storage_path")})
+                    metadata["artifact"]={"available":True,"filename":stored.get("filename"),"size_bytes":len(artifact),"files":artifact_files}
+                    emit("system","تم تجهيز حزمة ZIP للتنزيل")
+                except Exception as artifact_error:
+                    metadata["artifact"]={"available":False,"error":str(artifact_error)[:160]}
+                    emit("stderr","تعذر تجهيز حزمة التنزيل: "+str(artifact_error)[:160])
         else:
             if key not in HANDLERS: raise ValueError("EXECUTOR_KEY_NOT_ALLOWED")
             result=HANDLERS[key](task.get("input_context") or {})
@@ -303,22 +381,25 @@ def process_task(claim):
                 raise ValueError("STATIC_REVIEW_SOURCE_MISSING")
             status="completed"; exit_code=0
             tests={"static_checks":"passed","code_executed":False}
-            executor_name="sumaf-termux-static-worker"
+            metadata["executor"]="sumaf-termux-static-worker"
+        flush_events()
+        emit("system","انتهى أمر البناء: "+status)
+        flush_events()
         stdout=json.dumps(result,ensure_ascii=False)
         response=request("/worker/complete",{
             "task_id":task["id"],"lease_token":lease,"status":status,"exit_code":exit_code,
             "stdout":stdout,"stderr":str(result.get("stderr",""))[:12000],
             "tests":tests,"file_changes":file_changes,
-            "metadata":{"executor":executor_name,"executor_version":"0.4.0",
-                        "command_key":key,"project_id":task.get("project_id")}
+            "metadata":metadata
         })
         log("completed task="+task["id"]+" executor="+key+" status="+status+
             " synced="+str(response.get("synced_file_changes",0)))
     except Exception as exc:
         try:
+            flush_events()
             request("/worker/complete",{"task_id":task["id"],"lease_token":lease,"status":"failed","exit_code":1,
                     "stdout":"","stderr":str(exc)[:1000],"tests":{"execution":"failed"},"file_changes":[],
-                    "metadata":{"executor":"sumaf-termux-worker","executor_version":"0.4.0","command_key":key}})
+                    "metadata":metadata})
         except Exception as completion_error:
             log("completion_failed task="+task.get("id","?")+" err="+str(completion_error))
         log("task_failed task="+task.get("id","?")+" err="+str(exc))
