@@ -35,8 +35,12 @@ export function classifyRequestIntent(input) {
   if (/(?:\b(?:sql|database|postgres|postgresql|schema|migration|query|table|rls)\b|قاعدة بيانات|قواعد البيانات|استعلام|ترحيل|مخطط قاعدة|جدول|سياسة rls)/iu.test(text)) return "database";
   const codeAuditIntent =
     /(?:افحص|الفحص|فحص|راجع|مراجعة|عالج|علاج|أصلح|اصلح).{0,120}(?:الكود|الملفات|المشروع|الأخطاء|الاخطاء|المشاكل|المشكلة|الخطأ|الخطا)|\b(?:review|inspect|audit|fix|debug)\b.{0,100}\b(?:code|project|files|bugs|errors|issues)\b/iu.test(text);
-  if (codeAuditIntent || /(?:\b(?:debug|fix|refactor|edit|modify|insert|remove|delete|code|coding|test|tests|testing|patch)\b|إصلاح|تصحيح|تعديل|أضف|اضف|احذف|حذف|إدراج|أدرج|كود|اختبار|عدّل|عدل)/iu.test(text)) return "code";
-  if (/(?:\b(?:project|website|application|app|create|generate|build)\b|مشروع|موقع|تطبيق|أنشئ|انشئ|إنشاء|اصنع|بناء|ابني|ابنِ|برمج|طوّر|طور)/iu.test(text)) return "project";
+  const explicitTestIntent =
+    /\b(?:test|tests|testing)\b.{0,80}\b(?:code|project|app|application|build|suite|ci|unit|integration)\b|(?:اختبر|اختبار).{0,80}(?:الكود|المشروع|التطبيق|الملفات|الاختبارات|ci|build)/iu.test(text);
+  if (codeAuditIntent || explicitTestIntent || /(?:\b(?:debug|fix|refactor|edit|modify|insert|remove|delete|code|coding|patch)\b|إصلاح|تصحيح|تعديل|أضف|اضف|احذف|حذف|إدراج|أدرج|كود|عدّل|عدل)/iu.test(text)) return "code";
+  const explicitProjectIntent =
+    /\b(?:create|generate|build|develop|implement|make|start)\b.{0,80}\b(?:project|website|application|app|system|tool)\b|\b(?:project|website|application|app|system|tool)\b.{0,80}\b(?:create|generate|build|develop|implement|make|start)\b|(?:أنشئ|انشئ|إنشاء|اصنع|ابني|ابنِ|برمج|طوّر|طور|بناء).{0,80}(?:تطبيق|مشروع|موقع|نظام|أداة|ميزة)/iu.test(text);
+  if (explicitProjectIntent) return "project";
   return "conversation";
 }
 
