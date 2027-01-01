@@ -1,3 +1,17 @@
+export function isAnalysisOnlyRequest(input) {
+  const text = String(input ?? "").normalize("NFKC")
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
+    .replace(/[أإآ]/g, "ا")
+    .toLowerCase();
+  const asksForAnalysis =
+    /(?:تحليل|حلل|مراجعة|راجع|افحص|الفحص|فحص|تقييم|هيكل المشروع|هيكل النظام|المتطلبات|التقنيات|دراسة|analy[sz]e|analysis|review|inspect|audit|assess|evaluate|requirements|architecture|technical plan|design proposal|plan the)/iu.test(text);
+  const forbidsExecution =
+    /(?:لا|لن|دون|بدون|عدم|ممنوع)[^.!?؟؛;\n]{0,140}(?:تنفذ|تنفيذ|تنشئ|انشئ|انشاء|تعدل|تعديل|تغير|تغيير|تكتب|كتابة|تضيف|اضافة|تحذف|حذف|تطبق|تطبيق|عمليات|ملفات|مشاريع)|(?:do\s+not|don't|dont|never|without|no)\s+(?:actually\s+)?(?:create|build|implement|write|modify|edit|change|add|delete|apply|execute|run|make)|(?:analysis|analyze|review|plan|architecture)[^.!?]{0,100}(?:only|without\s+(?:creating|building|implementing|modifying)|no\s+(?:changes|implementation|code))/iu.test(text);
+  const explicitEdit =
+    /(?:fix|debug|refactor|edit|modify|change|remove|delete|insert|append|اصلح|عالج|عدل|تعديل|احذف|اضف|أصلح).{0,100}(?:code|file|button|bug|error|issue|الكود|ملف|الملفات|الزر|الخطأ|الاخطاء|المشاكل|المشكلة)/iu.test(text);
+  return asksForAnalysis && forbidsExecution && !explicitEdit;
+}
+
 export function classifyRequestIntent(input) {
   const text = String(input ?? "").trim().toLowerCase();
   if (!text) return "conversation";
@@ -9,12 +23,15 @@ export function classifyRequestIntent(input) {
     /\b(?:deploy|redeploy|release)\b|\bpublish\s+(?:the\s+)?(?:app|application|site|website|project|build|service)\b|(?:^|[^\p{L}])(?:انشر|انشروا|نشر)\s+(?:هذا\s+)?(?:التطبيق|الموقع|النظام|المشروع|الإصدار|النسخة|الخدمة)(?=$|[^\p{L}])|(?:^|[^\p{L}])(?:ارفع|رفع)\s+(?:التطبيق|الموقع|النظام|المشروع)\s+(?:إلى|على)\s+الإنتاج(?=$|[^\p{L}])|(?:^|[^\p{L}])(?:أطلق|اطلق|إطلاق)\s+(?:التطبيق|الموقع|النظام|الإصدار)(?=$|[^\p{L}])/iu.test(text);
   if (deploymentIntent) return "deployment";
 
-  // Explicit web/research requests take precedence over technical terms
-  // appearing inside the subject being researched.
-  if (/(?:\b(?:research|search|investigate|compare|latest|current|sources)\b|بحث|ابحث|فتش|استقص|تحقق|قارن|مصادر|آخر تحديث|أحدث)/iu.test(text)) return "research";
+  // Match explicit research commands, not nouns inside pasted reports or tool logs.
+  const explicitResearchIntent =
+    /\b(?:research|search\s+for|look\s+up|investigate|compare)\b|(?:^|[^\p{L}\p{N}_])(?:ابحث\s+عن|أبحث\s+عن|بحث\s+عن|فتش\s+عن|استقص|قارن\s+بين|تحقق\s+من)(?=$|[^\p{L}\p{N}_])|(?:^|[^\p{L}\p{N}_])(?:ما\s+أحدث|ما\s+آخر|آخر\s+الأخبار)(?=$|[^\p{L}\p{N}_])/iu.test(text);
+  if (explicitResearchIntent) return "research";
 
   if (/(?:\b(?:sql|database|postgres|postgresql|schema|migration|query|table|rls)\b|قاعدة بيانات|قواعد البيانات|استعلام|ترحيل|مخطط قاعدة|جدول|سياسة rls)/iu.test(text)) return "database";
-  if (/(?:\b(?:debug|fix|refactor|edit|modify|insert|remove|delete|code|coding|test|tests|testing|patch)\b|إصلاح|تصحيح|تعديل|أضف|اضف|احذف|حذف|إدراج|أدرج|كود|اختبار|عدّل|عدل)/iu.test(text)) return "code";
+  const codeAuditIntent =
+    /(?:افحص|الفحص|فحص|راجع|مراجعة|عالج|علاج|أصلح|اصلح).{0,120}(?:الكود|الملفات|المشروع|الأخطاء|الاخطاء|المشاكل|المشكلة|الخطأ|الخطا)|\b(?:review|inspect|audit|fix|debug)\b.{0,100}\b(?:code|project|files|bugs|errors|issues)\b/iu.test(text);
+  if (codeAuditIntent || /(?:\b(?:debug|fix|refactor|edit|modify|insert|remove|delete|code|coding|test|tests|testing|patch)\b|إصلاح|تصحيح|تعديل|أضف|اضف|احذف|حذف|إدراج|أدرج|كود|اختبار|عدّل|عدل)/iu.test(text)) return "code";
   if (/(?:\b(?:project|website|application|app|create|generate|build)\b|مشروع|موقع|تطبيق|أنشئ|انشئ|إنشاء|اصنع|بناء|ابني|ابنِ|برمج|طوّر|طور)/iu.test(text)) return "project";
   return "conversation";
 }
