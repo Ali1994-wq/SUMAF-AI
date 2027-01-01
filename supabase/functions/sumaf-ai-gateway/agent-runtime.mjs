@@ -59,7 +59,7 @@ export function classifyRequestIntent(input) {
     /\b(?:test|tests|testing)\b.{0,80}\b(?:code|project|app|application|build|suite|ci|unit|integration)\b|\b(?:build|run|execute)\b.{0,50}\b(?:unit|integration|component|acceptance)\s+tests?\b|\b(?:run|execute)\s+(?:the\s+)?tests?\s+(?:for|of)\b|(?:اختبر|اختبار).{0,28}(?:الكود|المشروع|التطبيق|الملفات|الاختبارات|ci|build)/iu.test(text);
   if (codeAuditIntent || explicitTestIntent || /(?:\b(?:debug|fix|refactor|edit|modify|insert|remove|delete|code|coding|patch)\b|إصلاح|تصحيح|تعديل|أضف|اضف|احذف|حذف|إدراج|أدرج|كود|عدّل|عدل)/iu.test(text)) return "code";
   const explicitProjectIntent =
-    /\b(?:create|generate|build|develop|implement|make|start)\b.{0,80}\b(?:project|website|application|app|system|tool)\b|\b(?:project|website|application|app|system|tool)\b.{0,80}\b(?:create|generate|build|develop|implement|make|start)\b|(?:أنشئ|انشئ|إنشاء|اصنع|ابني|ابنِ|برمج|طوّر|طور|بناء).{0,80}(?:تطبيق|مشروع|موقع|نظام|أداة|ميزة)/iu.test(text);
+    /\b(?:create|generate|build|develop|implement|make|start|design)\b.{0,80}\b(?:project|website|webpage|page|application|app|system|tool|feature|module|game|screen)\b|\b(?:project|website|webpage|page|application|app|system|tool|feature|module|game|screen)\b.{0,80}\b(?:create|generate|build|develop|implement|make|start|design)\b|(?:أنشئ|انشئ|إنشاء|اصنع|اعمل|جهز|جهّز|سوّي|سوي|تصميم|صمم|ابني|ابنِ|برمج|طوّر|طور|بناء).{0,80}(?:تطبيق|مشروع|موقع|نظام|أداة|ميزة|وحدة|صفحة|لعبة)/iu.test(text);
   if (explicitProjectIntent) return "project";
   return "conversation";
 }
