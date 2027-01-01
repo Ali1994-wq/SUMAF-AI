@@ -30,8 +30,7 @@ export function detectCodeEditIntent(input) {
       // Match complete action words. Substring matching treated the verb "يغيّر"
       // (changes) as the imperative "غيّر" and misrouted first-build requests
       // mentioning an interactive button into the existing-file editor.
-      const escapedAction = action.replace(/[.*+?^${}()|[\]\\]/g, "\\      const actionPattern = new RegExp(action, "gi");");
-      const actionPattern = new RegExp("(?<![\\p{L}\\p{N}])" + escapedAction + "(?![\\p{L}\\p{N}])", "giu");
+      const actionPattern = new RegExp("(?<![\\p{L}\\p{N}])" + action + "(?![\\p{L}\\p{N}])", "giu");
       let match;
       while ((match = actionPattern.exec(clause)) !== null) {
         const start = match.index;
