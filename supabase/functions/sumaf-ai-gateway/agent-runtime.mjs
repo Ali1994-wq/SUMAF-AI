@@ -15,6 +15,20 @@ export function isAnalysisOnlyRequest(input) {
   return asksForAnalysis && forbidsExecution && !explicitEdit && !inspectsExistingProject;
 }
 
+export function isToolAllowedForRequest(name, options = {}) {
+  const toolName = String(name ?? "");
+  const analysisOnly = options?.analysisOnly === true;
+  if (analysisOnly && [
+    "create_project", "write_project_files", "queue_task",
+    "mcp_list_tools", "mcp_call_tool", "integration_api_request",
+  ].includes(toolName)) return false;
+  if (toolName === "list_projects") return options?.explicitProjectList === true;
+  if (["search_project_context", "create_project", "write_project_files", "queue_task"].includes(toolName)) {
+    return options?.projectScoped === true;
+  }
+  return true;
+}
+
 export function classifyRequestIntent(input) {
   const text = String(input ?? "").trim().toLowerCase();
   if (!text) return "conversation";
