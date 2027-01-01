@@ -42,3 +42,15 @@ export function detectCodeEditIntent(input) {
   }
   return false;
 }
+
+export function detectProjectInspectionIntent(input) {
+  const text = normalize(input);
+  return /(?:(?:حلل|راجع|افحص|فحص|تدقيق|analy[sz]e|review|inspect|audit).{0,100}(?:المشروع الحالي|مشروع قائم|المشروع|الكود|ملفات المشروع|المستودع|repository|repo|codebase|source code|project files)|(?:الكود|ملفات المشروع|المستودع|repository|repo|codebase|source code|project files).{0,100}(?:حلل|راجع|افحص|فحص|تدقيق|analy[sz]e|review|inspect|audit))/i.test(text);
+}
+
+export function detectAnalysisOnlyIntent(input) {
+  const text = normalize(input);
+  const asksForAnalysis = /(?:تحليل|حلل|حللي|مراجعة|راجع|افحص|فحص|تقييم|قيّم|قيم|تصميم معماري|هيكل المشروع|هيكل النظام|المتطلبات|التقنيات|خطة التنفيذ|دراسة|analy[sz]e|analysis|review|inspect|audit|assess|evaluate|requirements|architecture|technical plan|design proposal|plan the)/i.test(text);
+  const forbidsExecution = /(?:لا|لن|دون|بدون|عدم|ممنوع)[^.!?؟؛;\n]{0,120}(?:تنفذ|تنفيذ|تنشئ|انشئ|انشاء|إنشاء|تعدل|تعديل|تغيّر|تغيير|تكتب|كتابة|تضيف|اضافة|تحذف|حذف|تطبق|تطبيق|تبدأ بالتنفيذ|عمليات|ملفات|مشاريع)|(?:do\s+not|don't|dont|never|without|no)\s+(?:actually\s+)?(?:create|build|implement|write|modify|edit|change|add|delete|apply|execute|run|make)|(?:analysis|analyze|review|plan|architecture)[^.!?]{0,100}(?:only|without\s+(?:creating|building|implementing|modifying)|no\s+(?:changes|implementation|code))/i.test(text);
+  return asksForAnalysis && forbidsExecution && !detectCodeEditIntent(text);
+}

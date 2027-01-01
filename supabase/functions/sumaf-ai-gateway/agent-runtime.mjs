@@ -1,6 +1,44 @@
+export function isAnalysisOnlyRequest(input) {
+  const text = String(input ?? "").normalize("NFKC")
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
+    .replace(/[أإآ]/g, "ا")
+    .toLowerCase();
+  const asksForAnalysis =
+    /(?:تحليل|حلل|مراجعة|راجع|افحص|الفحص|فحص|تقييم|هيكل المشروع|هيكل النظام|المتطلبات|التقنيات|دراسة|analy[sz]e|analysis|review|inspect|audit|assess|evaluate|requirements|architecture|technical plan|design proposal|plan the)/iu.test(text);
+  const forbidsExecution =
+    /(?:لا|لن|دون|بدون|عدم|ممنوع)[^.!?؟؛;\n]{0,140}(?:تنفذ|تنفيذ|تنشئ|انشئ|انشاء|تعدل|تعديل|تغير|تغيير|تكتب|كتابة|تضيف|اضافة|تحذف|حذف|تطبق|تطبيق|عمليات|ملفات|مشاريع)|(?:do\s+not|don't|dont|never|without|no)\s+(?:actually\s+)?(?:create|build|implement|write|modify|edit|change|add|delete|apply|execute|run|make)|(?:analysis|analyze|review|plan|architecture)[^.!?]{0,100}(?:only|without\s+(?:creating|building|implementing|modifying)|no\s+(?:changes|implementation|code))/iu.test(text);
+  const explicitEdit = text.split(/[.!?؟؛;،,\n]+/).some(clause =>
+    /(?:fix|debug|refactor|edit|modify|change|remove|delete|insert|append|اصلح|عالج|عدل|تعديل|احذف|اضف|أصلح).{0,100}(?:code|file|button|bug|error|issue|الكود|ملف|الملفات|الزر|زر|الخطأ|الاخطاء|المشاكل|المشكلة)/iu.test(clause)
+  );
+  return asksForAnalysis && forbidsExecution && !explicitEdit;
+}
+
+export function isProjectInspectionRequest(input) {
+  const text = String(input ?? "").normalize("NFKC")
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
+    .replace(/[أإآ]/g, "ا")
+    .toLowerCase();
+  return /(?:(?:حلل|راجع|افحص|فحص|تدقيق|analy[sz]e|review|inspect|audit).{0,100}(?:المشروع الحالي|مشروع قائم|المشروع|الكود|ملفات المشروع|المستودع|repository|repo|codebase|source code|project files)|(?:الكود|ملفات المشروع|المستودع|repository|repo|codebase|source code|project files).{0,100}(?:حلل|راجع|افحص|فحص|تدقيق|analy[sz]e|review|inspect|audit))/iu.test(text);
+}
+
+export function isToolAllowedForRequest(name, options = {}) {
+  const toolName = String(name ?? "");
+  const analysisOnly = options?.analysisOnly === true;
+  if (analysisOnly && [
+    "create_project", "write_project_files", "queue_task",
+    "mcp_list_tools", "mcp_call_tool", "integration_api_request",
+  ].includes(toolName)) return false;
+  if (toolName === "list_projects") return options?.explicitProjectList === true;
+  if (["search_project_context", "create_project", "write_project_files", "queue_task"].includes(toolName)) {
+    return options?.projectScoped === true;
+  }
+  return true;
+}
+
 export function classifyRequestIntent(input) {
   const text = String(input ?? "").trim().toLowerCase();
   if (!text) return "conversation";
+  if (isAnalysisOnlyRequest(text)) return "conversation";
 
   // Treat deployment as an explicit action on an application or release.
   // The Arabic noun "النشر" also appears in ordinary research requests
@@ -9,13 +47,22 @@ export function classifyRequestIntent(input) {
     /\b(?:deploy|redeploy|release)\b|\bpublish\s+(?:the\s+)?(?:app|application|site|website|project|build|service)\b|(?:^|[^\p{L}])(?:انشر|انشروا|نشر)\s+(?:هذا\s+)?(?:التطبيق|الموقع|النظام|المشروع|الإصدار|النسخة|الخدمة)(?=$|[^\p{L}])|(?:^|[^\p{L}])(?:ارفع|رفع)\s+(?:التطبيق|الموقع|النظام|المشروع)\s+(?:إلى|على)\s+الإنتاج(?=$|[^\p{L}])|(?:^|[^\p{L}])(?:أطلق|اطلق|إطلاق)\s+(?:التطبيق|الموقع|النظام|الإصدار)(?=$|[^\p{L}])/iu.test(text);
   if (deploymentIntent) return "deployment";
 
-  // Explicit web/research requests take precedence over technical terms
-  // appearing inside the subject being researched.
-  if (/(?:\b(?:research|search|investigate|compare|latest|current|sources)\b|بحث|ابحث|فتش|استقص|تحقق|قارن|مصادر|آخر تحديث|أحدث)/iu.test(text)) return "research";
+  // Match explicit research commands, not nouns inside pasted reports or tool logs.
+  const explicitResearchIntent =
+    /\b(?:research|search(?:\s+the\s+web)?\s+for|look\s+up|investigate|compare)\b|\b(?:latest|current|recent)\s+(?:news|updates|releases|versions|research|guidance)\b|(?:^|[^\p{L}\p{N}_])(?:ابحث|أبحث|فتش).{0,60}عن(?=$|[^\p{L}\p{N}_])|(?:^|[^\p{L}\p{N}_])(?:بحث\s+عن|قارن\s+بين|تحقق\s+من)(?=$|[^\p{L}\p{N}_])|(?:^|[^\p{L}\p{N}_])(?:أحدث\s+(?:أخبار|توصيات|إصدارات|تحديثات)|ما\s+أحدث|ما\s+آخر|آخر\s+الأخبار)(?=$|[^\p{L}\p{N}_])/iu.test(text);
+  if (explicitResearchIntent) return "research";
 
   if (/(?:\b(?:sql|database|postgres|postgresql|schema|migration|query|table|rls)\b|قاعدة بيانات|قواعد البيانات|استعلام|ترحيل|مخطط قاعدة|جدول|سياسة rls)/iu.test(text)) return "database";
-  if (/(?:\b(?:debug|fix|refactor|edit|modify|insert|remove|delete|code|coding|test|tests|testing|patch)\b|إصلاح|تصحيح|تعديل|أضف|اضف|احذف|حذف|إدراج|أدرج|كود|اختبار|عدّل|عدل)/iu.test(text)) return "code";
-  if (/(?:\b(?:project|website|application|app|create|generate|build)\b|مشروع|موقع|تطبيق|أنشئ|انشئ|إنشاء|اصنع|بناء|ابني|ابنِ|برمج|طوّر|طور)/iu.test(text)) return "project";
+  const codeAuditIntent =
+    /(?:افحص|الفحص|فحص|راجع|مراجعة|عالج|علاج|أصلح|اصلح).{0,120}(?:الكود|الملفات|المشروع|الأخطاء|الاخطاء|المشاكل|المشكلة|الخطأ|الخطا)|\b(?:review|inspect|audit|fix|debug)\b.{0,100}\b(?:code|project|files|bugs|errors|issues)\b/iu.test(text);
+  const explicitTestIntent =
+    /\b(?:test|tests|testing)\b.{0,80}\b(?:code|project|app|application|build|suite|ci|unit|integration)\b|\b(?:build|run|execute)\b.{0,50}\b(?:unit|integration|component|acceptance)\s+tests?\b|\b(?:run|execute)\s+(?:the\s+)?tests?\s+(?:for|of)\b|(?:اختبر|اختبار).{0,28}(?:الكود|المشروع|التطبيق|الملفات|الاختبارات|ci|build)/iu.test(text);
+  if (codeAuditIntent || explicitTestIntent || /(?:\b(?:debug|fix|refactor|edit|modify|insert|remove|delete|code|coding|patch)\b|إصلاح|تصحيح|تعديل|أضف|اضف|احذف|حذف|إدراج|أدرج|كود|عدّل|عدل)/iu.test(text)) return "code";
+  const explicitProjectIntent =
+    /\b(?:create|generate|build|develop|implement|make|start|design)\b.{0,80}\b(?:project|website|webpage|page|application|app|system|tool|feature|module|game|screen)\b|\b(?:project|website|webpage|page|application|app|system|tool|feature|module|game|screen)\b.{0,80}\b(?:create|generate|build|develop|implement|make|start|design)\b|(?:أنشئ|انشئ|إنشاء|اصنع|اعمل|جهز|جهّز|سوّي|سوي|تصميم|صمم|ابني|ابنِ|برمج|طوّر|طور|بناء).{0,80}(?:تطبيق|مشروع|موقع|نظام|أداة|ميزة|وحدة|صفحة|لعبة)/iu.test(text);
+  const buildWorkflowPreferenceIntent =
+    /(?:عايز|أريد|اريد).{0,70}(?:من\s+SUMAF|SUMAF\s*AI|المساعد).{0,120}(?:لما|لمن|عندما|إذا|وقت|حين|when).{0,80}(?:اطلب|أطلب|طلب|ask|request).{0,80}(?:بناء|إنشاء|build|create)|\bI\s+want\s+SUMAF(?:\s+AI)?\s+to.{0,80}\b(?:build|create)\b.{0,80}\b(?:when|whenever)\s+I\s+(?:ask|request)\b|\b(?:configure|make|teach)\s+SUMAF.{0,80}\b(?:when|whenever)\s+I\s+(?:ask|request)\b.{0,60}\b(?:build|create)\b/iu.test(text);
+  if (explicitProjectIntent && !buildWorkflowPreferenceIntent) return "project";
   return "conversation";
 }
 

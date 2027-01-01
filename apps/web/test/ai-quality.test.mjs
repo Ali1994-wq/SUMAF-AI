@@ -68,7 +68,7 @@ test("health smoke test uses a locally defined OpenRouter endpoint", async () =>
 
 test("gateway automatically selects specialists and refreshes orchestration health after success", async () => {
   const gateway = (await import("node:fs")).readFileSync(new URL("../../../supabase/functions/sumaf-ai-gateway/index.ts", import.meta.url), "utf8");
-  assert.match(gateway, /const specialistType=agentTypeForIntent\(requestIntent\)/);
+  assert.match(gateway, /const specialistType=analysisOnlyRequest\?null:agentTypeForIntent\(requestIntent\)/);
   assert.match(gateway, /eq\("agent_type",specialistType\)/);
   assert.match(gateway, /agent_routing:agent\?\(agentId\?"explicit":"automatic"\):"general"/);
   assert.match(gateway, /eq\("service_key","agent_orchestration"\)/);

@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import worker
 
@@ -123,6 +124,86 @@ class TermuxProjectBridgeTests(unittest.TestCase):
         result, _ = worker.execute_project_task(claim, "project_command")
         self.assertTrue(result["ok"])
         self.assertIn("SUMAF_DIRECT_EXECUTION_OK", result["stdout"])
+
+    def test_build_and_preview_runs_build_before_starting_live_server(self):
+        claim = {"execution_authorized": False, "files": [], "task": {
+            "id": "task-build-preview", "project_id": self.PROJECT_ID,
+            "input_context": {
+                "build_and_preview": True,
+                "build_argv": ["bash", "-lc", "npm install && npm run build"],
+                "preview_argv": ["bash", "-lc", "npm run dev -- --host 0.0.0.0 --port 4173"],
+                "cwd": ".", "timeout_seconds": 540, "preview_timeout_seconds": 45,
+                "port": 4173, "tunnel": False,
+            },
+        }}
+        calls = []
+        output = []
+        def build(*args, **kwargs):
+            calls.append("build")
+            kwargs["on_output"]("stdout", "vite build completed")
+            return {"ok": True, "exit_code": 0, "stdout": "build ok", "stderr": ""}
+        def preview(*args, **kwargs):
+            calls.append("preview")
+            return {"ok": True, "preview_url": "http://127.0.0.1:4173/", "local_preview_url": "http://127.0.0.1:4173/", "port": 4173}
+        with patch.object(worker, "run_project_command", side_effect=build), patch.object(worker, "start_project_preview", side_effect=preview):
+            result, _ = worker.execute_project_task(claim, "project_command", lambda channel, message: output.append((channel, message)))
+        self.assertEqual(calls, ["build", "preview"])
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["build_status"], "completed")
+        self.assertEqual(result["preview_status"], "ready")
+        self.assertEqual(result["preview_url"], "http://127.0.0.1:4173/")
+        self.assertTrue(any("تثبيت الحزم" in message for _, message in output))
+        self.assertTrue(any("Live Preview:" in message for _, message in output))
+
+    def test_build_and_preview_executes_real_build_and_serves_output(self):
+        import socket, sys, urllib.request
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        claim = {"execution_authorized": False, "files": [], "task": {
+            "id": "task-build-preview-real", "project_id": self.PROJECT_ID,
+            "input_context": {
+                "build_and_preview": True,
+                "build_argv": ["bash", "-lc", "mkdir -p dist && printf '<h1>SUMAF_BUILD_OK</h1>' > dist/index.html"],
+                "preview_argv": [sys.executable, "-m", "http.server", str(port), "--bind", "127.0.0.1", "--directory", "dist"],
+                "cwd": ".", "timeout_seconds": 30, "preview_timeout_seconds": 10,
+                "port": port, "tunnel": False,
+            },
+        }}
+        events = []
+        result, changes = worker.execute_project_task(claim, "project_command", lambda channel, message: events.append((channel, message)))
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["build_status"], "completed")
+        self.assertEqual(result["preview_status"], "ready")
+        import io, zipfile
+        archive, _ = worker.create_build_archive(worker.project_workspace(self.PROJECT_ID))
+        with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+            self.assertIn("dist/index.html", bundle.namelist())
+        with urllib.request.urlopen(result["preview_url"], timeout=3) as response:
+            self.assertIn(b"SUMAF_BUILD_OK", response.read())
+        stop_claim = {"execution_authorized": False, "files": [], "task": {
+            "id": "task-build-preview-real-stop", "project_id": self.PROJECT_ID,
+            "input_context": {"preview_action": "stop"},
+        }}
+        stopped, _ = worker.execute_project_task(stop_claim, "project_command")
+        self.assertTrue(stopped["ok"], stopped)
+
+    def test_build_failure_skips_live_preview(self):
+        claim = {"execution_authorized": False, "files": [], "task": {
+            "id": "task-build-failed", "project_id": self.PROJECT_ID,
+            "input_context": {
+                "build_and_preview": True,
+                "build_argv": ["bash", "-lc", "npm run build"],
+                "preview_argv": ["bash", "-lc", "npm run dev"],
+            },
+        }}
+        with patch.object(worker, "run_project_command", return_value={"ok": False, "exit_code": 2, "stderr": "BUILD_FAILED"}) as build, patch.object(worker, "start_project_preview") as preview:
+            result, _ = worker.execute_project_task(claim, "project_command")
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["build_status"], "failed")
+        self.assertEqual(result["preview_status"], "skipped")
+        preview.assert_not_called()
+        build.assert_called_once()
 
     def test_live_preview_starts_and_stops_a_project_server(self):
         import socket, sys, urllib.request

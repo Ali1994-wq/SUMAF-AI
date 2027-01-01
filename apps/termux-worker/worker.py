@@ -256,6 +256,48 @@ def execute_project_task(claim, key, on_output=None):
             result = stop_project_preview(str(root))
             if on_output:
                 on_output("system" if result.get("ok") else "stderr", "Live Preview stopped" if result.get("ok") else str(result.get("stderr") or "preview stop failed"))
+        elif context.get("build_and_preview") is True:
+            build_argv = context.get("build_argv")
+            preview_argv = context.get("preview_argv")
+            if not isinstance(build_argv, list) or not build_argv or not isinstance(preview_argv, list) or not preview_argv:
+                raise ExecutorError("INVALID_BUILD_AND_PREVIEW_REQUEST")
+            if on_output:
+                on_output("system", "بدأت مرحلة تثبيت الحزم وفحص البناء على Termux.")
+            build_result = run_project_command(
+                str(root), build_argv, cwd=context.get("cwd", "."),
+                timeout_seconds=int(context.get("timeout_seconds", 540)),
+                approval_granted=approved, on_output=on_output
+            )
+            if not build_result.get("ok"):
+                if on_output:
+                    on_output("stderr", "فشل البناء؛ لم يتم تشغيل خادم المعاينة.")
+                result = {
+                    "ok": False, "exit_code": int(build_result.get("exit_code", 1)),
+                    "build": build_result, "preview": None,
+                    "build_status": "failed", "preview_status": "skipped"
+                }
+            else:
+                if on_output:
+                    on_output("system", "اكتمل البناء بنجاح. جارٍ تشغيل خادم المعاينة الحية.")
+                preview_result = start_project_preview(
+                    str(root), preview_argv, cwd=context.get("cwd", "."),
+                    port=int(context.get("port", 4173)),
+                    timeout_seconds=int(context.get("preview_timeout_seconds", 45)),
+                    enable_tunnel=context.get("tunnel", True) is True
+                )
+                preview_ok = bool(preview_result.get("ok"))
+                if on_output:
+                    on_output("system" if preview_ok else "stderr",
+                              "Live Preview: " + str(preview_result.get("preview_url") or preview_result.get("stderr") or "server did not start"))
+                result = {
+                    "ok": preview_ok, "exit_code": 0 if preview_ok else int(preview_result.get("exit_code", 1)),
+                    "build": build_result, "preview": preview_result,
+                    "build_status": "completed", "preview_status": "ready" if preview_ok else "failed",
+                    "preview_url": preview_result.get("preview_url"),
+                    "public_preview_url": preview_result.get("public_preview_url"),
+                    "local_preview_url": preview_result.get("local_preview_url"),
+                    "port": preview_result.get("port", context.get("port", 4173))
+                }
         elif context.get("preview") is True:
             result = start_project_preview(
                 str(root), context.get("argv"), cwd=context.get("cwd", "."),
@@ -275,7 +317,6 @@ def execute_project_task(claim, key, on_output=None):
         raise ExecutorError("EXECUTOR_KEY_NOT_ALLOWED")
     changes = collect_project_changes(root, snapshot)
     return result, changes
-
 
 def build_event_sender(task, lease):
     sequence = 0
@@ -338,7 +379,7 @@ def process_task(claim):
     task=claim["task"]; key=claim.get("command_key","")
     lease=claim.get("lease_token","")
     emit,flush_events=build_event_sender(task, lease)
-    metadata={"executor":"sumaf-termux-worker","executor_version":"0.5.0","command_key":key}
+    metadata={"executor":"sumaf-termux-worker","executor_version":"0.6.0","command_key":key}
     try:
         file_changes=[]
         if key in PROJECT_TASK_KEYS:
