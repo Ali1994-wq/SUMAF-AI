@@ -292,7 +292,8 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(source, /async function createNewChat/);
   assert.match(source, /freshConversationRef\.current=true/);
   assert.match(source, /project_id:null/);
-  assert.match(source, /conversationRestoreStartedRef\.current/);
+  assert.match(source, /conversationRestoreKeyRef\.current/);
+  assert.match(source, /conversationRestoring/);
   assert.match(source, /async function startVoiceRecording\(\)/);
   assert.match(source, /conversationId!==voiceConversationIdRef\.current/);
   assert.match(source, /voiceConversationIdRef\.current=conversationId/);
