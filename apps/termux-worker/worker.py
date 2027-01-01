@@ -379,7 +379,7 @@ def process_task(claim):
     task=claim["task"]; key=claim.get("command_key","")
     lease=claim.get("lease_token","")
     emit,flush_events=build_event_sender(task, lease)
-    metadata={"executor":"sumaf-termux-worker","executor_version":"0.5.0","command_key":key}
+    metadata={"executor":"sumaf-termux-worker","executor_version":"0.6.0","command_key":key}
     try:
         file_changes=[]
         if key in PROJECT_TASK_KEYS:
