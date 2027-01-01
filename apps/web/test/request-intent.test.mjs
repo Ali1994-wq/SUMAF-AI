@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { detectAnalysisOnlyIntent, detectCodeEditIntent } from "../src/utils/request-intent.mjs";
+import { detectAnalysisOnlyIntent, detectCodeEditIntent, detectProjectInspectionIntent } from "../src/utils/request-intent.mjs";
 
 test("routes explicit code edits to the editor", () => {
   assert.equal(detectCodeEditIntent("أصلح هذا الخطأ في الكود"), true);
@@ -28,7 +28,8 @@ test("analysis-only requests override create/build keywords", () => {
   assert.equal(detectAnalysisOnlyIntent("Start by analyzing the requirements and defining the architecture. Do not create or modify anything yet."), true);
   assert.equal(detectAnalysisOnlyIntent("حلل المشروع وحدد الأخطاء ثم أصلحها في الملفات"), false);
   assert.equal(detectAnalysisOnlyIntent("راجع الكود دون تعديله، ثم أصلح زر تسجيل الدخول"), false);
-  assert.equal(detectAnalysisOnlyIntent("راجع الكود في المشروع الحالي دون تعديله"), false);
+  assert.equal(detectAnalysisOnlyIntent("راجع الكود في المشروع الحالي دون تعديله"), true);
+  assert.equal(detectProjectInspectionIntent("راجع الكود في المشروع الحالي دون تعديله"), true);
   assert.equal(detectAnalysisOnlyIntent("Build a web application with login and reports"), false);
   assert.equal(detectAnalysisOnlyIntent("راجع الكود واشرح الأخطاء دون تعديل الملفات"), true);
 });
