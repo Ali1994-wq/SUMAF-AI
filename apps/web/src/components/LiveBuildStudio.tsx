@@ -5,11 +5,11 @@ import { gateway } from "../lib/api";
 type BuildTask = { id:string; title:string; status:string; result:any; escalation_reason?:string|null; created_at:string; updated_at:string };
 type BuildEvent = { id:number; sequence:number; channel:string; message:string; created_at:string };
 type BuildActivityItem = { id:string; label:string; status:"running"|"completed"|"failed"|"info"; detail?:string };
-type Props = { client:any; token:string; workspaceId:string; projectId:string; taskId?:string|null; activity?:BuildActivityItem[] };
+type Props = { client:any; token:string; workspaceId:string; projectId:string; taskId?:string|null; activity?:BuildActivityItem[]; planText?:string };
 const DEFAULT_COMMAND="pnpm run build";
 const STAGES=["استلام الطلب وتحليل المشروع","تثبيت الحزم وتنفيذ البناء على Termux","تشغيل خادم التطوير والتحقق من المعاينة","عرض المعاينة الحية وتجهيز الحزمة"];
 
-export default function LiveBuildStudio({client,token,workspaceId,projectId,taskId=null,activity=[]}:Props){
+export default function LiveBuildStudio({client,token,workspaceId,projectId,taskId=null,activity=[],planText=""}:Props){
  const [command,setCommand]=useState(DEFAULT_COMMAND);
  const [previewCommand,setPreviewCommand]=useState("pnpm run dev -- --host 127.0.0.1 --port 4173 --strictPort");
  const [previewBusy,setPreviewBusy]=useState(false);
@@ -122,6 +122,7 @@ export default function LiveBuildStudio({client,token,workspaceId,projectId,task
  return <div className="live-build-studio" dir="rtl" data-automated={activity.length>0?"true":"false"}>
   <div className="live-build-head"><div><small>SUMAF AI · TERMUX EXECUTION</small><h3><Activity size={17}/> مركز Termux Studio</h3><p>بناء المشاريع وتشغيل خادم التطوير ومراقبة أحداث Termux مباشرة من داخل SUMAF AI.</p></div><span className={running?"live-status running":done?"live-status success":failed?"live-status failed":"live-status idle"}>{running?"قيد التنفيذ":done?"اكتمل البناء":failed?"فشل التنفيذ":awaitingApproval?"بانتظار الموافقة":task?.status==="queued"?"في طابور Termux":task?.status==="awaiting_approval"?"مطلوب اعتماد":"جاهز"}</span></div>
   {activity.length>0&&<div className="live-build-auto-banner"><Activity size={14}/> بناء تلقائي من المحادثة · تحليل، كتابة ملفات، تنفيذ فعلي على Termux ومعاينة حية</div>}
+  {planText.trim()&&<div className="build-plan-card"><small>خطة البناء المعلنة</small><p>{planText}</p></div>}
   <div className="live-build-controls"><label>أمر Termux الكامل<input value={command} onChange={e=>setCommand(e.target.value)} disabled={busy||running} placeholder="مثال: pnpm install && pnpm run build"/></label><button className="live-build-start" onClick={()=>void startBuild()} disabled={busy||running||!projectId||!command.trim()}><Play size={14}/>{busy?"جارٍ الإرسال…":"بدء البناء على Termux"}</button><button className="live-build-refresh" onClick={()=>void refresh()} disabled={!task||busy}><RefreshCw size={14}/></button></div>
   <div className="live-build-controls">
    <label>أمر تشغيل خادم التطوير<input value={previewCommand} onChange={e=>setPreviewCommand(e.target.value)} disabled={previewBusy||running} placeholder="pnpm run dev -- --host 127.0.0.1 --port 4173 --strictPort"/></label>
