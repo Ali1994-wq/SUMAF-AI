@@ -45,7 +45,7 @@ async function verifyCredential(provider:string,token:string):Promise<{accountLa
     case "vercel":
       result=await requestJson("https://api.vercel.com/v2/user",{headers:auth});
       if(!result.payload?.user?.id)return null;
-      const projectAccess=await requestJson("https://api.vercel.com/v9/projects?limit=1",{headers:auth});
+      const projectAccess=await requestJson("https://api.vercel.com/v10/projects?limit=1",{headers:auth});
       if(!Array.isArray(projectAccess.payload?.projects))return null;
       return {accountLabel:String(result.payload.user.username||result.payload.user.email||"Vercel account"),scopes:["user:verified","projects:read"]};
     case "cloudflare":
