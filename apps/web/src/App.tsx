@@ -288,7 +288,13 @@ export default function App() {
         if(active)setConversationRestoring(false);
       }
     })();
-    return()=>{active=false;};
+    return()=>{
+      active=false;
+      if(conversationRestoreKeyRef.current===restoreKey){
+        conversationRestoreKeyRef.current="";
+        setConversationRestoring(false);
+      }
+    };
   },[client,workspaceId,userId,preferences.saveHistory]);
 
   async function signIn(e:FormEvent){e.preventDefault();const auth=client;if(!auth)return;setAuthBusy(true);setError("");try{
