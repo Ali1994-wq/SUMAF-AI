@@ -826,8 +826,8 @@ async function handleGatewayRequest(req:Request,emit?:((event:Record<string,unkn
   }
   const hasImageInput=messages.some(m=>m.role==="user"&&Array.isArray(m.content)&&m.content.some((part:any)=>part?.type==="image_url"));
   const explicitProjectListRequest=/(?:\b(?:list|show|display)\b.{0,50}\b(?:my\s+)?projects?\b|(?:اعرض|أعرض|عرض|قائمة|اظهر|أظهر).{0,45}(?:مشاريعي|المشاريع|المشروعات))/iu.test(requestText);
-  const projectOperationIntent=!analysisOnlyRequest&&/(?:\b(?:create|build|develop|implement|generate|modify|update|fix|debug|edit|inspect|review|audit)\b.{0,80}\b(?:project|repo|code|file)\b|(?:أنشئ|انشئ|إنشاء|ابني|ابنِ|برمج|طوّر|طور|عدّل|عدل|أصلح|اصلح|افحص|راجع|حلل|حلّل).{0,80}(?:مشروع|المشروع|المستودع|الكود|الملفات))/iu.test(requestText);
-  const projectScopedRequest=!analysisOnlyRequest&&(Boolean(requestedProjectId)||projectOperationIntent||requestIntent==="code");
+  const projectCreationIntent=/(?:\b(?:create|build|develop|implement|generate|make)\b.{0,80}\b(?:app|application|site|website|project|system|tool)\b|(?:أنشئ|انشئ|إنشاء|ابني|ابنِ|برمج|طوّر|طور|اصنع|بناء).{0,80}(?:تطبيق|موقع|نظام|مشروع|ميزة|وحدة|صفحة))/iu.test(requestText);
+  const projectScopedRequest=!analysisOnlyRequest&&(Boolean(requestedProjectId)||projectCreationIntent||requestIntent==="project");
   const deepAnswerIntent=analysisOnlyRequest||requestIntent==="research"||/(?:ما الفرق|ما هو|ما هي|كيف يعمل|كيف تعمل|اشرح|بالتفصيل|حلل|قارن|لماذا|what is|how does|how do|explain|compare|why|pros and cons)/iu.test(requestText);
   const complexRequest=analysisOnlyRequest||hasImageInput||deepAnswerIntent||requestText.length>1800;
   if(providerName==="openrouter")modelForRequest=complexRequest?advancedModel:fastModel;
