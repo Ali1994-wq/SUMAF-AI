@@ -72,7 +72,7 @@ export default function LiveBuildStudio({client,token,workspaceId,projectId,prev
   if(!token||!workspaceId||!projectId){setNotice("اختر مشروعاً وسجّل الدخول أولاً.");return;}
   setPreviewBusy(true);setNotice("");setEvents([]);setArtifact(null);setTask(null);setApprovalId(null);
   try{
-   const created=await gateway<any>("/tasks",token,{method:"POST",body:JSON.stringify({title,task_type:"project_command",project_id:projectId,input_context:{argv:["bash","-lc",script],cwd:".",timeout_seconds:120,preview_task:true}})});
+   const created=await gateway<any>("/tasks",token,{method:"POST",body:JSON.stringify({title,task_type:"project_command",project_id:projectId,input_context:{argv:["bash","-lc",script],cwd:".",timeout_seconds:240,preview_task:true}})});
    const next=(created.task||created) as BuildTask;
    if(!next?.id)throw new Error("لم يرجع الخادم رقم مهمة المعاينة.");
    let pendingApprovalId=typeof created.approval?.id==="string"?created.approval.id:null;
@@ -83,7 +83,7 @@ export default function LiveBuildStudio({client,token,workspaceId,projectId,prev
   finally{setPreviewBusy(false);}
  }
  async function startPreview(){
-  const dir="$HOME/.sumaf-preview/"+projectId;
+  const dir='"$HOME/.sumaf-preview/"+projectId+""';
   const command=shellQuote(previewCommand.trim());
   const script=[
    "set -eu",
