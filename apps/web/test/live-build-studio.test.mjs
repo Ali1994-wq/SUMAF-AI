@@ -56,3 +56,13 @@ test('Termux worker logs idle claims and identifies the failing request phase', 
   assert.match(worker, /loop_error phase=/);
   assert.match(worker, /http_error phase=/);
 });
+
+test('Terminal explains missing auth, workspace and project context separately and exposes project selection', async () => {
+  const app = await read('../src/App.tsx');
+  assert.match(app, /جلسة الدخول غير جاهزة/);
+  assert.match(app, /لا توجد مساحة عمل متاحة لهذا الحساب/);
+  assert.match(app, /لا توجد مشاريع في مساحة العمل الحالية/);
+  assert.match(app, /aria-label="مشروع Terminal"/);
+  assert.match(app, /project_id:activeProjectId/);
+  assert.match(app, /activeProjectId=projects\.find/);
+});
