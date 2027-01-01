@@ -416,6 +416,15 @@ jobs:
             resource_type text not null, resource_id text, details jsonb not null default '{}'::jsonb,
             created_at timestamptz not null default now()
           );          create table sumaf_ai.conversations (id uuid primary key, user_id uuid not null, title text, updated_at timestamptz not null default now());
+          create schema storage;
+          grant usage on schema storage to service_role;
+          create table storage.buckets (
+            id text primary key,
+            name text not null,
+            public boolean not null default false,
+            file_size_limit bigint,
+            allowed_mime_types text[]
+          );
           create schema vault;
           create table vault.secrets (id uuid primary key);
           create view vault.decrypted_secrets as select id, 'test-only'::text as decrypted_secret from vault.secrets;
@@ -436,6 +445,7 @@ jobs:
           psql -h localhost -U postgres -d sumaf_ai_ui_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261223120000_sumaf_ai_termux_readonly_device_commands.sql
           psql -h localhost -U postgres -d sumaf_ai_ui_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261223133000_sumaf_ai_project_rag_and_mcp_registry.sql
           psql -h localhost -U postgres -d sumaf_ai_ui_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261223150000_sumaf_ai_termux_project_execution.sql
+          psql -h localhost -U postgres -d sumaf_ai_ui_test -v ON_ERROR_STOP=1 -f supabase/migrations/20270101090000_sumaf_ai_live_build_studio.sql
           psql -h localhost -U postgres -d sumaf_ai_ui_test -v ON_ERROR_STOP=1 <<'SQL'
           do $$
           begin
@@ -450,6 +460,15 @@ jobs:
             end if;
             if not exists (select 1 from information_schema.tables where table_schema='sumaf_ai' and table_name='integration_connections') then
               raise exception 'integration connections migration missing';
+            end if;
+            if not exists (select 1 from information_schema.tables where table_schema='sumaf_ai' and table_name='build_events') then
+              raise exception 'live build events migration missing';
+            end if;
+            if not exists (select 1 from information_schema.tables where table_schema='sumaf_ai' and table_name='build_artifacts') then
+              raise exception 'live build artifacts migration missing';
+            end if;
+            if not exists (select 1 from storage.buckets where id='sumaf-build-artifacts' and public=false) then
+              raise exception 'private build artifact bucket missing';
             end if;
           end $$;
           SQL
