@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert";
-import { classifyRequestIntent, isAnalysisOnlyRequest, isToolAllowedForRequest } from "./agent-runtime.mjs";
+import { classifyRequestIntent, isAnalysisOnlyRequest, isProjectInspectionRequest, isToolAllowedForRequest } from "./agent-runtime.mjs";
 
 Deno.test("analysis-only Secure request stays in conversation mode even with pasted Vercel logs", () => {
   const request = `أنشئ تطبيق Secure وفق المتطلبات التالية:
@@ -34,10 +34,13 @@ Deno.test("Arabic code review and remediation routes to engineering", () => {
   assertEquals(classifyRequestIntent("Review the project code and fix all errors"), "code");
 });
 
-Deno.test("read-only inspection of an existing project keeps project scope", () => {
+Deno.test("read-only inspection of an existing project keeps project scope without write tools", () => {
   const request = "راجع الكود في المشروع الحالي دون تعديله";
-  assertEquals(isAnalysisOnlyRequest(request), false);
-  assertEquals(classifyRequestIntent(request), "code");
+  assertEquals(isAnalysisOnlyRequest(request), true);
+  assertEquals(isProjectInspectionRequest(request), true);
+  assertEquals(classifyRequestIntent(request), "conversation");
+  assertEquals(isToolAllowedForRequest("search_project_context", { analysisOnly: true, projectScoped: true }), true);
+  assertEquals(isToolAllowedForRequest("write_project_files", { analysisOnly: true, projectScoped: true }), false);
 });
 
 Deno.test("analysis-only requests cannot invoke project writes, MCP, or connected API tools", () => {
