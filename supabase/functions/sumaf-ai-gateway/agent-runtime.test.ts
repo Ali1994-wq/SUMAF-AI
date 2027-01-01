@@ -33,6 +33,12 @@ Deno.test("Arabic code review and remediation routes to engineering", () => {
   assertEquals(classifyRequestIntent("Review the project code and fix all errors"), "code");
 });
 
+Deno.test("read-only inspection of an existing project keeps project scope", () => {
+  const request = "راجع الكود في المشروع الحالي دون تعديله";
+  assertEquals(isAnalysisOnlyRequest(request), false);
+  assertEquals(classifyRequestIntent(request), "code");
+});
+
 Deno.test("analysis-only guard does not suppress a requested fix after review", () => {
   assertEquals(isAnalysisOnlyRequest("راجع الكود دون تعديله، ثم أصلح زر تسجيل الدخول"), false);
 });
