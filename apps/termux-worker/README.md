@@ -6,8 +6,9 @@ This worker runs on Android inside Termux and polls the SUMAF AI gateway over ou
 
 - Every local project task carries a server-validated `project_id`; the model never supplies an absolute filesystem root.
 - The worker materializes the project file snapshot into its fixed local directory: `workspaces/<project_id>/`.
-- Project file operations use relative paths only. Reads, lists, writes and directory creation use the non-approval `plan_diff` path. Delete and move are approval-gated.
-- Project commands use argv arrays, bounded output and timeouts. An explicitly approved `bash -lc` or `sh -lc` command can invoke the full command set installed in Termux. Every shell, code, test, build and package command requires a server-side approved task lease.
+- Project file operations use relative paths only. Reads, lists and writes use the scoped project workspace; delete and move remain approval-gated.
+- User-requested project commands run directly under the authenticated Termux app user without an additional SUMAF approval prompt. Android/Termux permissions remain the execution boundary. Commands use argv arrays, bounded output and timeouts.
+- The automatic build pipeline runs dependency installation and the project's real build command, streams stdout/stderr into `sumaf_ai.build_events`, then starts the development server and returns its live preview URL.
 - Changed files are returned with the completion payload and persisted to `sumaf_ai.project_files`; the database trigger refreshes the project file index.
 - The worker accepts the approval flag only from the Gateway claim response, which derives it from the database approval record. It ignores any approval value inside task input.
 
@@ -21,7 +22,7 @@ This is a Termux execution adapter, **not a sandbox**. Approved shell commands r
 
 ## Live development preview
 
-The web Live Build Studio can start a user-selected development command on port 4173 and expose it through a Cloudflare Quick Tunnel. If `cloudflared` is missing, the approved preview task installs it through Termux `pkg`. The resulting `trycloudflare.com` URL is temporary and public to anyone who has the link; it stops working when the tunnel process stops. Use this only for development previews, never production secrets or private admin interfaces. Cloudflare Quick Tunnels do not support Server-Sent Events (SSE).
+The Live Build Studio starts the development server on port 4173 after a successful build and exposes it through the worker's SSH reverse tunnel when available. The resulting preview URL is temporary and accessible to anyone who has the link; it stops working when the tunnel process stops. Use it only for development previews, never production secrets or private admin interfaces.
 
 ## Local setup
 
