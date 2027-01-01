@@ -982,6 +982,10 @@ export default function App() {
       const projectToOpen=targetProject||(verifiedProjectId?refreshedProjects.find(item=>item.id===verifiedProjectId):undefined);
       if(projectToOpen){
         const refreshed=await loadProjectFiles(client,workspaceId,projectToOpen.id);
+        if(currentConversation){
+          const {error:conversationProjectError}=await client.schema("sumaf_ai").from("conversations").update({project_id:projectToOpen.id,updated_at:new Date().toISOString()}).eq("id",currentConversation).eq("workspace_id",workspaceId).eq("user_id",userId);
+          if(conversationProjectError)throw conversationProjectError;
+        }
         setProjectId(projectToOpen.id);setProjects(current=>current.some(item=>item.id===projectToOpen.id)?current:[...current,projectToOpen]);
         setFiles(refreshed);
         setSelectedPath(current=>refreshed.some(file=>file.path===current)?current:(refreshed[0]?.path||""));
