@@ -451,7 +451,7 @@
 
 
 /* Mobile build monitor: expand the existing Studio into a full-screen live workbench. */
-@media(max-width:760px){
+@media(max-width:760px), (max-height:600px) and (pointer:coarse){
   .studio-pane.live-build-expanded{
     position:fixed;inset:calc(env(safe-area-inset-top) + 7px) 7px calc(env(safe-area-inset-bottom) + 7px);
     z-index:1200;min-height:0!important;display:flex;flex-direction:column;
@@ -478,4 +478,4 @@
 .build-activity-live>div{white-space:pre-wrap;overflow-wrap:anywhere}
 .build-activity-live>div span{color:#7f94b1}
 .build-activity-live>div.stderr{color:#ff9baa}
-@media(min-width:761px){.studio-collapse{display:none}}
+@media(min-width:761px) and (pointer:fine){.studio-collapse{display:none}}
