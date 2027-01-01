@@ -997,9 +997,7 @@ async function handleGatewayRequest(req:Request,emit?:((event:Record<string,unkn
       if(typeof secret!=="string"||secret.length<8)throw new Error("MCP_PROVIDER_CREDENTIAL_MISSING");
       const advertised=await callMcp(server.endpoint_url,secret,"tools/list",{});
       const selected=(advertised.tools??[]).find((tool:any)=>tool.name===toolName);
-      if(!selected)throw new Error("MCP_TOOL_NOT_FOUND");
-
-[executed on device: localhost (9f0651a8-bf22-4edd-afe1-b1367e17a4e1)]      if(grant.access_mode==="read"&&selected.annotations?.readOnlyHint!==true)throw new Error("MCP_TOOL_NOT_DECLARED_READ_ONLY");
+      if(!selected)throw new Error("MCP_TOOL_NOT_FOUND");      if(grant.access_mode==="read"&&selected.annotations?.readOnlyHint!==true)throw new Error("MCP_TOOL_NOT_DECLARED_READ_ONLY");
       if(grant.access_mode!=="read"){
        const {data:task,error:taskError}=await admin.schema("sumaf_ai").rpc("create_task_request",{p_workspace_id:workspace.id,p_user_id:userData.user.id,p_project_id:null,p_title:"طلب تنفيذ MCP: "+toolName,p_task_type:"command",p_execution_mode:"scoped_write",p_input_context:{provider:server.provider,server_id:server.id,tool_name:toolName,arguments:scrub(toolArgs)}});
        if(taskError)throw new Error("MCP_WRITE_APPROVAL_REQUEST_FAILED");result={ok:false,code:"MCP_WRITE_REQUIRES_APPROVAL",approval_task:task};status="blocked";
@@ -1128,5 +1126,3 @@ Deno.serve((req:Request)=>{
  });
  return new Response(stream,{status:200,headers:{...cors,"Content-Type":"text/event-stream; charset=utf-8","Cache-Control":"no-cache, no-transform","Connection":"keep-alive","X-Accel-Buffering":"no"}});
 });
-
-[executed on device: localhost (9f0651a8-bf22-4edd-afe1-b1367e17a4e1)]

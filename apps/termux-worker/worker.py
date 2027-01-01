@@ -428,5 +428,3 @@ def main():
             time.sleep(10)
 
 if __name__=="__main__": main()
-
-[executed on device: localhost (9f0651a8-bf22-4edd-afe1-b1367e17a4e1)]

@@ -29,5 +29,3 @@ test('private build artifact schema scopes event and artifact reads to the owner
   assert.match(migration, /create policy build_artifacts_read_own[\s\S]*user_id = \(select auth\.uid\(\)\)/);
   assert.match(migration, /values \('sumaf-build-artifacts','sumaf-build-artifacts',false/);
 });
-
-[executed on device: localhost (9f0651a8-bf22-4edd-afe1-b1367e17a4e1)]

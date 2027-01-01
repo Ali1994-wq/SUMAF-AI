@@ -913,5 +913,3 @@ export default function App() {
     {megaMessage&&<div className="mega-status-banner"><CloudUpload size={15}/><span>{megaMessage}</span><button onClick={()=>setMegaMessage("")}>×</button></div>}
   </main>;
 }
-
-[executed on device: localhost (9f0651a8-bf22-4edd-afe1-b1367e17a4e1)]

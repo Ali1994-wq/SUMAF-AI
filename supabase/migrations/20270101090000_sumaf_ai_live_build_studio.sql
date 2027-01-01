@@ -41,5 +41,3 @@ create policy build_artifacts_read_own on sumaf_ai.build_artifacts for select to
 insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types)
 values ('sumaf-build-artifacts','sumaf-build-artifacts',false,52428800,array['application/zip'])
 on conflict (id) do update set public=false,file_size_limit=52428800,allowed_mime_types=array['application/zip'];
-
-[executed on device: localhost (9f0651a8-bf22-4edd-afe1-b1367e17a4e1)]

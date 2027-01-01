@@ -449,5 +449,3 @@ test("gateway accepts text-only multipart content extracted from PDFs", () => {
   assert.match(gateway, /if\(!textChars\)return json\(422,\{ok:false,code:"MESSAGE_TEXT_REQUIRED"\}\)/);
   assert.doesNotMatch(gateway, /TEXT_AND_IMAGE_REQUIRED/);
 });
-
-[executed on device: localhost (9f0651a8-bf22-4edd-afe1-b1367e17a4e1)]
