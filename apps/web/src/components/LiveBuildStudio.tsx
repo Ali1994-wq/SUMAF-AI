@@ -83,7 +83,7 @@ export default function LiveBuildStudio({client,token,workspaceId,projectId,prev
   finally{setPreviewBusy(false);}
  }
  async function startPreview(){
-  const dir='"$HOME/.sumaf-preview/"+projectId+""';
+  const dir='"$HOME/.sumaf-preview/'+projectId+'"';
   const command=shellQuote(previewCommand.trim());
   const script=[
    "set -eu",
