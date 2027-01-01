@@ -283,7 +283,7 @@ def execute_project_task(claim, key, on_output=None):
                     str(root), preview_argv, cwd=context.get("cwd", "."),
                     port=int(context.get("port", 4173)),
                     timeout_seconds=int(context.get("preview_timeout_seconds", 45)),
-                    enable_tunnel=context.get("tunnel", True) is True
+                    enable_tunnel=context.get("tunnel", False) is True
                 )
                 preview_ok = bool(preview_result.get("ok"))
                 if on_output:
@@ -302,7 +302,7 @@ def execute_project_task(claim, key, on_output=None):
             result = start_project_preview(
                 str(root), context.get("argv"), cwd=context.get("cwd", "."),
                 port=int(context.get("port", 4173)), timeout_seconds=int(context.get("timeout_seconds", 45)),
-                enable_tunnel=context.get("tunnel", True) is True
+                enable_tunnel=context.get("tunnel", False) is True
             )
             if on_output:
                 on_output("system" if result.get("ok") else "stderr", "Live Preview: " + str(result.get("preview_url") or result.get("stderr") or "server did not start"))
@@ -472,3 +472,5 @@ def main():
             time.sleep(10)
 
 if __name__=="__main__": main()
+
+[executed on device: localhost (9f0651a8-bf22-4edd-afe1-b1367e17a4e1)]
