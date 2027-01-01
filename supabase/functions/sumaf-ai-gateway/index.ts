@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders as supabaseCorsHeaders } from "npm:@supabase/supabase-js@2/cors";
-import { classifyRequestIntent, isAnalysisOnlyRequest, isToolAllowedForRequest, agentTypeForIntent, extractAssistantText, isInferenceRoutePath } from "./agent-runtime.mjs";
+import { classifyRequestIntent, isAnalysisOnlyRequest, isProjectInspectionRequest, isToolAllowedForRequest, agentTypeForIntent, extractAssistantText, isInferenceRoutePath } from "./agent-runtime.mjs";
 import { validateProjectFileBatch, validateProjectName, isProjectType } from "./project-files.mjs";
 import { collectProviderStream } from "./provider-stream.mjs";
 import { resolveMcpToolPermission } from "./mcp-permissions.ts";
@@ -815,6 +815,7 @@ async function handleGatewayRequest(req:Request,emit?:((event:Record<string,unkn
   const requestText=typeof latestUserMessage?.content==="string"?latestUserMessage.content:
    Array.isArray(latestUserMessage?.content)?latestUserMessage.content.map((part:any)=>typeof part?.text==="string"?part.text:"").join("\n"):"";
   const analysisOnlyRequest=isAnalysisOnlyRequest(requestText);
+  const projectInspectionRequest=isProjectInspectionRequest(requestText);
   const requestIntent=analysisOnlyRequest?"conversation":classifyRequestIntent(requestText);
   const specialistType=analysisOnlyRequest?null:agentTypeForIntent(requestIntent);
   if(!agent&&specialistType){
@@ -827,7 +828,7 @@ async function handleGatewayRequest(req:Request,emit?:((event:Record<string,unkn
   const hasImageInput=messages.some(m=>m.role==="user"&&Array.isArray(m.content)&&m.content.some((part:any)=>part?.type==="image_url"));
   const explicitProjectListRequest=/(?:\b(?:list|show|display)\b.{0,50}\b(?:my\s+)?projects?\b|(?:اعرض|أعرض|عرض|قائمة|اظهر|أظهر).{0,45}(?:مشاريعي|المشاريع|المشروعات))/iu.test(requestText);
   const projectCreationIntent=/(?:\b(?:create|build|develop|implement|generate|make)\b.{0,80}\b(?:app|application|site|website|project|system|tool)\b|(?:أنشئ|انشئ|إنشاء|ابني|ابنِ|برمج|طوّر|طور|اصنع|بناء).{0,80}(?:تطبيق|موقع|نظام|مشروع|ميزة|وحدة|صفحة))/iu.test(requestText);
-  const projectScopedRequest=!analysisOnlyRequest&&(Boolean(requestedProjectId)||projectCreationIntent||requestIntent==="project");
+  const projectScopedRequest=analysisOnlyRequest?Boolean(requestedProjectId)&&projectInspectionRequest:(Boolean(requestedProjectId)||projectCreationIntent||requestIntent==="project");
   const deepAnswerIntent=analysisOnlyRequest||requestIntent==="research"||/(?:ما الفرق|ما هو|ما هي|كيف يعمل|كيف تعمل|اشرح|بالتفصيل|حلل|قارن|لماذا|what is|how does|how do|explain|compare|why|pros and cons)/iu.test(requestText);
   const complexRequest=analysisOnlyRequest||hasImageInput||deepAnswerIntent||requestText.length>1800;
   if(providerName==="openrouter")modelForRequest=complexRequest?advancedModel:fastModel;
