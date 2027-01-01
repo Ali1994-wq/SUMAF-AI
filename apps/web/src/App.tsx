@@ -935,7 +935,30 @@ export default function App() {
         "For research or external repositories, use web_search or connected GitHub/MCP/API read tools when needed. Destructive or production actions require their existing authorization."
       ].join("\n\n");
       setChatProgress("تم تجهيز سياق المشروع. النموذج يعالج الطلب وقد يستدعي أدوات البحث أو التنفيذ");
-      inference=await streamInference(activeToken,{...(targetProject?{project_id:targetProject.id}:{}),messages:[{role:"user",content:executionContract+"\n\nUSER REQUEST:\n"+implementationRequest}],max_tokens:4096,temperature:0.1},event=>{if(event.type==="status"){const labels:Record<string,string>={request_received:"تم استلام الطلب وبدء المعالجة",model_request:"جارٍ الاتصال بالنموذج: "+(event.phase||"معالجة الطلب"),model_response_received:"وصلت بيانات النموذج، جارٍ متابعة المعالجة"};setChatProgress(labels[event.stage]||"جارٍ معالجة الطلب");}else if(event.type==="token"){setStreamingReply(current=>current+event.text);setChatProgress("جارٍ استقبال الرد تدريجياً");}else if(event.type==="tool_start"){setChatProgress("جارٍ تنفيذ الأداة: "+event.tool_name);}else if(event.type==="tool_result"){setChatProgress("اكتمل تنفيذ الأداة: "+event.tool_name+" ("+event.status+")");}else if(event.type==="done"){setChatProgress("اكتمل الرد");}});
+      inference=await streamInference(activeToken,{...(targetProject?{project_id:targetProject.id}:{}),messages:[{role:"user",content:executionContract+"\n\nUSER REQUEST:\n"+implementationRequest}],max_tokens:4096,temperature:0.1},event=>{
+         if(event.type==="status"){
+           const labels:Record<string,string>={request_received:"تم استلام الطلب",model_request:"تحليل المتطلبات وتجهيز خطوات البناء",model_response_received:"تم استلام خطة المرحلة التالية"};
+           setChatProgress(labels[event.stage]||"جارٍ تجهيز البناء");
+           if(event.stage==="request_received")setBuildActivity(current=>[...current,{id:String(Date.now()),label:"بدء تحليل المتطلبات",status:"completed"}].slice(-20));
+           if(event.stage==="model_request")setBuildActivity(current=>[...current,{id:String(Date.now()),label:"اختيار الهيكل والتقنيات المناسبة",status:"running"}].slice(-20));
+         }else if(event.type==="token"){
+           setStreamingReply(current=>current+event.text);
+         }else if(event.type==="tool_start"){
+           const labels:Record<string,string>={search_project_context:"فحص ملفات المشروع الحالي",create_project:"إنشاء مساحة المشروع",write_project_files:"كتابة ملفات التطبيق داخل الاستديو",queue_task:"إرسال مهمة البناء إلى Termux"};
+           const label=labels[String(event.tool_name)]||("تنفيذ "+String(event.tool_name));
+           setChatProgress(label);
+           setBuildActivity(current=>[...current,{id:String(Date.now()),label,status:"running"}].slice(-20));
+         }else if(event.type==="tool_result"){
+           const tool=String(event.tool_name||"");
+           const label=tool==="create_project"?"تم تجهيز مساحة المشروع":tool==="write_project_files"?"تم حفظ ملفات التطبيق":tool==="queue_task"?"تم إرسال البناء إلى Termux":("اكتملت الأداة: "+tool);
+           const status=event.status==="succeeded"?"completed":"failed";
+           setBuildActivity(current=>[...current,{id:String(Date.now()),label,status,detail:String(event.status||"")}].slice(-20));
+           if(typeof event.task_id==="string"){setBuildTaskId(event.task_id);setBuildActivity(current=>[...current,{id:String(Date.now())+"-task",label:"Termux Worker يستلم مهمة البناء",status:"running"}].slice(-20));}
+           setChatProgress(label+(status==="failed"?" · فشل":" · اكتمل"));
+         }else if(event.type==="done"){
+           setChatProgress("اكتمل إعداد الطلب؛ متابعة تنفيذ Termux");
+         }
+       });
       if(!inference.reply)throw new Error("EMPTY_MODEL_REPLY");
       assistantReply=inference.reply;
       const actions=inference.tool_invocations||[];
