@@ -15,8 +15,13 @@ test('Live Build Studio queues direct Termux commands and renders persisted even
   assert.match(component, /from\("build_events"\)/);
   assert.match(component, /setInterval\(\(\)=>void tick\(\),1200\)/);
   assert.match(component, /preview:true/);
-  assert.match(component, /tunnel:true/);
-  assert.match(component, /public_preview_url/);
+  assert.match(component, /tunnel:false/);
+  assert.doesNotMatch(component, /app\.lhr\.life|public_preview_url/);
+  assert.match(component, /معاينة محلية خاصة/);
+  assert.match(app, /tunnel=false/);
+  assert.match(app, /--host 127\.0\.0\.1 --port 4173 --strictPort/);
+  assert.match(gateway, /tunnel=false/);
+  assert.match(gateway, /127\.0\.0\.1/);
   assert.match(component, /ArrowDownToLine/);
   assert.match(gateway, /route==="events"\|\|route==="artifact"/);
   assert.match(gateway, /TASK_LEASE_INVALID_OR_EXPIRED/);
@@ -74,3 +79,5 @@ test('Termux Studio explains missing auth, workspace and project context separat
   assert.match(app, /project_id:activeProjectId/);
   assert.match(app, /activeProjectId=projects\.find/);
 });
+
+[executed on device: localhost (9f0651a8-bf22-4edd-afe1-b1367e17a4e1)]
