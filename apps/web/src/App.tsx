@@ -915,6 +915,8 @@ export default function App() {
       inference={reply:assistantReply} as InferenceResponse;
     }else if(implementationIntent){
       setChatProgress("جارٍ تحليل طلب البناء وتجهيز سياق المشروع");
+      setStudioView("build");setStudioBuildExpanded(true);setBuildTaskId(null);
+      setBuildActivity([{id:String(Date.now()),label:"استلام طلب البناء وتحليل المتطلبات",status:"running"}]);
       const targetProject=projects.find(item=>item.id===projectId);
       const htmlAttachment=pendingAttachments.find(file=>/\.html?$/i.test(file.name)||/text\/html/i.test(file.type));
       let implementationRequest=text;
