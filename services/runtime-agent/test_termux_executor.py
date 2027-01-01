@@ -87,10 +87,17 @@ class TermuxExecutorTests(unittest.TestCase):
         self.assertIn(("stdout", "live-out"), events)
         self.assertIn(("stderr", "live-err"), events)
 
-    def test_shell_and_unknown_executables_are_rejected(self):
-        for argv in (["bash", "-lc", "echo unsafe"], ["curl", "https://example.com"]):
-            with self.subTest(argv=argv), self.assertRaises(ExecutorError):
-                run_project_command(str(self.root), argv, approval_granted=True)
+    def test_shell_requires_explicit_approval_and_runs_live_build_payload(self):
+        argv = ["bash", "-lc", "printf SUMAF_APPROVED_SHELL_OK"]
+        with self.assertRaisesRegex(ExecutorError, "APPROVAL_REQUIRED"):
+            run_project_command(str(self.root), argv)
+        result = run_project_command(str(self.root), argv, approval_granted=True)
+        self.assertTrue(result["ok"])
+        self.assertIn("SUMAF_APPROVED_SHELL_OK", result["stdout"])
+
+    def test_unknown_executables_are_rejected_even_with_approval(self):
+        with self.assertRaisesRegex(ExecutorError, "EXECUTABLE_NOT_ALLOWLISTED"):
+            run_project_command(str(self.root), ["curl", "https://example.com"], approval_granted=True)
 
     def test_git_write_requires_approval(self):
         with self.assertRaisesRegex(ExecutorError, "APPROVAL_REQUIRED"):
