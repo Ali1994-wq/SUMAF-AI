@@ -324,7 +324,7 @@ def create_build_archive(root):
                     continue
                 relative = os.path.relpath(full, root).replace(os.sep, "/")
                 try:
-                    if relative.startswith("/") or ".." in Path(relative).parts or any(part.lower() in {"secrets", "credentials"} for part in Path(relative).parts) or Path(filename).suffix.lower() in SECRET_SUFFIXES:
+                    if relative.startswith("/") or ".." in Path(relative).parts or any(part.lower() in {"secrets", "credentials"} for part in Path(relative).parts):
                         continue
                     if os.path.getsize(full) > 20_000_000:
                         continue

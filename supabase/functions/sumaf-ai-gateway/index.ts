@@ -208,7 +208,7 @@ async function handleGatewayRequest(req:Request,emit?:((event:Record<string,unkn
   }
   if(route==="events"||route==="artifact"){
    if(!worker.scopes.includes("complete"))return json(403,{ok:false,code:"WORKER_SCOPE_DENIED"});
-   const raw=await req.text();if(raw.length>(route==="artifact"?62_000_000:160_000))return json(413,{ok:false,code:"WORKER_PAYLOAD_TOO_LARGE"});
+   const raw=await req.text();if(raw.length>160_000)return json(413,{ok:false,code:"WORKER_PAYLOAD_TOO_LARGE"});
    let body:Record<string,unknown>;try{body=JSON.parse(raw);}catch{return json(400,{ok:false,code:"INVALID_JSON"});}
    const taskId=typeof body.task_id==="string"?body.task_id:"",leaseToken=typeof body.lease_token==="string"?body.lease_token:"";
    if(!/^[0-9a-f-]{36}$/i.test(taskId)||leaseToken.length<32)return json(422,{ok:false,code:"LEASE_AND_TASK_REQUIRED"});
@@ -997,7 +997,8 @@ async function handleGatewayRequest(req:Request,emit?:((event:Record<string,unkn
       if(typeof secret!=="string"||secret.length<8)throw new Error("MCP_PROVIDER_CREDENTIAL_MISSING");
       const advertised=await callMcp(server.endpoint_url,secret,"tools/list",{});
       const selected=(advertised.tools??[]).find((tool:any)=>tool.name===toolName);
-      if(!selected)throw new Error("MCP_TOOL_NOT_FOUND");      if(grant.access_mode==="read"&&selected.annotations?.readOnlyHint!==true)throw new Error("MCP_TOOL_NOT_DECLARED_READ_ONLY");
+      if(!selected)throw new Error("MCP_TOOL_NOT_FOUND");
+      if(grant.access_mode==="read"&&selected.annotations?.readOnlyHint!==true)throw new Error("MCP_TOOL_NOT_DECLARED_READ_ONLY");
       if(grant.access_mode!=="read"){
        const {data:task,error:taskError}=await admin.schema("sumaf_ai").rpc("create_task_request",{p_workspace_id:workspace.id,p_user_id:userData.user.id,p_project_id:null,p_title:"طلب تنفيذ MCP: "+toolName,p_task_type:"command",p_execution_mode:"scoped_write",p_input_context:{provider:server.provider,server_id:server.id,tool_name:toolName,arguments:scrub(toolArgs)}});
        if(taskError)throw new Error("MCP_WRITE_APPROVAL_REQUEST_FAILED");result={ok:false,code:"MCP_WRITE_REQUIRES_APPROVAL",approval_task:task};status="blocked";
