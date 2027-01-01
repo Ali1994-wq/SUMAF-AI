@@ -105,6 +105,13 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(source, /حجم المرفق يتجاوز 5MB/);
   assert.match(source, /ATTACHMENT_TOO_LARGE/);
   assert.match(source, /extractPdfText\(file,/);
+  assert.match(source, /ATTACHMENT ANALYSIS REQUIRED/);
+  assert.match(source, /جارٍ فحص الملفات المرفقة وتحديد صيغها/);
+  assert.match(source, /جارٍ فتح ملف PDF وقراءة صفحاته/);
+  assert.match(source, /جارٍ التعرف على النص داخل صفحات PDF/);
+  assert.match(source, /SUMAF AI يحلل الآن النص والبيانات الفعلية/);
+  assert.match(source, /لم يتم استخراج محتوى قابل للتحليل من ملف PDF/);
+
   assert.match(source, /\\.pdf\$/i);
   assert.match(pdfHelper, /MAX_PDF_BYTES = 5 \* 1024 \* 1024/);
   assert.match(pdfHelper, /MAX_PDF_PAGES = 20/);

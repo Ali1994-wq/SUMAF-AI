@@ -787,7 +787,49 @@ export default function App() {
         }
       }
       if(projectAnalysisIntent&&selectedFile&&latestMessage&&selectedFile.project_id===projectId){latestMessage.content+="\n\nSelected project file: "+selectedFile.path+"\n"+selectedFile.content.slice(0,5000);}
-      if(pendingAttachments.length&&latestMessage){const imageParts:any[]=[{type:"text",text:text+"\n\nIMAGE ANALYSIS PRIORITY: The attached image is the primary subject of this message. Inspect the actual image pixels and describe its visible contents. Do not answer an unrelated earlier topic, do not invoke web search or project tools, and do not claim image contents that are not visible."}];for(const file of pendingAttachments){if(file.size>5*1024*1024)throw new Error("ATTACHMENT_TOO_LARGE");if(/\.pdf$/i.test(file.name)){const pdfText=await extractPdfText(file,(progress:OcrProgress)=>setOcrStatus((progress.stage==="loading"?"تحميل محرك OCR": "OCR للـ PDF")+" — "+Math.round(progress.progress*100)+"%"+(progress.page?" — صفحة "+progress.page+"/"+(progress.totalPages||"?"):"")));imageParts[0].text+="\n\n[Attached PDF: "+file.name+"]\n"+pdfText;}else if(/\.(docx|xlsx|xls|pptx)$/i.test(file.name)){const documentText=await extractOfficeDocumentText(file);imageParts[0].text+="\n\n[Attached office document: "+file.name+"]\n"+documentText;}else if((file.type||"").startsWith("image/")||/\.(jpe?g|png|webp|gif|avif)$/i.test(file.name)){const baseUrl=String(import.meta.env.VITE_SUPABASE_URL||"").replace(/\/$/,"");if(!baseUrl)throw new Error("SUPABASE_URL_NOT_CONFIGURED");const form=new FormData();form.append("workspaceId",workspaceId);if(projectId)form.append("projectId",projectId);form.append("file",file,file.name);const uploaded=await fetch(baseUrl+"/functions/v1/sumaf-ai-media/attachments",{method:"POST",headers:{authorization:"Bearer "+activeToken},body:form});const result=await uploaded.json().catch(()=>({}));if(!uploaded.ok||!result?.attachment?.signedUrl)throw new Error(result?.error?.code||"ATTACHMENT_UPLOAD_FAILED");imageParts.push({type:"image_url",image_url:{url:result.attachment.signedUrl}});let imageText="";try{imageText=await extractImageText(file,(progress:OcrProgress)=>setOcrStatus((progress.stage==="loading"?"تحميل محرك OCR":"استخراج النص من الصورة")+" — "+Math.round(progress.progress*100)+"%"));}catch(ocrError){setOcrStatus("تعذر استخراج النص من الصورة؛ سيستمر التحليل البصري.");}if(imageText)imageParts[0].text+="\n\n[OCR text from image: "+file.name+"]\n"+imageText;}else{if(file.size>200*1024)throw new Error("DOCUMENT_TOO_LARGE");const documentText=await file.text();if(documentText.includes("\u0000"))throw new Error("DOCUMENT_IS_NOT_TEXT");imageParts[0].text+="\n\n[Attached text file: "+file.name+"]\n"+documentText;}}latestMessage.content=imageParts;}
+      if(pendingAttachments.length&&latestMessage){
+        const imageParts:any[]=[{type:"text",text:text+"\n\nIMAGE ANALYSIS PRIORITY: When an image is attached, inspect its actual pixels as the primary subject; do not invoke web search or claim unseen details. ATTACHMENT ANALYSIS REQUIRED: The user attached one or more files. Read the extracted content and analyze the actual supplied material. Identify the document type, subject, purpose, key sections, names, dates, figures and findings where present. Then clearly reveal what the file contains in your response. Do not claim to have read content that was not extracted; disclose any extraction limits."}];
+        setChatProgress("جارٍ فحص الملفات المرفقة وتحديد صيغها");
+        for(const file of pendingAttachments){
+          if(file.size>5*1024*1024)throw new Error("ATTACHMENT_TOO_LARGE");
+          if(/\.pdf$/i.test(file.name)){
+            setChatProgress("جارٍ فتح ملف PDF وقراءة صفحاته: "+file.name);
+            const pdfText=await extractPdfText(file,(progress:OcrProgress)=>{
+              const page=progress.page?"، الصفحة "+progress.page+" من "+(progress.totalPages||"?"):"";
+              setChatProgress(progress.stage==="loading"?"جارٍ تهيئة قارئ PDF وفحص بنية الملف":"جارٍ التعرف على النص داخل صفحات PDF"+page);
+            });
+            if(!pdfText.trim())throw new Error("لم يتم استخراج محتوى قابل للتحليل من ملف PDF: "+file.name);
+            imageParts[0].text+="\n\n[محتوى ملف PDF: "+file.name+"]\n"+pdfText;
+            setChatProgress("اكتمل استخراج محتوى "+file.name+"، جارٍ تحليل النص والبيانات المستخرجة");
+          }else if(/\.(docx|xlsx|xls|pptx)$/i.test(file.name)){
+            setChatProgress("جارٍ قراءة بنية المستند واستخراج محتواه: "+file.name);
+            const documentText=await extractOfficeDocumentText(file);
+            if(!documentText.trim())throw new Error("لم يتم استخراج محتوى قابل للتحليل من الملف: "+file.name);
+            imageParts[0].text+="\n\n[محتوى المستند: "+file.name+"]\n"+documentText;
+            setChatProgress("اكتمل استخراج محتوى "+file.name+"، جارٍ تحليل المستند");
+          }else if((file.type||"").startsWith("image/")||/\.(jpe?g|png|webp|gif|avif)$/i.test(file.name)){
+            setChatProgress("جارٍ فحص الصورة وتهيئتها للتحليل البصري: "+file.name);
+            const baseUrl=String(import.meta.env.VITE_SUPABASE_URL||"").replace(/\/$/,"");
+            if(!baseUrl)throw new Error("SUPABASE_URL_NOT_CONFIGURED");
+            const form=new FormData();form.append("workspaceId",workspaceId);if(projectId)form.append("projectId",projectId);form.append("file",file,file.name);
+            const uploaded=await fetch(baseUrl+"/functions/v1/sumaf-ai-media/attachments",{method:"POST",headers:{authorization:"Bearer "+activeToken},body:form});
+            const result=await uploaded.json().catch(()=>({}));
+            if(!uploaded.ok||!result?.attachment?.signedUrl)throw new Error(result?.error?.code||"ATTACHMENT_UPLOAD_FAILED");
+            imageParts.push({type:"image_url",image_url:{url:result.attachment.signedUrl}});
+            let imageText="";
+            try{imageText=await extractImageText(file,(progress:OcrProgress)=>setChatProgress(progress.stage==="loading"?"جارٍ تهيئة التعرف على النص داخل الصورة":"جارٍ استخراج النص الظاهر في الصورة"));}catch(ocrError){setChatProgress("تعذر استخراج النص من الصورة؛ سيستمر التحليل البصري للصورة الأصلية");}
+            if(imageText)imageParts[0].text+="\n\n[النص المستخرج من الصورة: "+file.name+"]\n"+imageText;
+          }else{
+            if(file.size>200*1024)throw new Error("DOCUMENT_TOO_LARGE");
+            setChatProgress("جارٍ قراءة الملف النصي وفحص ترميزه: "+file.name);
+            const documentText=await file.text();
+            if(documentText.includes("\\u0000"))throw new Error("DOCUMENT_IS_NOT_TEXT");
+            imageParts[0].text+="\n\n[محتوى الملف النصي: "+file.name+"]\n"+documentText;
+          }
+        }
+        latestMessage.content=imageParts;
+        setChatProgress("تم تجهيز محتوى الملفات المرفقة. SUMAF AI يحلل الآن النص والبيانات الفعلية قبل صياغة النتيجة");
+      }
       const hasImageAttachment=pendingAttachments.some(file=>(file.type||"").startsWith("image/")||/\.(jpe?g|png|webp|gif|avif)$/i.test(file.name));
       const searchIntent=!hasImageAttachment&&/(ابحث|بحث|مصادر|مراجع|روابط|آخر|احدث|أحدث|حديث|حالياً|حاليا|اليوم|هذا الأسبوع|هذا الشهر|تحقق من|تأكد من|ما الجديد|آخر الأخبار|according to|sources|citations|references|latest|current|today|this week|research|look up|search the web)/i.test(text);
       if(searchIntent){
