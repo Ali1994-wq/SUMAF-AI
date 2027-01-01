@@ -407,24 +407,35 @@ def process_task(claim):
 def main():
     if not os.path.isfile(TOKEN_PATH): raise SystemExit("worker.token is missing")
     last_heartbeat=0
+    last_idle_log=0
+    phase="startup"
     log("worker_start id="+WORKER_ID+" mode=project_scoped_termux_execution")
     while True:
         try:
             now=time.time()
             if now-last_heartbeat>25:
+                phase="heartbeat"
                 hb=request("/worker/heartbeat",{})
                 last_heartbeat=now
                 log("heartbeat_ok worker="+str(hb.get("worker_id")))
+            phase="claim"
             claim=request("/worker/claim",{})
             if claim.get("claimed"):
+                task=claim.get("task") or {}
+                log("task_claimed task="+str(task.get("id","unknown"))+" type="+str(task.get("task_type","unknown")))
+                phase="execute"
                 process_task(claim)
+                phase="claim"
             else:
+                if now-last_idle_log>=30:
+                    log("claim_idle worker="+WORKER_ID)
+                    last_idle_log=now
                 time.sleep(POLL_SECONDS)
         except urllib.error.HTTPError as e:
-            log("http_error status="+str(e.code)+" body="+e.read(500).decode(errors="replace"))
+            log("http_error phase="+phase+" status="+str(e.code)+" body="+e.read(500).decode(errors="replace"))
             time.sleep(10)
         except Exception as e:
-            log("loop_error "+repr(e))
+            log("loop_error phase="+phase+" "+repr(e))
             time.sleep(10)
 
 if __name__=="__main__": main()

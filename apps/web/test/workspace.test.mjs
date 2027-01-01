@@ -94,8 +94,9 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(source, /Project Terminal/);
   assert.match(source, /terminalLines/);
   assert.match(source, /runTerminalCommand/);
-  assert.match(source, /command==="touch"/);
-  assert.match(source, /command==="ls"/);
+  assert.match(source, /task_type:"project_command"/);
+  assert.match(source, /argv:\["bash","-lc",raw\]/);
+  assert.match(source, /approveTerminalTask/);
   assert.match(source, /className="studio-pane"/);
   assert.match(source, /className="terminal-pane"/);
   assert.match(source, /className="workspace-right"/);
