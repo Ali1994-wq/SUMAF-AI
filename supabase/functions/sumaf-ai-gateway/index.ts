@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders as supabaseCorsHeaders } from "npm:@supabase/supabase-js@2/cors";
-import { classifyRequestIntent, isAnalysisOnlyRequest, isProjectInspectionRequest, isToolAllowedForRequest, agentTypeForIntent, extractAssistantText, isInferenceRoutePath } from "./agent-runtime.mjs";
+import { classifyRequestIntent, isAnalysisOnlyRequest, isProjectInspectionRequest, isProjectCreationRequest, isToolAllowedForRequest, agentTypeForIntent, extractAssistantText, isInferenceRoutePath } from "./agent-runtime.mjs";
 import { validateProjectFileBatch, validateProjectName, isProjectType } from "./project-files.mjs";
 import { collectProviderStream } from "./provider-stream.mjs";
 import { resolveMcpToolPermission } from "./mcp-permissions.ts";
@@ -836,7 +836,7 @@ async function handleGatewayRequest(req:Request,emit?:((event:Record<string,unkn
   const hasImageInput=messages.some(m=>m.role==="user"&&Array.isArray(m.content)&&m.content.some((part:any)=>part?.type==="image_url"));
   const explicitProjectListRequest=/(?:\b(?:list|show|display)\b.{0,50}\b(?:my\s+)?projects?\b|(?:اعرض|أعرض|عرض|قائمة|اظهر|أظهر).{0,45}(?:مشاريعي|المشاريع|المشروعات))/iu.test(requestText);
   const buildWorkflowPreferenceIntent=/(?:عايز|أريد|اريد).{0,70}(?:من\s+SUMAF|SUMAF\s*AI|المساعد).{0,120}(?:لما|لمن|عندما|إذا|وقت|حين|when).{0,80}(?:اطلب|أطلب|طلب|ask|request).{0,80}(?:بناء|إنشاء|build|create)|\bI\s+want\s+SUMAF(?:\s+AI)?\s+to.{0,80}\b(?:build|create)\b.{0,80}\b(?:when|whenever)\s+I\s+(?:ask|request)\b|\b(?:configure|make|teach)\s+SUMAF.{0,80}\b(?:when|whenever)\s+I\s+(?:ask|request)\b.{0,60}\b(?:build|create)\b/iu.test(requestText)
-  const projectCreationIntent=!buildWorkflowPreferenceIntent&&/(?:\b(?:create|build|develop|implement|generate|make|start)\b.{0,80}\b(?:app|application|site|website|webpage|page|project|system|tool|feature|module|game|screen)\b|(?:أنشئ|انشئ|إنشاء|ابني|ابنِ|برمج|طوّر|طور|اصنع|اعمل|جهز|جهّز|سوّي|سوي|تصميم|صمم|بناء).{0,80}(?:تطبيق|موقع|نظام|مشروع|ميزة|وحدة|صفحة|لعبة))/iu.test(requestText);
+  const projectCreationIntent=!buildWorkflowPreferenceIntent&&isProjectCreationRequest(requestText);
   const projectScopedRequest=analysisOnlyRequest?Boolean(requestedProjectId)&&projectInspectionRequest:(Boolean(requestedProjectId)||projectCreationIntent||requestIntent==="project");
   const deepAnswerIntent=analysisOnlyRequest||requestIntent==="research"||/(?:ما الفرق|ما هو|ما هي|كيف يعمل|كيف تعمل|اشرح|بالتفصيل|حلل|قارن|لماذا|what is|how does|how do|explain|compare|why|pros and cons)/iu.test(requestText);
   const complexRequest=analysisOnlyRequest||hasImageInput||deepAnswerIntent||requestText.length>1800;
