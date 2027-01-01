@@ -788,7 +788,7 @@ export default function App() {
       }
       if(projectAnalysisIntent&&selectedFile&&latestMessage&&selectedFile.project_id===projectId){latestMessage.content+="\n\nSelected project file: "+selectedFile.path+"\n"+selectedFile.content.slice(0,5000);}
       if(pendingAttachments.length&&latestMessage){
-        const imageParts:any[]=[{type:"text",text:text+"\n\nATTACHMENT ANALYSIS REQUIRED: The user attached one or more files. Read the extracted content and analyze the actual supplied material. Identify the document type, subject, purpose, key sections, names, dates, figures and findings where present. Then clearly reveal what the file contains in your response. Do not claim to have read content that was not extracted; disclose any extraction limits."}];
+        const imageParts:any[]=[{type:"text",text:text+"\n\nIMAGE ANALYSIS PRIORITY: When an image is attached, inspect its actual pixels as the primary subject; do not invoke web search or claim unseen details. ATTACHMENT ANALYSIS REQUIRED: The user attached one or more files. Read the extracted content and analyze the actual supplied material. Identify the document type, subject, purpose, key sections, names, dates, figures and findings where present. Then clearly reveal what the file contains in your response. Do not claim to have read content that was not extracted; disclose any extraction limits."}];
         setChatProgress("جارٍ فحص الملفات المرفقة وتحديد صيغها");
         for(const file of pendingAttachments){
           if(file.size>5*1024*1024)throw new Error("ATTACHMENT_TOO_LARGE");
