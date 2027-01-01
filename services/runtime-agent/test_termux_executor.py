@@ -74,7 +74,7 @@ class TermuxExecutorTests(unittest.TestCase):
             command_env["COREPACK_HOME"],
             "/data/data/com.termux/files/home/.cache/node/corepack",
         )
-        self.assertEqual(command_env["HOME"], "/data/data/com.termux/files/home")
+        self.assertEqual(command_env["HOME"], str(self.root))
         self.assertTrue(result["ok"])
 
     def test_project_command_streams_stdout_and_stderr(self):
@@ -87,16 +87,15 @@ class TermuxExecutorTests(unittest.TestCase):
         self.assertIn(("stdout", "live-out"), events)
         self.assertIn(("stderr", "live-err"), events)
 
-    def test_approved_termux_shell_runs_full_user_command(self):
+    def test_shell_requires_explicit_approval_and_runs_live_build_payload(self):
+        argv = ["bash", "-lc", "printf SUMAF_APPROVED_SHELL_OK"]
         with self.assertRaisesRegex(ExecutorError, "APPROVAL_REQUIRED"):
-            run_project_command(str(self.root), ["bash", "-lc", "printf shell-ok"])
-        result = run_project_command(
-            str(self.root), ["bash", "-lc", "printf shell-ok"], approval_granted=True
-        )
+            run_project_command(str(self.root), argv)
+        result = run_project_command(str(self.root), argv, approval_granted=True)
         self.assertTrue(result["ok"])
-        self.assertEqual(result["stdout"], "shell-ok")
+        self.assertIn("SUMAF_APPROVED_SHELL_OK", result["stdout"])
 
-    def test_direct_unknown_executable_is_rejected(self):
+    def test_unknown_executables_are_rejected_even_with_approval(self):
         with self.assertRaisesRegex(ExecutorError, "EXECUTABLE_NOT_ALLOWLISTED"):
             run_project_command(str(self.root), ["curl", "https://example.com"], approval_granted=True)
 

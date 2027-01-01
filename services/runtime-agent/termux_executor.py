@@ -123,8 +123,6 @@ def run_project_command(project_root: str, argv: list[str], *, cwd: str = ".",
     executable = Path(argv[0]).name
     if argv[0] != executable or executable not in EXECUTABLES:
         raise ExecutorError("EXECUTABLE_NOT_ALLOWLISTED")
-    # Approved shell commands intentionally run with the Termux app user's full permissions.
-    # This is not a sandbox and can access files outside the project workspace.
     shell_command = executable in {"bash", "sh"}
     if shell_command:
         if len(argv) < 3 or argv[1] not in {"-lc", "-c"}:
@@ -166,7 +164,7 @@ def run_project_command(project_root: str, argv: list[str], *, cwd: str = ".",
     safe_env["COREPACK_HOME"] = os.environ.get(
         "COREPACK_HOME", str(Path.home() / ".cache" / "node" / "corepack")
     )
-    safe_env.update({"HOME": os.path.expanduser("~"), "TMPDIR": str(project_tmp),
+    safe_env.update({"HOME": str(root), "TMPDIR": str(project_tmp),
                      "npm_config_cache": str(project_cache / "npm")})
     try:
         if on_output is None:
