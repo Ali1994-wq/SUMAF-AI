@@ -951,7 +951,7 @@ export default function App() {
          }else if(event.type==="tool_result"){
            const tool=String(event.tool_name||"");
            const label=tool==="create_project"?"تم تجهيز مساحة المشروع":tool==="write_project_files"?"تم حفظ ملفات التطبيق":tool==="queue_task"?"تم إرسال البناء إلى Termux":("اكتملت الأداة: "+tool);
-           const status=event.status==="succeeded"?"completed":"failed";
+           const status:BuildActivityItem["status"]=event.status==="succeeded"?"completed":"failed";
            const detail=Array.isArray(event.file_paths)?event.file_paths.join(", "):typeof event.project_id==="string"?event.project_id:"";
            setBuildActivity(current=>[...current,{id:String(Date.now()),label,status,detail}].slice(-20));
            if(typeof event.task_id==="string"){setBuildTaskId(event.task_id);setBuildActivity(current=>[...current,{id:String(Date.now())+"-task",label:"Termux Worker يستلم مهمة البناء",status:"running"}].slice(-20));}
