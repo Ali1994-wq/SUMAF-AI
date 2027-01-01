@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders as supabaseCorsHeaders } from "npm:@supabase/supabase-js@2/cors";
-import { classifyRequestIntent, isAnalysisOnlyRequest, agentTypeForIntent, extractAssistantText, isInferenceRoutePath } from "./agent-runtime.mjs";
+import { classifyRequestIntent, isAnalysisOnlyRequest, isToolAllowedForRequest, agentTypeForIntent, extractAssistantText, isInferenceRoutePath } from "./agent-runtime.mjs";
 import { validateProjectFileBatch, validateProjectName, isProjectType } from "./project-files.mjs";
 import { collectProviderStream } from "./provider-stream.mjs";
 import { resolveMcpToolPermission } from "./mcp-permissions.ts";
@@ -887,12 +887,11 @@ async function handleGatewayRequest(req:Request,emit?:((event:Record<string,unkn
    {type:"function",function:{name:"mcp_call_tool",description:"Call a granted MCP tool. Read tools execute directly; write tools create an approval request.",parameters:{type:"object",properties:{server_id:{type:"string"},tool_name:{type:"string"},arguments:{type:"object"}},required:["server_id","tool_name","arguments"],additionalProperties:false}}},
    {type:"function",function:{name:"integration_api_request",description:"Use an API credential already connected in SUMAF's authentication page. The provider base URL and authorization header are selected server-side; provide only a relative API path. GET requests execute as reads. POST, PUT, PATCH and DELETE create an approval task and execute only after approval. Never include a host, token, password or secret in the request.",parameters:{type:"object",properties:{provider:{type:"string",enum:["supabase","github","vercel","cloudflare","stripe","openai","openrouter","huggingface","notion","slack","discord","dropbox","figma","gitlab","bitbucket","linear","google_drive","onedrive","canva","airtable","asana","jira"]},method:{type:"string",enum:["GET","POST","PUT","PATCH","DELETE"]},path:{type:"string",description:"Relative pathname only, e.g. /v9/projects. Never include ?query parameters or a URL fragment."},query:{type:"object",description:"Query parameters as a separate object, e.g. {limit:100,from:\"cursor\"}. For pagination, pass the provider-returned cursor here."},body:{type:"object"}},required:["provider","method","path"],additionalProperties:false}}}
   ];
-  const requestTools=availableTools.filter((tool:any)=>{
-   const name=tool?.function?.name;
-   if(name==="list_projects")return explicitProjectListRequest;
-   if(["search_project_context","create_project","write_project_files","queue_task"].includes(name))return projectScopedRequest;
-   return true;
-  });
+  const requestTools=availableTools.filter((tool:any)=>isToolAllowedForRequest(tool?.function?.name,{
+    analysisOnly:analysisOnlyRequest,
+    projectScoped:projectScopedRequest,
+    explicitProjectList:explicitProjectListRequest
+  }));
   const initialConversation:Array<Record<string,unknown>>=[{role:"system",content:systemPrompt},...messages];
   const initialResponse=await fetchModelCompletion(apiEndpoint,apiKey,{model:modelForRequest,messages:initialConversation,...(providerName==="openrouter"?{reasoning:{effort:reasoningEffort}}:{}),...(hasImageInput?{}:{tools:requestTools}),tool_choice:hasImageInput?"none":requestIntent==="research"?{type:"function",function:{name:"web_search"}}:"auto",max_tokens:Math.min(4096,Math.max(64,Number(body.max_tokens)||2048)),temperature:Math.min(1.5,Math.max(0,Number(body.temperature??0.2)))},"initial",emit,streamAbort,60000);
   let payload:any=await initialResponse.json().catch(()=>({}));
