@@ -7,6 +7,16 @@ import { collectProviderStream } from "./provider-stream.mjs";
 import { resolveMcpToolPermission } from "./mcp-permissions.ts";
 
 const MCP_ENDPOINTS:Record<string,string>={github:"https://api.githubcopilot.com/mcp/",supabase:"https://mcp.supabase.com/mcp",vercel:"https://mcp.vercel.com",cloudflare:"https://mcp.cloudflare.com/mcp",notion:"https://mcp.notion.com/mcp",linear:"https://mcp.linear.app/mcp",gitlab:"https://gitlab.com/api/v4/mcp",bitbucket:"https://mcp.atlassian.com/v1/sse"};
+async function readMcpIntegrationSecret(admin:any,workspaceId:string,userId:string,provider:string){
+ const {data,error}=await admin.schema("sumaf_ai").rpc("read_integration_secret",{
+  p_workspace_id:workspaceId,p_user_id:userId,p_provider:provider
+ });
+ if(error){
+  console.error("MCP_CREDENTIAL_READ_RPC_FAILED",{provider,code:error.code??null,message:String(error.message??"RPC_ERROR").slice(0,160)});
+  return {secret:null,readError:true};
+ }
+ return {secret:typeof data==="string"&&data.length>=8?data:null,readError:false};
+}
 async function mcpResponse(response:Response){
  const raw=await response.text();if(!response.ok)throw new Error("MCP_HTTP_"+response.status);
  let payload:any;
@@ -681,8 +691,10 @@ async function handleGatewayRequest(req:Request,emit?:((event:Record<string,unkn
   const serverId=parent;
   const {data:server,error:serverError}=await admin.schema("sumaf_ai").from("mcp_servers").select("id,provider,endpoint_url").eq("id",serverId).eq("workspace_id",workspace.id).eq("user_id",userData.user.id).eq("status","active").maybeSingle();
   if(serverError||!server)return json(404,{ok:false,code:"MCP_SERVER_NOT_FOUND"});
-  const {data:secret}=await admin.schema("sumaf_ai").rpc("read_integration_secret",{p_workspace_id:workspace.id,p_user_id:userData.user.id,p_provider:server.provider});
-  if(typeof secret!=="string"||secret.length<8)return json(409,{ok:false,code:"PROVIDER_CREDENTIAL_UNAVAILABLE"});
+  const credential=await readMcpIntegrationSecret(admin,workspace.id,userData.user.id,server.provider);
+  if(credential.readError)return json(503,{ok:false,code:"PROVIDER_CREDENTIAL_READ_FAILED"});
+  const secret=credential.secret;
+  if(!secret)return json(409,{ok:false,code:"PROVIDER_CREDENTIAL_UNAVAILABLE"});
   try{
    const available=await callMcp(server.endpoint_url,secret,"tools/list",{});
    const {data:grants}=await admin.schema("sumaf_ai").from("mcp_tool_permissions").select("tool_name,access_mode,enabled").eq("server_id",server.id);
@@ -695,8 +707,10 @@ async function handleGatewayRequest(req:Request,emit?:((event:Record<string,unkn
   if(!endpoint)return json(422,{ok:false,code:"MCP_PROVIDER_NOT_SUPPORTED"});
   const {data:connection,error:connectionError}=await admin.schema("sumaf_ai").from("integration_connections").select("id,status").eq("workspace_id",workspace.id).eq("user_id",userData.user.id).eq("provider",provider).eq("status","connected").maybeSingle();
   if(connectionError||!connection)return json(409,{ok:false,code:"VERIFIED_PROVIDER_CONNECTION_REQUIRED",provider});
-  const {data:secret}=await admin.schema("sumaf_ai").rpc("read_integration_secret",{p_workspace_id:workspace.id,p_user_id:userData.user.id,p_provider:provider});
-  if(typeof secret!=="string"||secret.length<8)return json(409,{ok:false,code:"PROVIDER_CREDENTIAL_UNAVAILABLE"});
+  const credential=await readMcpIntegrationSecret(admin,workspace.id,userData.user.id,provider);
+  if(credential.readError)return json(503,{ok:false,code:"PROVIDER_CREDENTIAL_READ_FAILED"});
+  const secret=credential.secret;
+  if(!secret)return json(409,{ok:false,code:"PROVIDER_CREDENTIAL_UNAVAILABLE"});
   const {data:server,error}=await admin.schema("sumaf_ai").from("mcp_servers").upsert({workspace_id:workspace.id,user_id:userData.user.id,provider,endpoint_url:endpoint,status:"active",updated_at:new Date().toISOString()},{onConflict:"workspace_id,user_id,provider"}).select("id,provider,endpoint_url,status,created_at").single();
   if(error)return json(500,{ok:false,code:"MCP_SERVER_REGISTER_FAILED"});
   await admin.schema("sumaf_ai").from("audit_events").insert({actor_user_id:userData.user.id,event_type:"mcp.server.registered",resource_type:"mcp_server",resource_id:server.id,details:{provider,endpoint_host:new URL(endpoint).host}});
