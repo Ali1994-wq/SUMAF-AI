@@ -30,7 +30,9 @@ export function detectCodeEditIntent(input) {
       // Match complete action words. Substring matching treated the verb "يغيّر"
       // (changes) as the imperative "غيّر" and misrouted first-build requests
       // mentioning an interactive button into the existing-file editor.
-      const arabicAction = /[\\u0600-\\u06FF]/.test(action);\n      const suffix = arabicAction ? "(?:ها|ه|هم|هن|ني|نا|ك)?" : "";\n      const actionPattern = new RegExp("(?<![\\p{L}\\p{N}])" + action + suffix + "(?![\\p{L}\\p{N}])", "giu");
+      const arabicAction = /[\u0600-\u06FF]/.test(action);
+      const suffix = arabicAction ? "(?:ها|ه|هم|هن|ني|نا|ك)?" : "";
+      const actionPattern = new RegExp("(?<![\\p{L}\\p{N}])" + action + suffix + "(?![\\p{L}\\p{N}])", "giu");
       let match;
       while ((match = actionPattern.exec(clause)) !== null) {
         const start = match.index;
