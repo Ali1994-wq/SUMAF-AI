@@ -23,13 +23,10 @@ export function isProjectInspectionRequest(input) {
 
 export function isProjectCreationRequest(input) {
   const text = String(input ?? "").normalize("NFKC")
-    .replace(/[\\u064B-\\u065F\\u0670\\u0640]/g, "")
+    .replace(/\p{M}/gu, "")
     .replace(/[أإآ]/g, "ا")
     .toLowerCase();
-  const explicitNewWorkspace = /(?:\\bnew\\s+(?:project|workspace|app|application|website|site)\\b|\\b(?:independent|separate|standalone)\\s+(?:project|workspace)\\b|مشروع\\s+(?:جديد|مستقل)|مساحة\\s*(?:عمل|مشروع)\\s*(?:جديدة|مستقلة)|مشروع\\s+باسم|مساحة\\s+مستقلة)/iu.test(text);
-  const action = /(?:\\b(?:create|build|develop|implement|generate|make|start|scaffold)\\b|انشئ|انشاء|أنشئ|إنشاء|ابني|ابن|بناء|برمج|طور|طوّر|اصنع|اعمل|جهز|جهّز|سوّي|سوي|صمم|تصميم)/iu;
-  const target = /(?:\\b(?:project|workspace|app|application|website|webpage|web\\s+page|site|system|tool|module|feature|game|screen)\\b|مشروع|مساحة|تطبيق|موقع|نظام|أداة|اداة|وحدة|ميزة|صفحة|لعبة)/iu;
-  return explicitNewWorkspace || (action.test(text) && target.test(text) && /(?:\\b(?:create|build|develop|implement|generate|make|start|scaffold)\\b|انشئ|انشاء|أنشئ|إنشاء|ابني|ابن|بناء|برمج|طور|طوّر|اصنع|اعمل|جهز|جهّز|سوّي|سوي|صمم|تصميم).{0,120}(?:\\b(?:project|workspace|app|application|website|webpage|web\\s+page|site|system|tool|module|feature|game|screen)\\b|مشروع|مساحة|تطبيق|موقع|نظام|أداة|اداة|وحدة|ميزة|صفحة|لعبة)|(?:\\b(?:project|workspace|app|application|website|webpage|web\\s+page|site|system|tool|module|feature|game|screen)\\b|مشروع|مساحة|تطبيق|موقع|نظام|أداة|اداة|وحدة|ميزة|صفحة|لعبة).{0,120}(?:\\b(?:create|build|develop|implement|generate|make|start|scaffold)\\b|انشئ|انشاء|أنشئ|إنشاء|ابني|ابن|بناء|برمج|طور|طوّر|اصنع|اعمل|جهز|جهّز|سوّي|سوي|صمم|تصميم)/iu.test(text));
+  return /(?:\b(?:new|standalone|independent|separate)\s+(?:project|workspace|app|application|website|site)\b|\b(?:create|build|develop|implement|generate|make|start|scaffold)\b.{0,120}\b(?:project|workspace|app|application|website|webpage|web\s+page|site|system|tool|module|feature|game|screen)\b|\b(?:project|workspace|app|application|website|webpage|web\s+page|site|system|tool|module|feature|game|screen)\b.{0,120}\b(?:create|build|develop|implement|generate|make|start|scaffold)\b|(?:مشروع\s+(?:جديد|مستقل)|مساحة\s*(?:عمل|مشروع)\s*(?:جديدة|مستقلة)|مشروع\s+باسم|مساحة\s+مستقلة|(?:انشئ|انشاء|ابني|ابن|بناء|برمج|طور|اصنع|اعمل|جهز|سوي|صمم|تصميم).{0,120}(?:مشروع|مساحة|تطبيق|موقع|نظام|اداة|وحدة|ميزة|صفحة|لعبة))/iu.test(text);
 }
 
 export function isToolAllowedForRequest(name, options = {}) {
