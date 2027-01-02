@@ -268,10 +268,11 @@ export async function generateImage(token:string,workspaceId:string,projectId:st
   if(!response.ok)throw new Error(payload?.error?.message||payload?.error?.code||"تعذر توليد الصورة.");
   return payload as {imageUrl:string;storagePath:string;mediaType:string;model:string;costUsd:number|null};
 }
-export type WebSearchResult = { title: string; url: string; snippet: string };
-export async function searchWeb(token: string, workspaceId: string, query: string, limit = 5) {
-  return gateway<{ search: { query: string; provider: string; results: WebSearchResult[] }; traceId: string }>(
-    "/api/v1/search", token, { method: "POST", body: JSON.stringify({ workspaceId, query, limit }) }
+export type WebSearchResult = { title: string; url: string; snippet: string; source?: string; published_at?: string; feed_updated_at?: string; doi?: string; publication_type?: string; latitude?: number; longitude?: number; category?: string; address?: Record<string, string> };
+export type ResearchMode = "general" | "scientific" | "news" | "historical" | "geographic";
+export async function searchWeb(token: string, workspaceId: string, query: string, limit = 5, mode: ResearchMode = "general") {
+  return gateway<{ search: { query: string; mode: ResearchMode; provider: string; results: WebSearchResult[] }; traceId: string }>(
+    "/api/v1/search", token, { method: "POST", body: JSON.stringify({ workspaceId, query, limit, mode }) }
   );
 }
 

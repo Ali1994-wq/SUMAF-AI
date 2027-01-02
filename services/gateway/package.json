@@ -8,12 +8,12 @@
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
-    "@hono/node-server": "^1.13.7",
-    "@supabase/supabase-js": "^2.49.1",
+    "@hono/node-server": "^2.1.6",
     "@sumaf-ai/policy": "workspace:*",
+    "@supabase/supabase-js": "^2.49.1",
     "ajv": "^8.17.1",
-    "hono": "^4.6.16",
     "ajv-formats": "^3.0.1",
-    "diff": "^7.0.0"
+    "diff": "^8.0.3",
+    "hono": "^4.6.16"
   }
 }

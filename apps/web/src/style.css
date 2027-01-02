@@ -622,3 +622,15 @@
 .mcp-endpoint-details{border-top:1px solid #2b4058;padding-top:8px}.mcp-endpoint-details summary{cursor:pointer;color:#aebdd0;font-size:10px}.mcp-endpoint-details code{display:block;direction:ltr;text-align:left;overflow-wrap:anywhere;white-space:normal;margin-top:8px;padding:9px;border-radius:8px;background:#091321;color:#d5c18f;font-size:10px}
 .integration-mcp-tool{padding:10px 0;border-top:1px solid #2a4059}.integration-mcp-tool>span:first-child{font-size:12px;color:#f0f4fa;overflow-wrap:anywhere}.integration-mcp-tool>small{font-size:10px;line-height:1.7;color:#aebdd0}.integration-modal .mcp-server-error{font-size:11px;line-height:1.8}
 @media(max-width:760px){.settings-group{padding:15px;gap:13px}.settings-section-heading{gap:11px}.settings-section-heading b{font-size:14px}.settings-section-heading small{font-size:11px}.settings-group>label:not(.settings-toggle){font-size:12px}.settings-group input:not([type=checkbox]),.settings-group select,.settings-group textarea{font-size:14px;min-height:44px}.integration-modal .integration-item{align-items:flex-start;padding:13px}.integration-modal .integration-app{flex:1}.integration-modal .integration-actions{align-self:center}.integration-modal .integration-app small{font-size:11px}}
+
+/* PDF Studio */
+.pdf-studio{width:min(720px,calc(100vw - 28px));max-height:min(90dvh,900px);overflow:auto;display:grid;gap:14px}
+.pdf-studio>label{display:grid;gap:8px;font-size:12px;color:#e5edf7}
+.pdf-studio textarea{width:100%;min-height:220px;resize:vertical;border:1px solid #344a64;border-radius:11px;background:#0b1727;color:#f4f7fb;padding:12px;line-height:1.9;direction:auto}
+.pdf-studio .muted{color:#aab9cb;font-size:10px;line-height:1.8}
+.pdf-page-control{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;border:1px solid #344a64;border-radius:10px;background:#101f33;font-size:12px}
+.pdf-page-control input{width:90px;min-height:38px;border:1px solid #3a526e;border-radius:8px;background:#091522;color:#fff;padding:6px 9px}
+.pdf-edit-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.pdf-edit-actions button{display:flex;align-items:center;justify-content:center;gap:6px;min-height:42px;font-size:11px}
+@media(max-width:520px){.pdf-studio{width:100%;height:100dvh;max-height:100dvh;border:0;border-radius:0;padding:16px 14px calc(18px + env(safe-area-inset-bottom))}.pdf-edit-actions{grid-template-columns:1fr}.pdf-edit-actions button{justify-content:flex-start;padding-inline:12px}}
+.sumaf-current-icon{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid #3b5068;border-radius:12px;background:#101e31}.sumaf-current-icon img{width:64px;height:64px;object-fit:contain;border-radius:12px;background:#050814;flex:0 0 auto}.sumaf-current-icon>div{display:grid;gap:5px}.sumaf-current-icon b{font-size:12px;color:#f0d18a}.sumaf-current-icon small{font-size:10px;line-height:1.7;color:#b8c6d6}

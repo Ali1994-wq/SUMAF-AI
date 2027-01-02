@@ -8,6 +8,8 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   const styles = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
   const localVideoStudio = readFileSync(new URL("../src/components/LocalVideoStudio.tsx", import.meta.url), "utf8");
   const pdfHelper = readFileSync(new URL("../src/lib/pdf-text.ts", import.meta.url), "utf8");
+  const pdfStudio = readFileSync(new URL("../src/components/PdfStudio.tsx", import.meta.url), "utf8");
+  const researchProvider = readFileSync(new URL("../../../supabase/functions/sumaf-ai-gateway/research-provider.mjs", import.meta.url), "utf8");
   const gateway = readFileSync(new URL("../../../supabase/functions/sumaf-ai-gateway/index.ts", import.meta.url), "utf8");
   const termuxWorker = readFileSync(new URL("../../termux-worker/worker.py", import.meta.url), "utf8");
   const liveBuildStudio = readFileSync(new URL("../src/components/LiveBuildStudio.tsx", import.meta.url), "utf8");
@@ -19,6 +21,18 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(source, /المحادثة/);
   assert.match(source, /\/inference/);
   assert.match(source, /searchIntent/);
+  assert.match(source, /PdfStudio/);
+  assert.match(source, /setPdfStudioOpen/);
+  assert.match(source, /imageMode===\"icon\"/);
+  assert.match(source, /saveGeneratedIconToProject/);
+  assert.match(source, /sumaf-icon-v2\.svg/);
+  assert.match(source, /public\/sumaf-icon-candidate/);
+  assert.match(pdfStudio, /createArabicPdf/);
+  assert.match(pdfStudio, /pdf\.removePage\(index\)/);
+  assert.match(pdfStudio, /setRotation\(degrees/);
+  assert.match(researchProvider, /Crossref/);
+  assert.match(researchProvider, /Bing News RSS/);
+  assert.match(researchProvider, /OpenStreetMap Nominatim/);
   assert.doesNotMatch(source, /searchWeb\(activeToken,workspaceId,text,6\)/);
   assert.match(source, /LIVE WEB RESEARCH REQUIRED: Call the web_search tool now/);
   assert.match(source, /const activeSession=await ensureFreshSession\(\);setSession\(activeSession\);const activeToken=activeSession\.access_token/);
@@ -255,8 +269,9 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.ok(localVideoStudio.includes("https://replicate.com/wan-video/wan-2.7-t2v"));
   assert.ok(localVideoStudio.includes("LTX-2.x Community License"));
   assert.ok(gateway.includes('parent==="v1"&&route==="search"'));
-  assert.ok(gateway.includes("searchPublicWeb(query,limit)"));
-  assert.ok(gateway.includes("result__snippet"));
+  assert.ok(gateway.includes("researchProvider.search({query,limit,mode})"));
+  assert.ok(gateway.includes("createResearchProvider"));
+  assert.match(gateway, /mode:\{type:"string",enum:\["general","scientific","news","historical","geographic"\]\}/);
   assert.ok(gateway.includes('tool_name:"web_search"'));
   assert.match(localVideoStudio, /Runway Dev/);
   assert.match(localVideoStudio, /fal.ai/);
@@ -328,7 +343,7 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(gateway, /const requestTools=availableTools\.filter/);
   assert.match(gateway, /explicitProjectListRequest/);
     assert.match(gateway, /deepAnswerIntent\?"high"/);
-  assert.ok(gateway.includes("results.slice(0,limit)"));
+  assert.ok(gateway.includes("researchProvider.search({query,limit,mode})"));
   assert.match(gateway, /reasoning:\{effort:"low"\}/);
   assert.match(gateway, /empty_text_after_recovery/);
   assert.match(gateway, /file_paths:/);

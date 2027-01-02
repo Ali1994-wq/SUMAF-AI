@@ -72,7 +72,7 @@ export function classifyRequestIntent(input) {
 
   // Match explicit research commands, not nouns inside pasted reports or tool logs.
   const explicitResearchIntent =
-    /\b(?:research|search(?:\s+the\s+web)?\s+for|look\s+up|investigate|compare)\b|\b(?:latest|current|recent)\s+(?:news|updates|releases|versions|research|guidance)\b|(?:^|[^\p{L}\p{N}_])(?:ابحث|أبحث|فتش).{0,60}عن(?=$|[^\p{L}\p{N}_])|(?:^|[^\p{L}\p{N}_])(?:بحث\s+عن|قارن\s+بين|تحقق\s+من)(?=$|[^\p{L}\p{N}_])|(?:^|[^\p{L}\p{N}_])(?:أحدث\s+(?:أخبار|توصيات|إصدارات|تحديثات)|ما\s+أحدث|ما\s+آخر|آخر\s+الأخبار)(?=$|[^\p{L}\p{N}_])/iu.test(text);
+    /\b(?:research|search(?:\s+the\s+web)?\s+for|look\s+up|investigate|compare|scientific|academic|scholarly|citation|citations|historical|geographic|coordinates|maps)\b|\b(?:latest|current|recent)\s+(?:news|updates|releases|versions|research|guidance)\b|(?:^|[^\p{L}\p{N}_])(?:ابحث|أبحث|فتش).{0,60}عن(?=$|[^\p{L}\p{N}_])|(?:^|[^\p{L}\p{N}_])(?:بحث\s+عن|قارن\s+بين|تحقق\s+من)(?=$|[^\p{L}\p{N}_])|(?:^|[^\p{L}\p{N}_])(?:أحدث\s+(?:أخبار|توصيات|إصدارات|تحديثات)|ما\s+أحدث|ما\s+آخر|آخر\s+الأخبار|مراجع|مرجع|علمي|علمية|أكاديمي|أكاديمية|اقتباس|اقتباسات|تاريخي|تاريخية|جغرافي|جغرافيا|خريطة|خرائط|إحداثيات)(?=$|[^\p{L}\p{N}_])/iu.test(text);
   if (explicitResearchIntent) return "research";
 
   if (/(?:\b(?:sql|database|postgres|postgresql|schema|migration|query|table|rls)\b|قاعدة بيانات|قواعد البيانات|استعلام|ترحيل|مخطط قاعدة|جدول|سياسة rls)/iu.test(text)) return "database";
