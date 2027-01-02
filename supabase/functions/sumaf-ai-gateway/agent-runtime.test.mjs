@@ -51,3 +51,9 @@ test("recognizes requests to move an app into internal Studio preview", () => {
   }
   assert.equal(isProjectCreationRequest("ما هو SUMAF Studio؟"), false);
 });
+
+
+test("routes a contextual Vercel action request to deployment", () => {
+  assert.equal(classifyRequestIntent("اليس مرتبط مع Vercel قم بإجراء"), "deployment");
+  assert.equal(classifyRequestIntent("لدي حساب Vercel"), "conversation");
+});
