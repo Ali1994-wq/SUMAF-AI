@@ -103,6 +103,7 @@ export async function streamInference(
     };
     return await readInferenceStream<InferenceResponse>(response, onEvent, resolveStreamError);
   } catch (error: any) {
+    if (signal?.aborted) throw new Error("تم إيقاف توليد الرد.");
     if (error?.name === "AbortError") throw new Error("انتهت مهلة الاتصال بخدمة SUMAF AI بعد 120 ثانية.");
     throw error;
   } finally {
