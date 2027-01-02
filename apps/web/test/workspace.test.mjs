@@ -440,8 +440,8 @@ test("persistent profile, memory and personality are stored per user and applied
   const gateway = readFileSync(new URL("../../../supabase/functions/sumaf-ai-gateway/index.ts", import.meta.url), "utf8");
   assert.match(source, /personalProfile:\{displayName:"صاحب النظام"/);
   assert.match(source, /memory:\{enabled:true,longTermContext:""\}/);
-  assert.match(source, /الملف الشخصي الدائم والذاكرة/);
-  assert.match(source, /الشخصية وطريقة التواصل/);
+  assert.match(source, /الملف الشخصي والذاكرة/);
+  assert.match(source, /أسلوب المساعد/);
   assert.match(source, /user_preferences/);
   assert.match(gateway, /from\("user_preferences"\)\.select\("preferences"\)/);
   assert.match(gateway, /USER PROFILE AND LONG-TERM MEMORY/);
@@ -460,8 +460,8 @@ test("provider wallet reports only verified OpenRouter credit data and never ret
   assert.match(integrations, /BALANCE_API_NOT_SUPPORTED/);
   assert.match(integrations, /read_integration_secret/);
   assert.match(api, /loadProviderWallet/);
-  assert.match(source, /محفظة المزوّدين/);
-  assert.match(source, /لا تُعرض مفاتيح API بعد حفظها/);
+  assert.match(source, /الأرصدة واستهلاك الخدمات/);
+  assert.match(source, /عدم ظهور الرصيد لا يعني فشل الاتصال/);
 });
 
 
