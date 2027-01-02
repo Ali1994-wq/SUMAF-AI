@@ -1,7 +1,7 @@
 function parseMcpPayload(response, raw) {
   const contentType = response.headers.get("content-type") || "";
   if (contentType.includes("text/event-stream")) {
-    const messages = raw.split(/\\r?\\n/).filter((line) => line.startsWith("data:"))
+    const messages = raw.split(/\r?\n/).filter((line) => line.startsWith("data:"))
       .map((line) => line.slice(5).trim()).filter(Boolean)
       .map((line) => { try { return JSON.parse(line); } catch { return null; } })
       .filter((item) => item && typeof item === "object");
