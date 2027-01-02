@@ -10,6 +10,7 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   const pdfHelper = readFileSync(new URL("../src/lib/pdf-text.ts", import.meta.url), "utf8");
   const pdfStudio = readFileSync(new URL("../src/components/PdfStudio.tsx", import.meta.url), "utf8");
   const researchProvider = readFileSync(new URL("../../../supabase/functions/sumaf-ai-gateway/research-provider.mjs", import.meta.url), "utf8");
+  const turboConfig = readFileSync(new URL("../../../turbo.json", import.meta.url), "utf8");
   const gateway = readFileSync(new URL("../../../supabase/functions/sumaf-ai-gateway/index.ts", import.meta.url), "utf8");
   const termuxWorker = readFileSync(new URL("../../termux-worker/worker.py", import.meta.url), "utf8");
   const liveBuildStudio = readFileSync(new URL("../src/components/LiveBuildStudio.tsx", import.meta.url), "utf8");
@@ -33,6 +34,7 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(researchProvider, /Crossref/);
   assert.match(researchProvider, /Bing News RSS/);
   assert.match(researchProvider, /OpenStreetMap Nominatim/);
+  for (const variable of ["VITE_SUPABASE_URL", "VITE_SUPABASE_ANON_KEY", "VITE_GATEWAY_URL"]) assert.ok(turboConfig.includes(variable), `Turbo build must pass ${variable}`);
   assert.doesNotMatch(source, /searchWeb\(activeToken,workspaceId,text,6\)/);
   assert.match(source, /LIVE WEB RESEARCH REQUIRED: Call the web_search tool now/);
   assert.match(source, /const activeSession=await ensureFreshSession\(\);setSession\(activeSession\);const activeToken=activeSession\.access_token/);
