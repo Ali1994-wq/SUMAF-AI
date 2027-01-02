@@ -147,7 +147,9 @@ def start_project_preview(project_root: str, argv: list[str], *, cwd: str = ".",
             with urllib.request.urlopen(local_url, timeout=1.5) as response:
                 return int(response.status)
         except urllib.error.HTTPError as error:
-            return int(error.code)
+            status = int(error.code)
+            error.close()
+            return status
         except (urllib.error.URLError, TimeoutError, OSError, ValueError):
             return None
 
@@ -267,6 +269,11 @@ def start_project_preview(project_root: str, argv: list[str], *, cwd: str = ".",
             os.killpg(process.pid, signal.SIGTERM)
         except ProcessLookupError:
             pass
+        try:
+            process.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=2)
     _PREVIEW_PROCESSES.pop(process.pid, None)
     reason = "PREVIEW_HTTP_CHECK_FAILED" if last_http_status is not None else "PREVIEW_SERVER_NOT_READY"
     return {"ok": False, "exit_code": process.poll(), "http_status": last_http_status,
