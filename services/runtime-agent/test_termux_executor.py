@@ -114,6 +114,7 @@ class TermuxExecutorTests(unittest.TestCase):
         result = start_project_preview(str(self.root), [sys.executable, "-m", "http.server", str(port), "--bind", "127.0.0.1"], port=port, timeout_seconds=10)
         self.assertTrue(result["ok"], result)
         self.assertEqual(result["port"], port)
+        self.assertEqual(result["http_status"], 200)
         self.assertEqual(result["preview_url"], result["local_preview_url"])
         self.assertIsNone(result["public_preview_url"])
         self.assertTrue(result["preview_url"].startswith("http://127.0.0.1:"))
@@ -121,6 +122,21 @@ class TermuxExecutorTests(unittest.TestCase):
             self.assertEqual(response.status, 200)
         stopped = stop_project_preview(str(self.root))
         self.assertTrue(stopped["stopped"])
+
+
+    def test_live_preview_rejects_a_listening_server_that_returns_http_503(self):
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        script = (
+            "from http.server import BaseHTTPRequestHandler,HTTPServer;"
+            "H=type('H',(BaseHTTPRequestHandler,),{'do_GET':lambda self:(self.send_response(503),self.end_headers())});"
+            "HTTPServer(('127.0.0.1',%d),H).serve_forever()" % port
+        )
+        result = start_project_preview(str(self.root), [sys.executable, "-c", script], port=port, timeout_seconds=5)
+        self.assertFalse(result["ok"], result)
+        self.assertEqual(result["http_status"], 503)
+        self.assertIn("PREVIEW_HTTP_CHECK_FAILED", result["stderr"])
 
 
 if __name__ == "__main__":
