@@ -7,7 +7,7 @@ import { collectProviderStream } from "./provider-stream.mjs";
 import { resolveMcpToolPermission } from "./mcp-permissions.ts";
 import { callMcp } from "./mcp-client.mjs";
 
-const MCP_ENDPOINTS:Record<string,string>={github:"https://api.githubcopilot.com/mcp/",supabase:"https://mcp.supabase.com/mcp",vercel:"https://mcp.vercel.com",cloudflare:"https://mcp.cloudflare.com/mcp",notion:"https://mcp.notion.com/mcp",linear:"https://mcp.linear.app/mcp",gitlab:"https://gitlab.com/api/v4/mcp",bitbucket:"https://mcp.atlassian.com/v1/sse"};
+const MCP_ENDPOINTS:Record<string,string>={github:"https://api.githubcopilot.com/mcp/",supabase:"https://mcp.supabase.com/mcp",vercel:"https://mcp.vercel.com",cloudflare:"https://mcp.cloudflare.com/mcp",notion:"https://mcp.notion.com/mcp",linear:"https://mcp.linear.app/mcp",gitlab:"https://gitlab.com/api/v4/mcp",bitbucket:"https://mcp.atlassian.com/v2/mcp?tools=all"};
 async function readMcpIntegrationSecret(admin:any,workspaceId:string,userId:string,provider:string){
  const {data,error}=await admin.schema("sumaf_ai").rpc("read_integration_secret",{
   p_workspace_id:workspaceId,p_user_id:userId,p_provider:provider
