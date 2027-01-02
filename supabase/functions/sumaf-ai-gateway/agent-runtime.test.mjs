@@ -36,3 +36,18 @@ test("does not expose project write tools for ordinary conversation", () => {
 test("keeps analysis-only requests from receiving write tools", () => {
   assert.equal(isToolAllowedForRequest("create_project", { projectScoped: true, analysisOnly: true }), false);
 });
+
+
+test("recognizes requests to move an app into internal Studio preview", () => {
+  const requests = [
+    "معاينه من SUMAF حول لي التطبيق إلى الاستديو الداخلي للمعاينه",
+    "حوّل التطبيق إلى الاستديو الداخلي للمعاينة",
+    "اعرض التطبيق داخل SUMAF Studio للمعاينة",
+    "Open the app in the internal Studio live preview",
+  ];
+  for (const request of requests) {
+    assert.equal(isProjectCreationRequest(request), true, request);
+    assert.equal(classifyRequestIntent(request), "project", request);
+  }
+  assert.equal(isProjectCreationRequest("ما هو SUMAF Studio؟"), false);
+});
