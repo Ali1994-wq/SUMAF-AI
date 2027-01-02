@@ -141,6 +141,18 @@ def start_project_preview(project_root: str, argv: list[str], *, cwd: str = ".",
             sock.settimeout(0.35)
             return sock.connect_ex(("127.0.0.1", port)) == 0
 
+    def http_status():
+        import urllib.request, urllib.error
+        try:
+            with urllib.request.urlopen(local_url, timeout=1.5) as response:
+                return int(response.status)
+        except urllib.error.HTTPError as error:
+            status = int(error.code)
+            error.close()
+            return status
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+            return None
+
     def stop_existing_tunnel(tunnel_pid):
         try:
             tunnel_pid = int(tunnel_pid or 0)
@@ -196,6 +208,10 @@ def start_project_preview(project_root: str, argv: list[str], *, cwd: str = ".",
             existing_pid = int(existing.get("pid", 0))
             if int(existing.get("port", 0)) == port and existing_pid > 1:
                 os.kill(existing_pid, 0)
+                status_code = http_status()
+                if status_code != 200:
+                    return {"ok": False, "port": port, "pid": existing_pid,
+                            "http_status": status_code, "stderr": "PREVIEW_HTTP_CHECK_FAILED"}
                 public_url = existing.get("public_preview_url") if enable_tunnel else None
                 tunnel_pid = existing.get("tunnel_pid") if enable_tunnel else None
                 if not enable_tunnel:
@@ -209,7 +225,7 @@ def start_project_preview(project_root: str, argv: list[str], *, cwd: str = ".",
                 state_file.write_text(json.dumps(existing), encoding="utf-8")
                 return {"ok": True, "preview_url": preview_url, "local_preview_url": local_url,
                         "public_preview_url": public_url, "port": port, "pid": existing_pid,
-                        "tunnel_pid": tunnel_pid, "reused": True}
+                        "http_status": 200, "tunnel_pid": tunnel_pid, "reused": True}
         except (OSError, ValueError, TypeError, json.JSONDecodeError):
             pass
         return {"ok": False, "port": port, "stderr": "PREVIEW_PORT_ALREADY_IN_USE"}
@@ -228,16 +244,19 @@ def start_project_preview(project_root: str, argv: list[str], *, cwd: str = ".",
                                    env=env, start_new_session=True, close_fds=True)
     _PREVIEW_PROCESSES[process.pid] = process
     deadline = time.monotonic() + min(max(timeout_seconds, 5), 90)
+    last_http_status = None
     while time.monotonic() < deadline:
         if listening():
-            public_url, tunnel_pid = public_tunnel()
-            preview_url = public_url or local_url
-            state_file.write_text(json.dumps({"pid": process.pid, "port": port, "url": preview_url,
-                "preview_url": preview_url, "local_preview_url": local_url,
-                "public_preview_url": public_url, "tunnel_pid": tunnel_pid, "argv": argv}), encoding="utf-8")
-            return {"ok": True, "preview_url": preview_url, "local_preview_url": local_url,
-                    "public_preview_url": public_url, "port": port, "pid": process.pid,
-                    "tunnel_pid": tunnel_pid, "reused": False}
+            last_http_status = http_status()
+            if last_http_status == 200:
+                public_url, tunnel_pid = public_tunnel()
+                preview_url = public_url or local_url
+                state_file.write_text(json.dumps({"pid": process.pid, "port": port, "url": preview_url,
+                    "preview_url": preview_url, "local_preview_url": local_url,
+                    "public_preview_url": public_url, "tunnel_pid": tunnel_pid, "argv": argv}), encoding="utf-8")
+                return {"ok": True, "preview_url": preview_url, "local_preview_url": local_url,
+                        "public_preview_url": public_url, "port": port, "pid": process.pid,
+                        "http_status": 200, "tunnel_pid": tunnel_pid, "reused": False}
         if process.poll() is not None:
             break
         time.sleep(0.5)
@@ -245,7 +264,20 @@ def start_project_preview(project_root: str, argv: list[str], *, cwd: str = ".",
         tail = log_file.read_text(encoding="utf-8", errors="replace")[-4000:]
     except OSError:
         tail = ""
-    return {"ok": False, "exit_code": process.poll(), "stderr": "PREVIEW_SERVER_NOT_READY\n" + tail, "pid": process.pid, "port": port}
+    if process.poll() is None:
+        try:
+            os.killpg(process.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        try:
+            process.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=2)
+    _PREVIEW_PROCESSES.pop(process.pid, None)
+    reason = "PREVIEW_HTTP_CHECK_FAILED" if last_http_status is not None else "PREVIEW_SERVER_NOT_READY"
+    return {"ok": False, "exit_code": process.poll(), "http_status": last_http_status,
+            "stderr": reason + "\n" + tail, "pid": process.pid, "port": port}
 
 
 def stop_project_preview(project_root: str) -> dict[str, Any]:
