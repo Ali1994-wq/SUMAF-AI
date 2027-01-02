@@ -24,12 +24,12 @@ export function isProjectInspectionRequest(input) {
 // Arabic creation verbs: ابني|ابنِ|برمج (diacritics are normalized before matching).
 export function isStudioPreviewRequest(input) {
   const text = String(input ?? "").normalize("NFKC")
-    .replace(/\\p{M}/gu, "")
+    .replace(/\p{M}/gu, "")
     .replace(/[أإآ]/g, "ا")
     .toLowerCase();
   const action = /(?:حول|انقل|اعرض|افتح|شغل|عايز|اريد|جهز|اعمل|make|move|open|show|run|prepare|preview)/iu;
   const studio = /(?:الاستديو|الاستوديو|استديو|استوديو|studio)/iu;
-  const preview = /(?:المعاينه|معاينه|المعاينة|معاينة|preview|live\\s+preview)/iu;
+  const preview = /(?:المعاينه|معاينه|المعاينة|معاينة|preview|live\s+preview)/iu;
   return (action.test(text) && studio.test(text) && preview.test(text)) ||
     /(?:حول|انقل|اعرض|افتح|شغل).{0,90}(?:التطبيق|الموقع|الصفحه|الصفحة|المشروع|app|website|site).{0,90}(?:الاستديو|الاستوديو|studio).{0,50}(?:المعاينه|معاينه|المعاينة|معاينة|preview)/iu.test(text);
 }
@@ -67,7 +67,7 @@ export function classifyRequestIntent(input) {
   // The Arabic noun "النشر" also appears in ordinary research requests
   // (for example, "تاريخ النشر"), so a bare "نشر" must not trigger DevOps.
   const deploymentIntent =
-    /\b(?:deploy|redeploy|release)\b|\bpublish\s+(?:the\s+)?(?:app|application|site|website|project|build|service)\b|(?:^|[^\p{L}])(?:انشر|انشروا|نشر)\s+(?:هذا\s+)?(?:التطبيق|الموقع|النظام|المشروع|الإصدار|النسخة|الخدمة)(?=$|[^\p{L}])|(?:^|[^\p{L}])(?:ارفع|رفع)\s+(?:التطبيق|الموقع|النظام|المشروع)\s+(?:إلى|على)\s+الإنتاج(?=$|[^\p{L}])|(?:^|[^\p{L}])(?:أطلق|اطلق|إطلاق)\s+(?:التطبيق|الموقع|النظام|الإصدار)(?=$|[^\p{L}])/iu.test(text);
+    /\b(?:deploy|redeploy|release)\b|\bpublish\s+(?:the\s+)?(?:app|application|site|website|project|build|service)\b|(?:^|[^\p{L}])(?:انشر|انشروا|نشر)\s+(?:هذا\s+)?(?:التطبيق|الموقع|النظام|المشروع|الإصدار|النسخة|الخدمة)(?=$|[^\p{L}])|(?:^|[^\p{L}])(?:ارفع|رفع)\s+(?:التطبيق|الموقع|النظام|المشروع)\s+(?:إلى|على)\s+الإنتاج(?=$|[^\p{L}])|(?:^|[^\p{L}])(?:أطلق|اطلق|إطلاق)\s+(?:التطبيق|الموقع|النظام|الإصدار)(?=$|[^\p{L}])|(?:vercel|فيرسل).{0,80}(?:قم\s+(?:بإجراء|بذلك|بالنشر)|نفذ|نفّذ|اجري|أجري|انشر|انشروا)(?=$|[^\p{L}])/iu.test(text);
   if (deploymentIntent) return "deployment";
 
   // Match explicit research commands, not nouns inside pasted reports or tool logs.
