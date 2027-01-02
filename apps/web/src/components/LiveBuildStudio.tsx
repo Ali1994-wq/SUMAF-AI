@@ -142,5 +142,3 @@ export default function LiveBuildStudio({client,token,workspaceId,projectId,task
   {notice&&<p className="live-build-notice" role="status">{notice}</p>}
  </div>;
 }
-
-[executed on device: localhost (9f0651a8-bf22-4edd-afe1-b1367e17a4e1)]
