@@ -319,5 +319,3 @@ export async function loadMcpTools(token:string,serverId:string){
 export async function grantMcpTool(token:string,serverId:string,toolName:string,accessMode:"read"|"write"="read"){
   return gateway<{ok:boolean;permission:McpToolPermission;write_execution:string}>("/mcp/permissions",token,{method:"POST",body:JSON.stringify({server_id:serverId,tool_name:toolName,access_mode:accessMode})});
 }
-
-[executed on device: localhost (9f0651a8-bf22-4edd-afe1-b1367e17a4e1)]
