@@ -32,7 +32,7 @@ test("main screen provides one synchronized AI, studio and project-terminal work
   assert.match(pdfStudio, /pdf\.removePage\(index\)/);
   assert.match(pdfStudio, /setRotation\(degrees/);
   assert.match(researchProvider, /Crossref/);
-  assert.match(researchProvider, /Bing News RSS/);
+  assert.match(researchProvider, /DuckDuckGo Search \+ publisher metadata/);
   assert.match(researchProvider, /OpenStreetMap Nominatim/);
   for (const variable of ["VITE_SUPABASE_URL", "VITE_SUPABASE_ANON_KEY", "VITE_GATEWAY_URL"]) assert.ok(turboConfig.includes(variable), `Turbo build must pass ${variable}`);
   assert.doesNotMatch(source, /searchWeb\(activeToken,workspaceId,text,6\)/);

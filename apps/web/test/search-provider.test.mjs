@@ -16,7 +16,7 @@ test("research provider includes source metadata and dedicated news, scientific 
   assert.match(provider, /async function searchScientific/);
   assert.match(provider, /async function searchGeographic/);
   assert.match(provider, /published_at/);
-  assert.match(provider, /feed_updated_at/);
+  assert.match(provider, /updated_at/);
   assert.match(provider, /doi/);
   assert.match(provider, /OpenStreetMap Nominatim/);
   assert.match(provider, /safeUrl/);
