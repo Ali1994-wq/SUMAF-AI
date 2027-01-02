@@ -8,13 +8,17 @@ MODEL_URL="https://huggingface.co/samoudi/sd-turbo-gguf/resolve/main/sd_turbo_q4
 MODEL_SHA256="d069ef2b2d3d5c2465662d706c242a1016db56163c109bd7e3008a94cdd00359"
 SDCPP_TAG="master-1355-0f73299"
 MODE="${1:---all}"
-case "$MODE" in --build-only|--download-model|--all) ;; *) echo "Use --build-only, --download-model or --all"; exit 2;; esac
+case "$MODE" in --build-only|--download-model|--all|--build-from-source) ;; *) echo "Use --build-only, --download-model, --all or --build-from-source"; exit 2;; esac
 mkdir -p "$ENGINE_DIR" "$MODEL_DIR" "$ENGINE_DIR/output"
 if [ "$MODE" != "--download-model" ]; then
   BIN="$ENGINE_DIR/bin/sd-cli"
   RELEASE_TAG="sumaf-local-image-engine-android-v1"
   DOWNLOADED=false
-  if command -v gh >/dev/null 2>&1 && command -v unzip >/dev/null 2>&1 && gh auth status --hostname github.com >/dev/null 2>&1 && gh release view "$RELEASE_TAG" --repo Ali1994-wq/SUMAF-AI >/dev/null 2>&1; then
+  if [ "$MODE" != "--build-from-source" ]; then
+    command -v gh >/dev/null 2>&1 || { echo "GitHub CLI (gh) is required to download the prebuilt Android engine."; exit 1; }
+    command -v unzip >/dev/null 2>&1 || pkg install -y unzip
+    gh auth status --hostname github.com >/dev/null 2>&1 || { echo "Authenticate GitHub CLI first with: gh auth login"; exit 1; }
+    gh release view "$RELEASE_TAG" --repo Ali1994-wq/SUMAF-AI >/dev/null 2>&1 || { echo "The Android binary release is not published yet. Wait for the SUMAF main build, or explicitly use --build-from-source."; exit 1; }
     mkdir -p "$ENGINE_DIR/bin"
     gh release download "$RELEASE_TAG" --repo Ali1994-wq/SUMAF-AI --pattern sd-cli-android-arm64.zip --dir "$ENGINE_DIR" --clobber
     unzip -o "$ENGINE_DIR/sd-cli-android-arm64.zip" -d "$ENGINE_DIR/bin" >/dev/null
@@ -23,7 +27,7 @@ if [ "$MODE" != "--download-model" ]; then
     echo "Downloaded the verified Android ARM64 sd-cli release."
   fi
   if [ "$DOWNLOADED" != true ]; then
-    echo "No authenticated Android binary release found; building the CPU engine locally as a fallback."
+    echo "Building the CPU engine from source on this phone. This can take a long time."
     missing=()
     for command in git cmake clang ninja make pkg-config curl sha256sum unzip; do
       command -v "$command" >/dev/null 2>&1 || missing+=("$command")
@@ -48,7 +52,7 @@ if [ "$MODE" != "--download-model" ]; then
   test -x "$BIN"
   "$BIN" --version
 fi
-if [ "$MODE" != "--build-only" ]; then
+if [ "$MODE" != "--build-only" ] && [ "$MODE" != "--build-from-source" ]; then
   if [ ! -s "$MODEL" ]; then echo "Downloading SD-Turbo Q4 model (1,847,909,248 bytes, about 1.85 GB)."; curl -fL --retry 5 --retry-delay 3 -C - "$MODEL_URL" -o "$MODEL"; fi
   ACTUAL="$(sha256sum "$MODEL" | awk '{print $1}')"
   if [ "$ACTUAL" != "$MODEL_SHA256" ]; then echo "Model checksum mismatch. Expected $MODEL_SHA256, got $ACTUAL"; exit 1; fi
