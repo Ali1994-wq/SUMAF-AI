@@ -19,7 +19,10 @@ test('Live Build Studio queues direct Termux commands and renders persisted even
   assert.doesNotMatch(component, /app\.lhr\.life|public_preview_url/);
   assert.match(component, /معاينة محلية خاصة/);
   assert.match(app, /tunnel=false/);
-  assert.match(app, /--host 127\.0\.0\.1 --port 4173 --strictPort/);
+  assert.match(app, /framework-specific dev command bound to 127\\.0\\.0\\.1 on port 4173/);
+  assert.match(app, /Next\\.js uses --hostname 127\\.0\\.0\\.1 --port 4173/);
+  assert.match(app, /Create React App uses HOST=127\\.0\\.0\\.1 PORT=4173/);
+  assert.match(app, /require HTTP 200 before reporting preview success/);
   assert.match(gateway, /tunnel=false/);
   assert.match(gateway, /127\.0\.0\.1/);
   assert.match(component, /ArrowDownToLine/);
