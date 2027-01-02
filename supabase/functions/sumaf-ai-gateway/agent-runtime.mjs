@@ -22,6 +22,18 @@ export function isProjectInspectionRequest(input) {
 }
 
 // Arabic creation verbs: ابني|ابنِ|برمج (diacritics are normalized before matching).
+export function isStudioPreviewRequest(input) {
+  const text = String(input ?? "").normalize("NFKC")
+    .replace(/\\p{M}/gu, "")
+    .replace(/[أإآ]/g, "ا")
+    .toLowerCase();
+  const action = /(?:حول|انقل|اعرض|افتح|شغل|عايز|اريد|جهز|اعمل|make|move|open|show|run|prepare|preview)/iu;
+  const studio = /(?:الاستديو|الاستوديو|استديو|استوديو|studio)/iu;
+  const preview = /(?:المعاينه|معاينه|المعاينة|معاينة|preview|live\\s+preview)/iu;
+  return (action.test(text) && studio.test(text) && preview.test(text)) ||
+    /(?:حول|انقل|اعرض|افتح|شغل).{0,90}(?:التطبيق|الموقع|الصفحه|الصفحة|المشروع|app|website|site).{0,90}(?:الاستديو|الاستوديو|studio).{0,50}(?:المعاينه|معاينه|المعاينة|معاينة|preview)/iu.test(text);
+}
+
 export function isProjectCreationRequest(input) {
   const text = String(input ?? "").normalize("NFKC")
     .replace(/\p{M}/gu, "")
@@ -29,7 +41,7 @@ export function isProjectCreationRequest(input) {
     .toLowerCase();
   const english = /(?:\b(?:new|standalone|independent|separate)\s+(?:project|workspace|app|application|website|site)\b|\b(?:create|build|develop|implement|generate|make|start|scaffold)\b.{0,120}\b(?:project|workspace|app|application|website|webpage|web\s+page|site|system|tool|module|feature|game|screen)\b|\b(?:project|workspace|app|application|website|webpage|web\s+page|site|system|tool|module|feature|game|screen)\b.{0,120}\b(?:create|build|develop|implement|generate|make|start|scaffold)\b)/iu;
   const arabic = /(?:مشروع\s+(?:جديد|مستقل)|مساحة\s*(?:عمل|مشروع)\s*(?:جديدة|مستقلة)|مشروع\s+باسم|مساحة\s+مستقلة|(?:انشئ|انشاء|ابني|ابن|بناء|برمج|طور|اصنع|اعمل|جهز|سوي|صمم|تصميم).{0,120}(?:مشروع|مساحة|تطبيق|موقع|نظام|اداة|وحدة|ميزة|صفحة|لعبة))/iu;
-  return english.test(text) || arabic.test(text);
+  return isStudioPreviewRequest(text) || english.test(text) || arabic.test(text);
 }
 
 export function isToolAllowedForRequest(name, options = {}) {
