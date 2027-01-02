@@ -1,0 +1,89 @@
+name: Build SUMAF local image engine for Android
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/android-local-image-engine.yml"
+      - "apps/termux-worker/local-image-engine.py"
+      - "apps/termux-worker/install-local-image-engine.sh"
+  pull_request:
+    paths:
+      - ".github/workflows/android-local-image-engine.yml"
+      - "apps/termux-worker/local-image-engine.py"
+      - "apps/termux-worker/install-local-image-engine.sh"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-android-arm64:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install Android SDK and NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: ndk;27.2.12479018
+
+      - name: Checkout pinned stable-diffusion.cpp source
+        uses: actions/checkout@v4
+        with:
+          repository: leejet/stable-diffusion.cpp
+          ref: master-1355-0f73299
+          path: stable-diffusion.cpp
+
+      - name: Fetch only the GGML submodule
+        run: git -C stable-diffusion.cpp submodule update --init --depth 1 ggml
+
+      - name: Configure Android ARM64 CPU build
+        run: |
+          cmake -S stable-diffusion.cpp -B stable-diffusion.cpp/build \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/27.2.12479018/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-28 \
+            -DANDROID_STL=c++_static \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DSD_BUILD_EXAMPLES=ON \
+            -DSD_SERVER_BUILD_FRONTEND=OFF \
+            -DSD_OPENSSL=OFF \
+            -DSD_VULKAN=OFF \
+            -DSD_OPENCL=OFF \
+            -DSD_WEBP=OFF \
+            -DSD_WEBM=OFF \
+            -DSD_OPUS=OFF \
+            -DGGML_NATIVE=OFF \
+            -DGGML_OPENMP=OFF
+
+      - name: Build only sd-cli
+        run: |
+          cmake --build stable-diffusion.cpp/build --target sd-cli --config Release -j 2
+          mkdir -p dist
+          cp stable-diffusion.cpp/build/bin/sd-cli dist/sd-cli
+          chmod 755 dist/sd-cli
+          file dist/sd-cli
+          readelf -h dist/sd-cli | grep -E "Class:|Machine:"
+          zip -j dist/sd-cli-android-arm64.zip dist/sd-cli
+
+      - name: Upload diagnostic artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sumaf-sd-cli-android-arm64
+          path: dist/sd-cli-android-arm64.zip
+          retention-days: 30
+
+      - name: Publish private GitHub release asset
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: sumaf-local-image-engine-android-v1
+          name: SUMAF Local Image Engine · Android ARM64
+          body: |
+            Pinned stable-diffusion.cpp CPU binary for Android ARM64 / Termux.
+            Built with Android NDK r27c. The SD-Turbo Q4_0 model is downloaded separately by the Termux installer and is not included in this binary release.
+          prerelease: true
+          make_latest: false
+          files: dist/sd-cli-android-arm64.zip
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

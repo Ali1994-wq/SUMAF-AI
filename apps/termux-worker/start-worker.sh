@@ -47,3 +47,9 @@ if ! is_our_worker "$PID"; then
   exit 1
 fi
 echo "SUMAF worker started: $PID"
+IMAGE_ENGINE="$SCRIPT_DIR/start-local-image-engine.sh"
+IMAGE_BINARY="$SCRIPT_DIR/local-image-engine/bin/sd-cli"
+if [ ! -x "$IMAGE_BINARY" ]; then IMAGE_BINARY="$SCRIPT_DIR/local-image-engine/stable-diffusion.cpp/build/bin/sd-cli"; fi
+if [ -f "$IMAGE_ENGINE" ] && [ -s "$SCRIPT_DIR/local-image-engine/local-image-token" ] && [ -x "$IMAGE_BINARY" ] && [ -s "$SCRIPT_DIR/local-image-engine/models/sd_turbo_q4_0.gguf" ]; then
+  bash "$IMAGE_ENGINE" || echo "Local image engine did not start; the SUMAF worker remains active."
+fi

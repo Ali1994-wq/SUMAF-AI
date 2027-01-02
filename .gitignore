@@ -21,3 +21,6 @@ __pycache__/
 *.tsbuildinfo
 
 apps/termux-worker/workspaces/
+apps/termux-worker/local-image-engine/
+apps/termux-worker/__pycache__/
+.backups/
