@@ -5,6 +5,7 @@ import { classifyRequestIntent, isAnalysisOnlyRequest, isProjectInspectionReques
 import { validateProjectFileBatch, validateProjectName, isProjectType } from "./project-files.mjs";
 import { collectProviderStream } from "./provider-stream.mjs";
 import { resolveMcpToolPermission } from "./mcp-permissions.ts";
+import { callMcp } from "./mcp-client.mjs";
 
 const MCP_ENDPOINTS:Record<string,string>={github:"https://api.githubcopilot.com/mcp/",supabase:"https://mcp.supabase.com/mcp",vercel:"https://mcp.vercel.com",cloudflare:"https://mcp.cloudflare.com/mcp",notion:"https://mcp.notion.com/mcp",linear:"https://mcp.linear.app/mcp",gitlab:"https://gitlab.com/api/v4/mcp",bitbucket:"https://mcp.atlassian.com/v1/sse"};
 async function readMcpIntegrationSecret(admin:any,workspaceId:string,userId:string,provider:string){
@@ -17,21 +18,6 @@ async function readMcpIntegrationSecret(admin:any,workspaceId:string,userId:stri
  }
  return {secret:typeof data==="string"&&data.length>=8?data:null,readError:false};
 }
-async function mcpResponse(response:Response){
- const raw=await response.text();if(!response.ok)throw new Error("MCP_HTTP_"+response.status);
- let payload:any;
- if(response.headers.get("content-type")?.includes("text/event-stream")){const events=raw.split(/\r?\n/).filter(line=>line.startsWith("data:")).map(line=>line.slice(5).trim()).filter(Boolean);const data=events.reverse().find(line=>line.startsWith("{"));if(!data)throw new Error("MCP_EMPTY_RESPONSE");payload=JSON.parse(data);}else payload=JSON.parse(raw||"{}");
- if(payload.error)throw new Error("MCP_RPC_ERROR:"+String(payload.error.message??"request_failed").slice(0,120));return payload.result??{};
-}
-async function callMcp(endpoint:string,token:string,method:string,params:Record<string,unknown>={}){
- const headers:Record<string,string>={"Authorization":"Bearer "+token,"Content-Type":"application/json","Accept":"application/json, text/event-stream"};
- const send=(body:Record<string,unknown>)=>fetch(endpoint,{method:"POST",headers,body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});
- const init=await send({jsonrpc:"2.0",id:crypto.randomUUID(),method:"initialize",params:{protocolVersion:"2025-03-26",capabilities:{},clientInfo:{name:"SUMAF AI",version:"1.0.0"}}});
- await mcpResponse(init);const session=init.headers.get("Mcp-Session-Id");if(session)headers["Mcp-Session-Id"]=session;
- await send({jsonrpc:"2.0",method:"notifications/initialized",params:{}});
- return await mcpResponse(await send({jsonrpc:"2.0",id:crypto.randomUUID(),method,params}));
-}
-
 const INTEGRATION_API_BASES:Record<string,string>={
  supabase:"https://api.supabase.com/v1",github:"https://api.github.com",vercel:"https://api.vercel.com",
  cloudflare:"https://api.cloudflare.com/client/v4",stripe:"https://api.stripe.com/v1",openai:"https://api.openai.com/v1",

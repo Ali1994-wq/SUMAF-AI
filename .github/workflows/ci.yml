@@ -40,6 +40,8 @@ jobs:
         run: deno check --no-lock --node-modules-dir=auto supabase/functions/github-oauth/index.ts
       - name: Test MCP permission default-deny policy
         run: deno test --no-check supabase/functions/sumaf-ai-gateway/mcp-permissions.test.ts
+      - name: Test MCP Streamable HTTP client protocol
+        run: node --test supabase/functions/sumaf-ai-gateway/mcp-client.test.mjs
       - name: Test request intent and analysis-only routing
         run: deno test --no-check supabase/functions/sumaf-ai-gateway/agent-runtime.test.ts
       - name: Test Termux runtime executor
