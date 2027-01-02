@@ -111,9 +111,12 @@ class TermuxExecutorTests(unittest.TestCase):
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
-        result = start_project_preview(str(self.root), [sys.executable, "-m", "http.server", str(port), "--bind", "127.0.0.1"], port=port, timeout_seconds=10, enable_tunnel=False)
+        result = start_project_preview(str(self.root), [sys.executable, "-m", "http.server", str(port), "--bind", "127.0.0.1"], port=port, timeout_seconds=10)
         self.assertTrue(result["ok"], result)
         self.assertEqual(result["port"], port)
+        self.assertEqual(result["preview_url"], result["local_preview_url"])
+        self.assertIsNone(result["public_preview_url"])
+        self.assertTrue(result["preview_url"].startswith("http://127.0.0.1:"))
         with urllib.request.urlopen(result["preview_url"], timeout=3) as response:
             self.assertEqual(response.status, 200)
         stopped = stop_project_preview(str(self.root))
