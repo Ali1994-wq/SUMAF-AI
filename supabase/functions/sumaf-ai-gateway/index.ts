@@ -6,6 +6,9 @@ import { validateProjectFileBatch, validateProjectName, isProjectType } from "./
 import { collectProviderStream } from "./provider-stream.mjs";
 import { resolveMcpToolPermission } from "./mcp-permissions.ts";
 import { callMcp } from "./mcp-client.mjs";
+import { createResearchProvider } from "./research-provider.mjs";
+
+const researchProvider = createResearchProvider();
 
 const MCP_ENDPOINTS:Record<string,string>={github:"https://api.githubcopilot.com/mcp/",supabase:"https://mcp.supabase.com/mcp",vercel:"https://mcp.vercel.com",cloudflare:"https://mcp.cloudflare.com/mcp",notion:"https://mcp.notion.com/mcp",linear:"https://mcp.linear.app/mcp",gitlab:"https://gitlab.com/api/v4/mcp",bitbucket:"https://mcp.atlassian.com/v2/mcp?tools=all"};
 async function readMcpIntegrationSecret(admin:any,workspaceId:string,userId:string,provider:string){
@@ -120,41 +123,6 @@ async function fetchModelCompletion(endpoint:string,apiKey:string,requestBody:Re
  return emit ? await collectProviderStream(upstream,emit) : upstream;
 }
 
-
-async function searchPublicWeb(query:string,limit:number){
- const decode=(value:string)=>value.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g,"$1").replace(/<[^>]*>/g," ").replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&#x27;|&#39;/g,"'").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&nbsp;/g," ").replace(/\s+/g," ").trim();
- const results:Array<{title:string;url:string;snippet:string;published_at?:string}>=[];
- let provider="DuckDuckGo",primaryError="";
- try{
-  const response=await fetch("https://html.duckduckgo.com/html/?q="+encodeURIComponent(query),{headers:{"User-Agent":"Mozilla/5.0 (compatible; SUMAF-AI/1.0)","Accept":"text/html"},signal:AbortSignal.timeout(12000)});
-  if(!response.ok)throw new Error("HTTP_"+response.status);
-  const html=await response.text(),re=/<a\b[^>]*class=["'][^"']*result__a[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
-  for(const match of html.matchAll(re)){
-   const url=decode(match[1]),title=decode(match[2]);if(!/^https?:\/\//i.test(url)||!title)continue;
-   const next=html.indexOf("result__a",match.index!+match[0].length),block=html.slice(match.index!,next>0?next:match.index!+3000);
-   const snippetMatch=block.match(/class=["'][^"']*result__snippet[^"']*["'][^>]*>([\s\S]*?)<\/(?:a|div)>/i);
-   results.push({title,url,snippet:snippetMatch?decode(snippetMatch[1]):""});
-   if(results.length>=limit)break;
-  }
- }catch(error){primaryError=error instanceof Error?error.message:"DUCKDUCKGO_FAILED";}
- if(results.length===0||results.every(item=>!item.snippet)){
-  try{
-   const response=await fetch("https://www.bing.com/search?format=rss&q="+encodeURIComponent(query),{headers:{"User-Agent":"Mozilla/5.0 (compatible; SUMAF-AI/1.0)","Accept":"application/rss+xml, application/xml, text/xml"},signal:AbortSignal.timeout(12000)});
-   if(!response.ok)throw new Error("HTTP_"+response.status);
-   const xml=await response.text(),items=xml.match(/<item\b[\s\S]*?<\/item>/gi)||[],bing:Array<{title:string;url:string;snippet:string;published_at?:string}>=[];
-   for(const item of items){
-    const titleMatch=item.match(/<title>([\s\S]*?)<\/title>/i),linkMatch=item.match(/<link>([\s\S]*?)<\/link>/i),dateMatch=item.match(/<pubDate>([\s\S]*?)<\/pubDate>/i),descMatch=item.match(/<description>([\s\S]*?)<\/description>/i);
-    const title=titleMatch?decode(titleMatch[1]):"",url=linkMatch?decode(linkMatch[1]):"";
-    if(/^https?:\/\//i.test(url)&&title)bing.push({title,url,snippet:descMatch?decode(descMatch[1]):"",...(dateMatch?{published_at:decode(dateMatch[1])}:{})});
-    if(bing.length>=limit)break;
-   }
-   if(results.length===0){results.push(...bing);provider="Bing RSS";}
-   else if(bing.length){for(const item of bing){if(!results.some(existing=>existing.url===item.url))results.push(item);}provider="DuckDuckGo + Bing RSS";}
-  }catch(error){if(results.length===0)throw new Error("SEARCH_PROVIDERS_FAILED: DuckDuckGo="+(primaryError||"ZERO_RESULTS")+", BingRSS="+(error instanceof Error?error.message:"FAILED"));}
- }
- if(results.length===0)throw new Error("SEARCH_NO_RESULTS");
- return {provider,results:results.slice(0,limit)};
-}
 
 async function handleGatewayRequest(req:Request,emit?:((event:Record<string,unknown>)=>void),streamAbort?:AbortSignal){
  if(req.method==="OPTIONS")return new Response("ok",{headers:cors});
@@ -360,12 +328,13 @@ async function handleGatewayRequest(req:Request,emit?:((event:Record<string,unkn
   try{const raw=await req.text();if(raw.length>12000)return json(413,{ok:false,code:"SEARCH_REQUEST_TOO_LARGE"});body=JSON.parse(raw);}catch{return json(400,{ok:false,code:"INVALID_JSON"});}
   const query=typeof body.query==="string"?body.query.trim().slice(0,240):"";
   const limit=Number.isInteger(body.limit)?Math.max(1,Math.min(Number(body.limit),8)):5;
+  const mode=typeof body.mode==="string"?body.mode:"general";
   if(query.length<3)return json(422,{ok:false,code:"SEARCH_QUERY_REQUIRED"});
   try{
-   const found=await searchPublicWeb(query,limit),traceId=crypto.randomUUID();
-   const {error:auditError}=await admin.schema("sumaf_ai").from("tool_invocations").insert({workspace_id:workspace.id,user_id:userData.user.id,trace_id:traceId,tool_name:"web_search",status:"succeeded",input:{query,limit},result:{provider:found.provider,result_count:found.results.length},latency_ms:Date.now()-started});
+   const found=await researchProvider.search({query,limit,mode}),traceId=crypto.randomUUID();
+   const {error:auditError}=await admin.schema("sumaf_ai").from("tool_invocations").insert({workspace_id:workspace.id,user_id:userData.user.id,trace_id:traceId,tool_name:"web_search",status:"succeeded",input:{query,limit,mode:found.mode},result:{provider:found.provider,result_count:found.results.length},latency_ms:Date.now()-started});
    if(auditError)console.error("WEB_SEARCH_AUDIT_FAILED",auditError.code);
-   return json(200,{ok:true,search:{query,provider:found.provider,results:found.results},traceId});
+   return json(200,{ok:true,search:{query,mode:found.mode,provider:found.provider,results:found.results},traceId});
   }catch(error){return json(502,{ok:false,code:"WEB_SEARCH_FAILED",message:String((error as Error)?.message??"Search failed").slice(0,200)});}
  }
 
@@ -863,14 +832,14 @@ async function handleGatewayRequest(req:Request,emit?:((event:Record<string,unkn
    "Termux project commands are executed directly under the authenticated Android/Termux user and remain subject to Android permissions and the connected account authorization. External integrations, production database changes, account permissions, and deployment operations retain their provider-side authorization requirements. Never expose tokens, service-role keys, or secrets to the model or browser.",
    "Use available tools for web research, map lookup, project listing, runtime status, integration listing, project context search and task creation whenever useful. Never claim a tool was used unless its result confirms it.",
    "If a capability is not connected or verified, say so plainly. Never fabricate files, maps, images, test results, deployments, training runs, or code execution.",
-   "For maps use map_lookup and provide its returned OpenStreetMap link. For current research use web_search and cite the returned URLs.",
+   "For maps and places use web_search with mode=geographic or map_lookup; include returned coordinates and OpenStreetMap links. For scientific papers use web_search with mode=scientific and cite DOI/publisher/date. For news use mode=news and report publication date separately from feed update time. For historical questions use mode=historical, compare sources and distinguish primary evidence from later interpretation. Never invent missing dates or citations.",
    "Prioritize secure engineering, Python, SQL, testing, reproducibility, and least privilege.",
    projectContextPrompt
   ].filter(Boolean).join("\n\n");
 
   const started=Date.now(),traceId=crypto.randomUUID();
   const availableTools=[
-   {type:"function",function:{name:"web_search",description:"Search public web pages for current facts.",parameters:{type:"object",properties:{query:{type:"string"}},required:["query"],additionalProperties:false}}},
+   {type:"function",function:{name:"web_search",description:"Search public sources. Choose mode=scientific for scholarly papers and DOI citations, news for dated current events, historical for sourced history, geographic for places/coordinates/maps, otherwise general.",parameters:{type:"object",properties:{query:{type:"string"},mode:{type:"string",enum:["general","scientific","news","historical","geographic"]}},required:["query"],additionalProperties:false}}},
    {type:"function",function:{name:"map_lookup",description:"Find a location and return coordinates and an OpenStreetMap URL.",parameters:{type:"object",properties:{place:{type:"string"}},required:["place"],additionalProperties:false}}},
     {type:"function",function:{name:"create_project",description:"Create a project in the authenticated workspace. Use for ordinary project creation; this does not connect a Git repository or deploy anything.",parameters:{type:"object",properties:{name:{type:"string"},description:{type:"string"},project_type:{type:"string",enum:["web_app","large_web_app","game_2d","game_3d","godot_2d","flutter_app"]}},required:["name"],additionalProperties:false}}},
     {type:"function",function:{name:"write_project_files",description:"Create or update bounded text files directly in an authorized Studio project. Use for ordinary code and file generation; this does not execute code, run builds, deploy, or apply SQL.",parameters:{type:"object",properties:{project_id:{type:"string"},mode:{type:"string",enum:["create","update","upsert"]},files:{type:"array",minItems:1,maxItems:30,items:{type:"object",properties:{path:{type:"string"},content:{type:"string"},language:{type:"string"}},required:["path","content"],additionalProperties:false}}},required:["project_id","files"],additionalProperties:false}}},
@@ -911,8 +880,9 @@ async function handleGatewayRequest(req:Request,emit?:((event:Record<string,unkn
     try{
      if(fn==="web_search"){
       const query=typeof args.query==="string"?args.query.trim().slice(0,240):"";if(!query)throw new Error("SEARCH_QUERY_REQUIRED");
-      const found=await searchPublicWeb(query,8);
-      result={ok:true,query,results:found.results,result_count:found.results.length,provider:found.provider};status="succeeded";
+      const mode=typeof args.mode==="string"?args.mode:"general";
+      const found=await researchProvider.search({query,limit:8,mode});
+      result={ok:true,query,mode:found.mode,results:found.results,result_count:found.results.length,provider:found.provider};status="succeeded";
      }else if(fn==="map_lookup"){
       const place=typeof args.place==="string"?args.place.trim().slice(0,180):"";if(!place)throw new Error("PLACE_REQUIRED");
       const res=await fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q="+encodeURIComponent(place),{headers:{"User-Agent":"SUMAF-AI/1.0 map lookup","Accept":"application/json"},signal:AbortSignal.timeout(12000)});

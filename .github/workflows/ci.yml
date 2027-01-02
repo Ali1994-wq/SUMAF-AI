@@ -58,6 +58,8 @@ jobs:
         run: pnpm --filter @sumaf-ai/sandbox lint
       - name: Test gateway
         run: pnpm --filter @sumaf-ai/gateway test
+      - name: Test research providers and source metadata
+        run: node --test supabase/functions/sumaf-ai-gateway/research-provider.test.mjs
       - name: Test MEGA storage provider
         run: pnpm --filter @sumaf-ai/storage test
       - name: Test Termux worker project bridge

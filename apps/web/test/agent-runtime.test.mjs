@@ -35,3 +35,9 @@ test("gateway inference route accepts explicit endpoint and legacy function root
   assert.equal(isInferenceRoutePath("/functions/v1/sumaf-ai-gateway/health"), false);
   assert.equal(isInferenceRoutePath("/functions/v1/sumaf-ai-gateway/tasks"), false);
 });
+
+test("scientific, historical and geographic reference requests are classified as research", () => {
+  for (const request of ["أريد مراجع علمية موثقة عن الطاقة الشمسية", "اعرض معلومات تاريخية موثقة عن السودان", "ابحث جغرافياً عن الخرطوم مع الإحداثيات والخرائط", "Find academic citations for battery degradation", "Find historical primary sources about the Roman Republic", "Show geographic maps and coordinates for Frankfurt"]) {
+    assert.equal(classifyRequestIntent(request), "research", request);
+  }
+});
