@@ -65,7 +65,7 @@ export function detectStudioPreviewIntent(input) {
   const text = normalize(input);
   const action = /(?:حول|حوّل|انقل|اعرض|افتح|شغل|شغّل|عايز|اريد|أريد|جهز|جهّز|اعمل|make|move|open|show|run|prepare|preview)/i;
   const studio = /(?:الاستديو|الاستوديو|استديو|استوديو|studio)/i;
-  const preview = /(?:المعاينه|معاينه|المعاينة|معاينة|preview|live\\s+preview)/i;
+  const preview = /(?:المعاينه|معاينه|المعاينة|معاينة|preview|live\s+preview)/i;
   return (action.test(text) && studio.test(text) && preview.test(text)) ||
     /(?:حول|حوّل|انقل|اعرض|افتح|شغل|شغّل).{0,90}(?:التطبيق|الموقع|الصفحه|الصفحة|المشروع|app|website|site).{0,90}(?:الاستديو|الاستوديو|studio).{0,50}(?:المعاينه|معاينه|المعاينة|معاينة|preview)/i.test(text);
 }
