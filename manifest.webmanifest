@@ -1,0 +1,39 @@
+{
+  "name": "SUMAF AI",
+  "short_name": "SUMAF AI",
+  "description": "مساحة تطوير ذكية متكاملة",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#050814",
+  "theme_color": "#050814",
+  "icons": [
+    {
+      "src": "/sumaf-icon-v2.svg?v=20270101",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/sumaf-icon-v2.svg?v=20270101",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/sumaf-icon-v2.svg?v=20270101",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/sumaf-icon-v2.svg?v=20270101",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ],
+  "prefer_related_applications": false
+}
