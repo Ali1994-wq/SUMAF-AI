@@ -268,6 +268,34 @@ export async function generateImage(token:string,workspaceId:string,projectId:st
   if(!response.ok)throw new Error(payload?.error?.message||payload?.error?.code||"تعذر توليد الصورة.");
   return payload as {imageUrl:string;storagePath:string;mediaType:string;model:string;costUsd:number|null};
 }
+
+export type LocalImageEngineStatus = {
+  status:string; service:string; engine:string; engine_ready:boolean; model:string;
+  model_ready:boolean; model_bytes:number; total_memory_mb:number;
+  available_memory_mb:number; device:string; mode:string; port:number;
+};
+function localImageOrigin(baseUrl:string) {
+  let url:URL;
+  try { url=new URL(baseUrl); } catch { throw new Error("عنوان محرك الصور المحلي غير صالح."); }
+  if(url.protocol!=="http:"||!["127.0.0.1","localhost"].includes(url.hostname)||url.port!=="8369"||url.username||url.password||url.pathname!=="/"&&url.pathname!=="")
+    throw new Error("لأسباب أمنية، يجب أن يكون المحرك على http://127.0.0.1:8369 فقط.");
+  return url.origin;
+}
+export async function checkLocalImageEngine(baseUrl:string) {
+  const origin=localImageOrigin(baseUrl);
+  const response=await fetch(origin+"/health",{method:"GET",mode:"cors",credentials:"omit",cache:"no-store",signal:AbortSignal.timeout(8000)});
+  const payload=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(payload?.message||payload?.error||"تعذر الاتصال بمحرك الصور المحلي.");
+  return payload as LocalImageEngineStatus;
+}
+export async function generateLocalImage(baseUrl:string,localKey:string,prompt:string,style:string,width:number,height:number,seed=-1) {
+  const origin=localImageOrigin(baseUrl);
+  if(localKey.trim().length<40)throw new Error("أدخل رمز الربط المحلي الذي يعرضه Termux.");
+  const response=await fetch(origin+"/generate",{method:"POST",mode:"cors",credentials:"omit",headers:{"content-type":"application/json","X-SUMAF-Local-Key":localKey.trim()},body:JSON.stringify({prompt,style,width,height,steps:4,seed}),signal:AbortSignal.timeout(900000)});
+  const payload=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(payload?.message||payload?.error||"تعذر التوليد المحلي.");
+  return payload as {image:string;filename:string;width:number;height:number;steps:number;seed:number;model:string;engine:string;local:boolean;elapsed_seconds:number;bytes:number};
+}
 export type WebSearchResult = { title: string; url: string; snippet: string; source?: string; published_at?: string; updated_at?: string; doi?: string; citation?: string; journal?: string; publication_type?: string; latitude?: number; longitude?: number; category?: string; address?: Record<string, string> };
 export type ResearchMode = "general" | "scientific" | "news" | "historical" | "geographic";
 export async function searchWeb(token: string, workspaceId: string, query: string, limit = 5, mode: ResearchMode = "general") {

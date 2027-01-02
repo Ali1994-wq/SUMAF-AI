@@ -2,6 +2,8 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+IMAGE_STOP="$SCRIPT_DIR/stop-local-image-engine.sh"
+if [ -f "$IMAGE_STOP" ]; then bash "$IMAGE_STOP" || true; fi
 PID_PATH="$SCRIPT_DIR/worker.pid"
 WORKER_PATH="$SCRIPT_DIR/worker.py"
 

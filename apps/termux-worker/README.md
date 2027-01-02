@@ -42,3 +42,24 @@ bash stop-worker.sh
 The scripts resolve paths relative to their own location. Start validates Python and the token, sets a restrictive umask, and verifies that a stored PID belongs to this worker before treating it as running. Stop also checks process ownership and never signals an unrelated process if a PID has been reused.
 
 The worker is intended to remain running in Termux. Android battery management may suspend it; disable battery optimization for Termux if continuous polling is required.
+
+
+## SUMAF local image generation (no per-image provider charge)
+
+SUMAF Image Studio can use a loopback-only Termux image engine. It runs `stable-diffusion.cpp` on the Android device with the SD-Turbo Q4_0 model. The model is downloaded once (about 1.85 GB); after that, inference runs offline and does not send prompts or images to OpenRouter.
+
+Install from this repository checkout in Termux:
+
+```bash
+cd ~/SUMAF-AI/feature-audit-20270102/apps/termux-worker
+bash install-local-image-engine.sh --all
+bash start-local-image-engine.sh
+```
+
+The installer first downloads the prebuilt Android ARM64 CPU binary from the private SUMAF GitHub release (when your Termux `gh` session is authenticated). If that release is unavailable, it builds the pinned `stable-diffusion.cpp` source locally. It then downloads the SD-Turbo Q4_0 model, verifies the exact file size and SHA-256, and saves the model license and notice before use. It prints a random local pairing key. Paste that key into SUMAF Image Studio and use **فحص المحرك**. The service listens only on `127.0.0.1:8369`, validates the browser origin, and requires the pairing key for generation. The key is stored in the browser's local storage on this device only.
+
+The first model download needs a connection and exactly 1,847,909,248 bytes (about 1.85 GB) of storage. Generation is local but can be slow and warm the phone. The service adapts resolution to available RAM; 256, 384, and 512 square outputs are supported, with four SD-Turbo steps. On the Honor NLA-LX2P (about 4 GB physical RAM), use 256 or 384 first and close memory-heavy apps. Do not expect desktop-class speed or SDXL-level detail from this mobile CPU.
+
+Model source: `samoudi/sd-turbo-gguf` (SD-Turbo Q4_0), SHA-256 `d069ef2b2d3d5c2465662d706c242a1016db56163c109bd7e3008a94cdd00359`. The weights are subject to the Stability AI Community License and its acceptable-use terms; review the model card and license before commercial distribution. The inference runtime is `leejet/stable-diffusion.cpp`, pinned to `master-1355-0f73299`.
+
+To stop the local service, run `bash stop-local-image-engine.sh`. Generated files remain in `local-image-engine/output/`; they are not automatically deleted. Starting the SUMAF worker also starts the image service when the binary and model are installed.

@@ -64,8 +64,11 @@ jobs:
         run: pnpm --filter @sumaf-ai/storage test
       - name: Test Termux worker project bridge
         run: |
-          python -m py_compile apps/termux-worker/worker.py
+          python -m py_compile apps/termux-worker/worker.py apps/termux-worker/local-image-engine.py
           python -m unittest discover -s apps/termux-worker -p 'test_*.py'
+          bash -n apps/termux-worker/install-local-image-engine.sh
+          bash -n apps/termux-worker/start-local-image-engine.sh
+          bash -n apps/termux-worker/stop-local-image-engine.sh
           bash -n apps/termux-worker/start-worker.sh
           bash -n apps/termux-worker/stop-worker.sh
           bash -n apps/termux-worker/worker-status.sh
