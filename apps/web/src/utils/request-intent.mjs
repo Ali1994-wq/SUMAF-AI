@@ -59,3 +59,13 @@ export function detectAnalysisOnlyIntent(input) {
   const forbidsExecution = /(?:لا|لن|دون|بدون|عدم|ممنوع)[^.!?؟؛;\n]{0,120}(?:تنفذ|تنفيذ|تنشئ|انشئ|انشاء|إنشاء|تعدل|تعديل|تغيّر|تغيير|تكتب|كتابة|تضيف|اضافة|تحذف|حذف|تطبق|تطبيق|تبدأ بالتنفيذ|عمليات|ملفات|مشاريع)|(?:do\s+not|don't|dont|never|without|no)\s+(?:actually\s+)?(?:create|build|implement|write|modify|edit|change|add|delete|apply|execute|run|make)|(?:analysis|analyze|review|plan|architecture)[^.!?]{0,100}(?:only|without\s+(?:creating|building|implementing|modifying)|no\s+(?:changes|implementation|code))/i.test(text);
   return asksForAnalysis && forbidsExecution && !detectCodeEditIntent(text);
 }
+
+
+export function detectStudioPreviewIntent(input) {
+  const text = normalize(input);
+  const action = /(?:حول|حوّل|انقل|اعرض|افتح|شغل|شغّل|عايز|اريد|أريد|جهز|جهّز|اعمل|make|move|open|show|run|prepare|preview)/i;
+  const studio = /(?:الاستديو|الاستوديو|استديو|استوديو|studio)/i;
+  const preview = /(?:المعاينه|معاينه|المعاينة|معاينة|preview|live\s+preview)/i;
+  return (action.test(text) && studio.test(text) && preview.test(text)) ||
+    /(?:حول|حوّل|انقل|اعرض|افتح|شغل|شغّل).{0,90}(?:التطبيق|الموقع|الصفحه|الصفحة|المشروع|app|website|site).{0,90}(?:الاستديو|الاستوديو|studio).{0,50}(?:المعاينه|معاينه|المعاينة|معاينة|preview)/i.test(text);
+}

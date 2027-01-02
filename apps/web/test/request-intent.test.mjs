@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { detectAnalysisOnlyIntent, detectCodeEditIntent, detectProjectInspectionIntent } from "../src/utils/request-intent.mjs";
+import { detectAnalysisOnlyIntent, detectCodeEditIntent, detectProjectInspectionIntent, detectStudioPreviewIntent } from "../src/utils/request-intent.mjs";
 
 test("routes explicit code edits to the editor", () => {
   assert.equal(detectCodeEditIntent("أصلح هذا الخطأ في الكود"), true);
@@ -42,4 +42,13 @@ test("analysis-only requests override create/build keywords", () => {
   assert.equal(detectProjectInspectionIntent("راجع الكود في المشروع الحالي دون تعديله"), true);
   assert.equal(detectAnalysisOnlyIntent("Build a web application with login and reports"), false);
   assert.equal(detectAnalysisOnlyIntent("راجع الكود واشرح الأخطاء دون تعديل الملفات"), true);
+});
+
+
+test("routes requests to move an app into the internal Studio preview", () => {
+  assert.equal(detectStudioPreviewIntent("معاينه من SUMAF حول لي التطبيق إلى الاستديو الداخلي للمعاينه"), true);
+  assert.equal(detectStudioPreviewIntent("حوّل التطبيق إلى الاستديو الداخلي للمعاينة"), true);
+  assert.equal(detectStudioPreviewIntent("اعرض التطبيق داخل SUMAF Studio للمعاينة"), true);
+  assert.equal(detectStudioPreviewIntent("Open the app in the internal Studio live preview"), true);
+  assert.equal(detectStudioPreviewIntent("ما هو SUMAF Studio؟"), false);
 });
