@@ -79,5 +79,3 @@ test('Termux Studio explains missing auth, workspace and project context separat
   assert.match(app, /project_id:activeProjectId/);
   assert.match(app, /activeProjectId=projects\.find/);
 });
-
-[executed on device: localhost (9f0651a8-bf22-4edd-afe1-b1367e17a4e1)]
