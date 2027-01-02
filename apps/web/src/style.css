@@ -554,3 +554,58 @@
 .sumaf-modal{border-color:#34445a;box-shadow:0 28px 90px #0008}
 .sumaf-modal-backdrop{backdrop-filter:blur(10px)}
 @media(max-width:760px){.chat-edit-context{font-size:10px}.chat-edit-context span{overflow-wrap:anywhere}}
+
+/* Mobile-first connector and settings presentation. */
+.integration-modal{width:min(760px,100%);max-width:760px;max-height:92dvh;}
+.integration-modal-backdrop{padding:16px;}
+.integration-modal .integration-catalog{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;max-height:52dvh;padding:2px;}
+.integration-modal .integration-item{min-width:0;align-items:center;gap:10px;padding:12px;background:linear-gradient(145deg,#13243a,#0d1929);border:1px solid #2b405b;border-radius:12px;}
+.integration-modal .integration-app{gap:7px;}
+.integration-modal .integration-app b{font-size:13px;}
+.integration-modal .integration-app small{font-size:10px;line-height:1.55;}
+.integration-modal .integration-actions{flex-wrap:wrap;justify-content:flex-end;}
+.integration-modal .integration-add{width:38px;height:38px;}
+.integration-modal .integration-disconnect{border:1px solid #405672;border-radius:7px;background:#1a2c43;color:#dce7f5;padding:7px 9px;font-size:10px;}
+.provider-wallet-panel,.integration-mcp-panel,.integration-credential-panel{padding:14px;border:1px solid #2c415d;border-radius:12px;background:#0d1929;}
+.provider-wallet-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid #26384e;font-size:10px;}
+.provider-wallet-row:last-child{border-bottom:0;}
+.provider-wallet-row b{color:#e8c77d;}
+.mcp-server-error{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:9px;border:1px solid #71404b;border-radius:8px;background:#2b1b25;color:#ffb5bd;font-size:10px;line-height:1.6;}
+.mcp-server-error button{min-width:110px;}
+.settings-panel{gap:14px;padding-bottom:12px;}
+.settings-group{padding:14px;border:1px solid #2b405b;border-radius:12px;background:linear-gradient(145deg,#132239,#0d1929);gap:11px;}
+.settings-group>b{font-size:12px;}
+.settings-group>label:not(.settings-toggle){font-size:11px;}
+.settings-toggle{min-height:36px;padding:7px 9px;border:1px solid #2a3e57;border-radius:8px;background:#101e31;font-size:11px;}
+.settings-group input:not([type=checkbox]),.settings-group select,.settings-group textarea{min-height:40px;font-size:12px;}
+.chat-message{touch-action:pan-y;}
+@media(hover:none){
+  .message-actions{opacity:0;max-height:0;pointer-events:none;}
+  .chat-message.message-selected .message-actions{opacity:1;max-height:38px;pointer-events:auto;}
+}
+@media(max-width:760px){
+  .integration-modal-backdrop{padding:0;place-items:stretch;}
+  .integration-modal-backdrop .integration-modal{width:100%;height:100dvh;max-height:100dvh;border:0;border-radius:0;padding:16px 14px calc(18px + env(safe-area-inset-bottom));}
+  .integration-modal .integration-catalog{grid-template-columns:1fr;max-height:none;overflow:visible;}
+  .integration-modal .integration-item{flex-direction:row;align-items:center;}
+  .integration-modal .integration-app{min-width:0;}
+  .integration-modal .integration-actions{width:auto;flex-shrink:0;}
+  .integration-modal .integration-actions button{width:auto;}
+  .provider-wallet-panel,.integration-mcp-panel,.integration-credential-panel{padding:11px;}
+}
+@media(max-width:420px){
+  .integration-modal .integration-item{padding:10px;gap:8px;}
+  .integration-modal .integration-app b{font-size:12px;}
+  .integration-modal .integration-app small{font-size:9px;}
+  .integration-modal .integration-disconnect{font-size:9px;padding:6px;}
+  .integration-modal .integration-add{width:34px;height:34px;}
+}
+.integration-category{display:inline-flex;align-self:flex-start;padding:3px 7px;border-radius:999px;background:#1d3048;color:#d9bc82;font-size:9px!important;}
+.integration-mcp-state{color:#7ed7ae!important;font-size:9px!important;}
+.integration-mcp-state.failed{color:#ffabb5!important;}
+@media(max-width:760px){
+  .sumaf-menu-backdrop{padding:0;place-items:stretch;}
+  .sumaf-side-menu{width:100vw;max-width:100vw;height:100dvh;padding:16px 14px calc(18px + env(safe-area-inset-bottom));border:0;border-radius:0;}
+  .settings-panel,.history-panel{width:100%;max-width:720px;margin-inline:auto;}
+  .side-menu-head{padding-top:env(safe-area-inset-top);}
+}
